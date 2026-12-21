@@ -8,12 +8,10 @@ toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
 pin=${LINUX_TOOLBOX_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
-first_boot=/usr/local/libexec/linux-toolbox/first-boot
 # From the installer image, the pin that puts the disc's packages before Debian's mirror (debian-hooks.sh).
 disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
 # From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
-# what they have of them in place of the network (fetch_url). The first start has none, and by then no step is
-# left that downloads.
+# what they have of them in place of the network (fetch_url).
 if [ -d /tmp/linux-toolbox-downloads ]; then
 	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
 fi
@@ -734,58 +732,13 @@ EOF
 	rm -f "$boot_mark"
 fi
 
-# The toolbox, from the release's install.sh: its image part now, as root, and at the first start the one item
-# that cannot run inside the installer (first_boot_items). The image part is the system part of the items below, with their settings
-# (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other
-# items, and Git setup, wait for a run of install.sh by hand: VS Code and Claude Desktop among them, or Software.
-items='packages shell prompt firefox libreoffice software-next software gnome extensions look boot'
-# Inside the installer, Linux does not let Flatpak set up the sandbox that Software Next needs: it alone is left
-# for the first start. The settings the image part collected stay in their database, so a run of one item keeps them.
-first_boot_items='software-next'
+# The toolbox, from the release's install.sh: its image part, as root. That is the system part of the items below,
+# with their settings (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login
+# or the first start to do. The other items, and Git setup, wait for a run of install.sh by hand: VS Code and
+# Claude Desktop among them, or Software Next, which needs the network and cannot install inside the installer.
+items='packages shell prompt firefox libreoffice software gnome extensions look boot'
 install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
 rm -f /tmp/linux-toolbox-install.sh
-mkdir -p "${first_boot%/*}"
-# At the first start, before the login screen, with one fixed line on the boot screen.
-cat >"$first_boot" <<EOF
-#!/bin/sh
-# Linux Toolbox: what cannot run inside the installer, at the first start after the automated Debian install
-# (written by debian-late.sh). linux-toolbox-first-boot.service starts it before the login screen, which shows
-# one fixed line meanwhile. A run that fails is tried again at the next start, three times in all.
-log=/var/log/linux-toolbox/first-boot.log
-tries=/var/lib/linux-toolbox/first-boot-tries
-mkdir -p "\${tries%/*}"
-count=\$((\$(cat "\$tries" 2>/dev/null || echo 0) + 1))
-echo "\$count" >"\$tries"
-: >"\$log"
-plymouth display-message --text='Finishing the setup...' 2>/dev/null || true
-if LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS='$first_boot_items' \\
-	bash $toolbox >>"\$log" 2>&1 </dev/null; then
-	rm -f /var/log/linux-toolbox/first-boot.failed "\$tries"
-	systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
-else
-	touch /var/log/linux-toolbox/first-boot.failed
-	[ "\$count" -lt 3 ] || systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
-fi
-EOF
-chmod 755 "$first_boot"
-cat >/etc/systemd/system/linux-toolbox-first-boot.service <<EOF
-[Unit]
-Description=Finish the setup after the install
-Wants=network-online.target
-After=network-online.target
-Before=display-manager.service
-
-[Service]
-Type=oneshot
-# A service has no HOME, which install.sh needs.
-Environment=HOME=/root
-ExecStart=$first_boot
-TimeoutStartSec=30min
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl enable linux-toolbox-first-boot.service
 mkdir -p /var/log/linux-toolbox
 code=0
 HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
