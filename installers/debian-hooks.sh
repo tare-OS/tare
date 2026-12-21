@@ -12,6 +12,7 @@ set -e
 here=/linux-toolbox
 hook=/usr/lib/pre-pkgsel.d/10linux-toolbox
 templates=/tmp/linux-toolbox.templates
+downloads=/cdrom/linux-toolbox/downloads
 
 log() {
 	logger -t linux-toolbox "$1"
@@ -65,9 +66,15 @@ late() {
 		exit 1
 	fi
 	progress
+	# The image's downloads (build-debian-iso.sh), for the toolbox to take in place of the network. They are
+	# on the installation disc, not in the installer's own memory; without them it downloads as ever.
+	if [ -d "$downloads" ]; then
+		cp -R "$downloads" /target/tmp/linux-toolbox-downloads || rm -rf /target/tmp/linux-toolbox-downloads
+	fi
 	code=0
 	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
 		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- || code=$?
+	rm -rf /target/tmp/linux-toolbox-downloads
 	chroot_cleanup
 	exit "$code"
 }

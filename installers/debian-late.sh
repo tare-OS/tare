@@ -340,6 +340,11 @@ WantedBy=multi-user.target
 EOF
 systemctl enable linux-toolbox-first-boot.service
 mkdir -p /var/log/linux-toolbox
+# From the installer image, debian-hooks.sh put the image's downloads here: the toolbox takes what it has of them
+# in place of the network (fetch_url). The first start has none, and by then no step is left that downloads.
+if [ -d /tmp/linux-toolbox-downloads ]; then
+	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
+fi
 HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
 	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null
 
