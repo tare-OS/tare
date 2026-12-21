@@ -514,13 +514,19 @@ EOF
 	# NumLock is on for every user, as a default beside the toolbox's own in the system's settings, and at the
 	# login screen, in the folder GDM makes its settings from. Without GDM, nothing is written for it.
 	[[ $(tail -n +2 "$root/fs/etc/dconf/db/linux_toolbox.d/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
+	# Power, beside it: the screen blanks after 15 minutes, and nothing suspends while plugged in.
+	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$root/fs/etc/dconf/db/linux_toolbox.d/20-power")
 	diff -u <(printf '%s\n' user-db:user system-db:linux_toolbox) "$root/fs/etc/dconf/profile/user"
 	grep -Fqx "dconf update $root/fs/etc/dconf/db" "$root/log"
 	[[ ! -e $root/fs/usr/share/gdm ]]
 	mkdir -p "$root/fs/usr/share/gdm/dconf"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh"
-	[[ $(tail -n +2 "$root/fs/usr/share/gdm/dconf/95-linux-toolbox") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
+	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$root/fs/usr/share/gdm/dconf/95-linux-toolbox")
 	[[ $(wc -l <"$root/fs/etc/dconf/profile/user") == 2 ]]
 	# VS Code and Claude Desktop are offered, not installed: each maker's key (Microsoft's checked against its
 	# fingerprint) and apt source, as the toolbox's own items write them, and an entry in Software's catalogue.

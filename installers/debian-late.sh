@@ -639,12 +639,20 @@ numlock-state=true'
 mkdir -p /etc/dconf/db/linux_toolbox.d /etc/dconf/profile
 printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
 	>/etc/dconf/db/linux_toolbox.d/10-numlock
+# Power, beside it: the screen blanks after 15 minutes idle, not GNOME's 5, and the computer does not suspend by
+# itself while plugged in. On battery it still suspends after 15 minutes, GNOME's own default. The login screen
+# does not suspend on mains power either, so a computer left there stays reachable.
+no_ac_suspend='[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='"'nothing'"
+printf '%s\n' '# Written by linux-toolbox (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
+	'# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' "$no_ac_suspend" \
+	>/etc/dconf/db/linux_toolbox.d/20-power
 [ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
 grep -Fqx system-db:linux_toolbox /etc/dconf/profile/user || echo system-db:linux_toolbox >>/etc/dconf/profile/user
 ! command -v dconf >/dev/null || dconf update /etc/dconf/db
 if [ -d /usr/share/gdm/dconf ]; then
-	printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on at the login screen.' "$numlock" \
-		>/usr/share/gdm/dconf/95-linux-toolbox
+	printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
+		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-linux-toolbox
 fi
 
 # Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
