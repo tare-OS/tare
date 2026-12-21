@@ -11,10 +11,10 @@ issue that may already be resolved.
 Please do not disclose suspected vulnerabilities in a public issue, pull
 request, or discussion.
 
-Use GitHub's [private vulnerability reporting](https://github.com/mordilloSan/linux-toolbox/security/advisories/new)
+Use GitHub's [private vulnerability reporting](https://github.com/tare-OS/tare/security/advisories/new)
 to submit a report. Include, where possible:
 
 - A description of the vulnerability and its potential impact.
-- The affected version, script, and Linux distribution.
+- The affected version and hardware.
 - Steps or a minimal example that reproduces the issue.
 - Any suggested mitigation or fix.
