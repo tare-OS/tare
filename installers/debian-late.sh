@@ -10,11 +10,11 @@ pin=/etc/apt/preferences.d/linux-toolbox-installer.pref
 first_boot=/usr/local/libexec/linux-toolbox/first-boot
 
 # The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, small utilities, and Firefox ESR and GNOME Web, in whose place the toolbox
+# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the toolbox
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
 # the on-screen keyboard, stays too: GNOME Shell depends on it.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
-leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour firefox-esr"
+leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
 leave_out="$leave_out epiphany-browser alacritty"
 
 installed() {
