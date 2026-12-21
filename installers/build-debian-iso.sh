@@ -7,8 +7,10 @@
 # the new system from the mirror, in the suite the answers name: testing. The graphical installer gets GNOME's
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
-# tare-*.png files beside this script, drawn from tare-logo.svg). Debian's signed boot loader and kernel stay as
-# they are, so Secure Boot still starts it.
+# tare-*.png files beside this script, drawn from tare-logo.svg). The menu and the installer take the screen's
+# own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
+# boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
+# starts it.
 # The toolbox's own small downloads (shell tools, prompt, GNOME's extensions) are on the image as well, in
 # /linux-toolbox/downloads, for the install to take in place of the network.
 #
@@ -140,7 +142,10 @@ mkdir -p "$work/payload/linux-toolbox"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
 cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/linux-toolbox/"
 cp "$install_sh" "$work/payload/linux-toolbox/install.sh"
-files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh)
+# With them, Tare's mark for the new system's boot screen, which debian-late.sh makes a Plymouth theme with.
+cp "$here/tare-boot.png" "$work/payload/linux-toolbox/"
+files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh
+	linux-toolbox/tare-boot.png)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
 # DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
 # Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme.
@@ -200,6 +205,23 @@ done
 cp "$here/tare-splash.png" "$work/iso/isolinux/splash.png"
 cp "$here/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
 replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
+# The resolution. Debian's menu is 800 by 600 and the installer keeps the menu's (gfxpayload=keep), stretched
+# over a larger screen. With UEFI, GRUB takes full HD where the screen has it, and else the screen's own: a 4K
+# screen has full HD too, and the installer's print stays readable there. The background for it is a full-HD one
+# of its own, cut to the screen's shape from the bottom right, where the mark is, and never stretched; it goes
+# on the image as /linux-toolbox/tare-menu.png, with the files added below. Debian's high-contrast menu has a
+# plain ground and keeps it. With a BIOS, the menu stays as it is and the kernel gets 1024 by 768 (vga=791),
+# the largest mode every BIOS has, in place of 800 by 600 (vga=788).
+replace /boot/grub/grub.cfg 'set gfxmode=800x600' 'set gfxmode=1920x1080,auto'
+menu_background='desktop-image: "/linux-toolbox/tare-menu.png"\ndesktop-image-scale-method: "crop"'
+menu_background+='\ndesktop-image-h-align: "right"\ndesktop-image-v-align: "bottom"'
+retitle /boot/grub/theme/1 'desktop-image: "[^"]*"' "$menu_background"
+! grep -q '^desktop-image:' "$work/iso/boot/grub/theme/dark-1" ||
+	retitle /boot/grub/theme/dark-1 'desktop-image: "[^"]*"' "$menu_background"
+mkdir -p "$work/disc/linux-toolbox"
+cp "$here/tare-menu.png" "$work/disc/linux-toolbox/"
+replace /isolinux/gtk.cfg 'vga=788' 'vga=791'
+replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
 # The toolbox's own downloads, made now and put on the image in /linux-toolbox/downloads, so that an install
 # takes them from there and not from the network: the shell tools, the prompt, GNOME's extensions, two

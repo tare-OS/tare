@@ -285,6 +285,91 @@ if [ -d /usr/share/gdm/dconf ]; then
 		>/usr/share/gdm/dconf/95-linux-toolbox
 fi
 
+# Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
+# own, tare, which the toolbox's boot step sets in place of bgrt. It is Plymouth's spinner, with its pictures,
+# and Tare's mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware
+# has one, and in the middle of the screen where it has none (a virtual machine, a BIOS). With bgrt, Debian's
+# initramfs hook puts Debian's own logo at the foot, as it does for any such theme with no watermark.png.
+boot_mark=/tmp/linux-toolbox-boot.png
+themes=/usr/share/plymouth/themes
+if [ -s "$boot_mark" ]; then
+	[ -e "$themes/spinner/throbber-0001.png" ] ||
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -q plymouth plymouth-themes >/dev/null || true
+	if [ -e "$themes/spinner/throbber-0001.png" ]; then
+		firmware_logo=false
+		mark_height=.45
+		if [ -e /sys/firmware/acpi/bgrt/image ]; then
+			firmware_logo=true
+			mark_height=.96
+		fi
+		mkdir -p "$themes/tare"
+		cp "$themes"/spinner/*.png "$themes/tare/"
+		install -m 644 "$boot_mark" "$themes/tare/watermark.png"
+		cat >"$themes/tare/tare.plymouth" <<EOF
+# Written by linux-toolbox (debian-late.sh): Plymouth's spinner with Tare's mark.
+[Plymouth Theme]
+Name=Tare
+Description=Plymouth's spinner with Tare's mark
+ModuleName=two-step
+
+[two-step]
+Font=Cantarell 12
+TitleFont=Cantarell Light 30
+ImageDir=$themes/tare
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.382
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.382
+HorizontalAlignment=.5
+VerticalAlignment=.7
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=$mark_height
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x000000
+BackgroundEndColor=0x000000
+ProgressBarBackgroundColor=0x606060
+ProgressBarForegroundColor=0xe5a50a
+DialogClearsFirmwareBackground=true
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+UseFirmwareBackground=$firmware_logo
+
+[shutdown]
+UseEndAnimation=false
+UseFirmwareBackground=$firmware_logo
+
+[reboot]
+UseEndAnimation=false
+UseFirmwareBackground=$firmware_logo
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Installing Updates...
+SubTitle=Do not turn off your computer
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Upgrading System...
+SubTitle=Do not turn off your computer
+
+[firmware-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Upgrading Firmware...
+SubTitle=Do not turn off your computer
+EOF
+	fi
+	rm -f "$boot_mark"
+fi
+
 # The toolbox, from the release's install.sh: its image part now, as root, and at the first start the one item
 # that cannot run inside the installer (first_boot_items). The image part is the system part of the items below, with their settings
 # (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other

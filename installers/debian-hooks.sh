@@ -2,18 +2,23 @@
 # Linux Toolbox: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
 # with debian-late.sh and install.sh beside it in /linux-toolbox: from the installer image, or downloaded there
 # by the answers.
-#   early     as the installer starts (preseed/early_command): has the installer run "packages" below
+#   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
+#             gives it the texts that show under its progress bars meanwhile and at the end
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
-#             disc, Debian's mirror is used only when it can be reached
+#             disc, Debian's mirror is used only when it can be reached. The texts are given again
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps the
 #             toolbox leaves out
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
-#             desktop..." under the installer's progress bar
+#             desktop..." and then each step of the toolbox under the installer's progress bar
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/linux-toolbox
-hook=/usr/lib/pre-pkgsel.d/10linux-toolbox
+# The installer shows "Running NAME..." for a hook it has no text for, NAME being the file's name without its
+# number: the name is one that reads well there, should the installer not take our text for it (load_texts).
+hook=/usr/lib/pre-pkgsel.d/10desktop-packages
 templates=/tmp/linux-toolbox.templates
+# The toolbox's log in the new system, which names each of its steps as it starts.
+system_log=/target/var/log/linux-toolbox/system.log
 disc=/cdrom
 downloads=$disc/linux-toolbox/downloads
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
@@ -24,10 +29,29 @@ log() {
 	logger -t linux-toolbox "$1"
 }
 
+# The texts under the installer's progress bars, of our own: one for the hook above, which the installer looks
+# for under the hook's name, and one for the end, with a part to fill in. The installer that is running has to be
+# given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes them to a database it does not read again. Only
+# from inside the installer, with its way to talk to it already set up: without one, its library would start an
+# installer of its own, or wait for an answer that never comes.
+load_texts() {
+	[ -n "${DEBIAN_HAS_FRONTEND:-}" ] && [ -n "${DEBCONF_REDIR:-}" ] || return 1
+	name=${hook##*/}
+	# shellcheck disable=SC2016 # the installer fills TEXT in
+	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
+		"Description: Choosing the desktop's packages..." '' \
+		'Template: linux-toolbox/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
+	# shellcheck disable=SC1091 # the installer's own library
+	. /usr/share/debconf/confmodule
+	db_x_loadtemplatefile "$templates" linux-toolbox
+}
+
 early() {
 	mkdir -p "${hook%/*}"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh packages" >"$hook"
 	chmod 755 "$hook"
+	# In a shell of its own: the install goes on whatever happens to the texts.
+	(load_texts) || log 'The installer did not take the texts for its progress bars: it shows its own'
 }
 
 # An installer image with the system on it (build-debian-iso.sh) installs from the disc, and takes from
@@ -35,6 +59,8 @@ early() {
 # (no network, or no way out), the installer would stop at "Bad archive mirror", so it is turned off here and
 # the whole install comes from the disc. Debian's own images, with the stable release on them, are left alone.
 network() {
+	# The texts again, for the installer as it runs now: the one that started it may not have kept them.
+	(load_texts) || true
 	[ -e "$disc/.disk/base_installable" ] && [ -e "$pool" ] || return 0
 	host=$(debconf-get mirror/http/hostname) || host=
 	directory=$(debconf-get mirror/http/directory) || directory=
@@ -68,22 +94,29 @@ packages() {
 	fi
 }
 
-# The text under the progress bar of the installer's last stage: a text of our own, which the installer has to
-# be given first. Starting a bar of our own would end the installer's, so only its text changes. Without our
-# text, the installer's "Running ${SCRIPT}..." is the only one there with a part to fill in. The install goes
-# on whatever happens here.
+# The text under the progress bar of the installer's last stage: "Setting up the desktop", and after it the
+# step of the toolbox that runs ($1), once there is one. Starting a bar of our own would end the installer's, so
+# only its text changes. Without our text (load_texts), the installer's "Running ${SCRIPT}..." is the only one
+# there with a part to fill in. The install goes on whatever happens here.
 progress() {
-	printf '%s\n' 'Template: linux-toolbox/progress/setup' 'Type: text' \
-		'Description: Setting up the desktop...' >"$templates" || true
-	if debconf-loadtemplate linux-toolbox "$templates" && db_progress INFO linux-toolbox/progress/setup; then
+	if db_subst linux-toolbox/progress/setup TEXT "Setting up the desktop${1:+: $1}" &&
+		db_progress INFO linux-toolbox/progress/setup; then
 		return 0
 	fi
-	db_subst finish-install/progress/fallback SCRIPT 'the desktop setup' || true
+	db_subst finish-install/progress/fallback SCRIPT "the desktop setup${1:+: $1}" || true
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# What in-target does: the script gets no way to answer the installer (no input, and descriptor 3 closed), so
-# this shell alone talks to it. The script's exit code is this one's.
+# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/11 Firefox"), reworded:
+# Firefox (6 of 11).
+current_step() {
+	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\3 (\1 of \2)/p' \
+		"$system_log" 2>/dev/null | tail -n 1
+}
+
+# What in-target does, with the script in the background and this shell alone talking to the installer: the
+# script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
+# shell names each step of the toolbox as it starts. The script's exit code is this one's.
 late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
@@ -96,7 +129,12 @@ late() {
 		log 'Unable to prepare the new system: debian-late.sh did not run'
 		exit 1
 	fi
-	progress
+	(load_texts) || true
+	progress ''
+	# Tare's mark for the boot screen, from the installer image: debian-late.sh makes the boot screen with it.
+	if [ -s "$here/tare-boot.png" ]; then
+		cp "$here/tare-boot.png" /target/tmp/linux-toolbox-boot.png || true
+	fi
 	# The image's downloads (build-debian-iso.sh), for the toolbox to take in place of the network. They are
 	# on the installation disc, not in the installer's own memory; without them it downloads as ever.
 	if [ -d "$downloads" ]; then
@@ -132,9 +170,20 @@ late() {
 			log 'The installation disc could not be shown to the new system: its packages come from the network'
 		fi
 	fi
-	code=0
 	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
-		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- || code=$?
+		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
+	pid=$!
+	shown=
+	while kill -0 "$pid" 2>/dev/null; do
+		step=$(current_step)
+		if [ -n "$step" ] && [ "$step" != "$shown" ]; then
+			progress "$step"
+			shown=$step
+		fi
+		sleep 2
+	done
+	code=0
+	wait "$pid" || code=$?
 	if [ -n "$disc_mounted" ]; then
 		umount /target/media/cdrom || true
 		rm -f /target/etc/apt/apt.conf.d/00linux-toolbox-disc
@@ -143,7 +192,7 @@ late() {
 	if [ -n "$disc_trusted" ]; then
 		sed -i 's/^deb \[trusted=yes\] cdrom:/deb cdrom:/' /target/etc/apt/sources.list || true
 	fi
-	rm -rf /target/tmp/linux-toolbox-downloads
+	rm -rf /target/tmp/linux-toolbox-downloads /target/tmp/linux-toolbox-boot.png
 	chroot_cleanup
 	exit "$code"
 }
