@@ -16,7 +16,8 @@
 #
 # Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
 #   INSTALL_SH  the release's install.sh, from bash bundle
-#   OUTPUT_ISO  the image to write
+#   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
+#               the output
 # LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum and sha256sum.
 set -euo pipefail
@@ -458,3 +459,47 @@ size=$(stat -c %s "$output")
 	fail "$output is $size bytes: a GitHub release takes files of $release_file_limit bytes at most."
 printf 'build-debian-iso: %s, from %s, with %s packages of Debian testing (%s)\n' "$output" "$(<"$work/info")" \
 	"$(wc -l <"$disc/linux-toolbox/pool")" "$codename"
+
+# What takes the image's room, for choosing what to leave out: its parts, and its largest packages, each with up
+# to three of the image's packages that depend on it or recommend it (the image's own index says which). A
+# package with none is one the install asks for by name, or by its priority. Sizes are in MiB, as the limit is,
+# and written the one way whatever the language of the machine that builds.
+folder_size() {
+	du -sb -- "$1" | cut -f1
+}
+sizes() {
+	# sed and not head for the first 30: head stops reading, which ends sort, and with it the build.
+	local pool_size makers_size downloads_size largest
+	pool_size=$(folder_size "$disc/pool")
+	makers_size=$(folder_size "$disc/linux-toolbox/apt")
+	downloads_size=$(folder_size "$disc/linux-toolbox/downloads")
+	printf '%s %s\n' "$size" "The image, of the $((release_file_limit / 1048576)) MiB a GitHub release takes" \
+		"$pool_size" "Debian testing's packages" "$makers_size" "Mozilla's and GitHub's packages, with their lists" \
+		"$downloads_size" "The toolbox's downloads" \
+		"$((size - pool_size - makers_size - downloads_size))" "Debian's installer, its components and the firmware" |
+		LC_ALL=C awk '{size = $1; sub(/^-?[0-9]+ /, ""); printf "%8.1f MiB  %s\n", size / 1048576, $0}'
+	largest=$(find "$disc/pool" "$disc/linux-toolbox/apt/archives" -name '*.deb' -printf '%s %f\n' | sort -rn | sed -n '1,30p')
+	printf '\nThe %s largest packages, and the packages on the image that ask for each:\n' "$(wc -l <<<"$largest")"
+	LC_ALL=C awk '
+		FNR == NR { sub(/_.*/, "", $2); wanted[$2] = 1; order[++count] = $2; bytes[$2] = $1; next }
+		/^Package:/ { package = $2 }
+		/^(Pre-Depends|Depends|Recommends):/ {
+			sub(/^[^:]*: /, "")
+			gsub(/\([^)]*\)|\[[^]]*\]|:any/, "")
+			parts = split($0, asked, /[,|]/)
+			for (i = 1; i <= parts; i++) {
+				name = asked[i]
+				gsub(/ /, "", name)
+				if (!wanted[name] || seen[name, package]++) continue
+				if (++askers[name] <= 3) by[name] = by[name] (by[name] ? ", " : "") package
+			}
+		}
+		END {
+			for (i = 1; i <= count; i++) {
+				name = order[i]
+				more = askers[name] > 3 ? " and " askers[name] - 3 " more" : ""
+				printf "%8.1f MiB  %s%s\n", bytes[name] / 1048576, name, by[name] ? "  (" by[name] more ")" : ""
+			}
+		}' - "$index/binary-amd64/Packages" <<<"$largest"
+}
+sizes | tee "${output%.iso}.sizes.txt"

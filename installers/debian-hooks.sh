@@ -19,6 +19,9 @@ hook=/usr/lib/pre-pkgsel.d/10desktop-packages
 templates=/tmp/linux-toolbox.templates
 # The toolbox's log in the new system, which names each of its steps as it starts.
 system_log=/target/var/log/linux-toolbox/system.log
+# The installer's last stage runs each file of this folder, and "late" from the one named here.
+finish_parts=/usr/lib/finish-install.d
+finish_part=07preseed
 disc=/cdrom
 downloads=$disc/linux-toolbox/downloads
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
@@ -107,16 +110,38 @@ progress() {
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/11 Firefox"), reworded:
-# Firefox (6 of 11).
+# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/11 Firefox"): its number,
+# how many there are, and its name (6 11 Firefox).
 current_step() {
-	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\3 (\1 of \2)/p' \
+	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\1 \2 \3/p' \
 		"$system_log" 2>/dev/null | tail -n 1
+}
+
+# The bar itself. The installer's last stage has one bar for all its parts, a step for each, so it would stand
+# still for the whole of the toolbox's run, which is most of that stage's time. While the toolbox runs, the bar
+# is ours, under the installer's own title: it starts again from nothing and goes to 100, five for what
+# debian-late.sh does first and the rest shared among the toolbox's steps. Then the installer gets its bar back
+# where it was: as many steps as the stage has parts, with those before ours done. The installer has one bar at
+# a time, and starting one ends the one before. Only where the stage is as we know it, with our part in it.
+take_bar() {
+	bar_parts=0
+	bar_done=
+	for part in "$finish_parts"/*; do
+		[ -e "$part" ] || continue
+		[ "${part##*/}" != "$finish_part" ] || bar_done=$bar_parts
+		bar_parts=$((bar_parts + 1))
+	done
+	[ -n "$bar_done" ] && db_progress START 0 100 finish-install/progress/title
+}
+give_bar_back() {
+	db_progress START 0 "$bar_parts" finish-install/progress/title || return 0
+	db_progress SET "$bar_done" || true
 }
 
 # What in-target does, with the script in the background and this shell alone talking to the installer: the
 # script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
-# shell names each step of the toolbox as it starts. The script's exit code is this one's.
+# shell names each step of the toolbox as it starts, and moves the bar with it. The script's exit code is this
+# one's.
 late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
@@ -130,6 +155,10 @@ late() {
 		exit 1
 	fi
 	(load_texts) || true
+	bar=
+	if take_bar; then
+		bar=1
+	fi
 	progress ''
 	# Tare's mark for the boot screen, from the installer image: debian-late.sh makes the boot screen with it.
 	if [ -s "$here/tare-boot.png" ]; then
@@ -177,13 +206,23 @@ late() {
 	while kill -0 "$pid" 2>/dev/null; do
 		step=$(current_step)
 		if [ -n "$step" ] && [ "$step" != "$shown" ]; then
-			progress "$step"
+			number=${step%% *}
+			name=${step#* }
+			count=${name%% *}
+			name=${name#* }
+			if [ -n "$bar" ] && [ "$count" -gt 0 ]; then
+				db_progress SET $((5 + 95 * (number - 1) / count)) || true
+			fi
+			progress "$name ($number of $count)"
 			shown=$step
 		fi
 		sleep 2
 	done
 	code=0
 	wait "$pid" || code=$?
+	if [ -n "$bar" ]; then
+		give_bar_back
+	fi
 	if [ -n "$disc_mounted" ]; then
 		umount /target/media/cdrom || true
 		rm -f /target/etc/apt/apt.conf.d/00linux-toolbox-disc

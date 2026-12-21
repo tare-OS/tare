@@ -71,6 +71,7 @@ EOF
 		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
 			-e "s#/usr/lib/pre-pkgsel.d#$root/pre-pkgsel.d#; s#/linux-toolbox\$#$root/image#; s#/target\\([/ ]\\)#$root/target\\1#g" \
 			-e "s#^templates=/tmp/#templates=$root/#; s#^disc=/cdrom\$#disc=$root/cdrom#" \
+			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#" \
 			installers/debian-hooks.sh
 	} >"$root/image/debian-hooks.sh"
 	echo late >"$root/image/debian-late.sh"
@@ -197,6 +198,41 @@ EOF
 		'db_progress INFO finish-install/progress/fallback') <(grep '^db_' "$root/log" | sed -n 2,5p)
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# The bar. So far the installer's last stage was not one we know, with no part of ours in it, and its bar was
+	# left alone. Where our part is one of its four, the second, the bar is ours while the toolbox runs: from
+	# nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's own
+	# title. Then the installer has its bar again, of four steps with one done.
+	mkdir "$root/finish-install.d"
+	touch "$root/finish-install.d/"{01first,07preseed,94save-logs,95umount}
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	diff -u <(printf '%s\n' 'db_progress START 0 100 finish-install/progress/title' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress SET 28' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress SET 34' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress START 0 4 finish-install/progress/title' \
+		'db_progress SET 1') <(grep '^db_progress' "$root/log")
+	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# An installer that does not start our bar keeps its own, and nothing is given back.
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_PROGRESS_CODE=1 $1 "$root/image/debian-hooks.sh" late
+	[[ $(grep -c '^db_progress START' "$root/log") == 1 ]]
+	if grep -q '^db_progress SET' "$root/log"; then
+		return 1
+	fi
+	# Nor is a stage without our part in it touched.
+	rm "$root/finish-install.d/07preseed"
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	if grep -Eq '^db_progress (START|SET)' "$root/log"; then
+		return 1
+	fi
+	rm -r "$root/finish-install.d"
 	# The installer image has the toolbox's downloads on the disc: the new system has them while the script
 	# runs, and not after.
 	if grep -q downloads "$root/log"; then
@@ -609,6 +645,9 @@ apt-ftparchive)
 			printf 'Package: %s\nVersion: %s\nFilename: %s\n' "${name%%_*}" "$(cut -d_ -f2 <<<"$name")" "$file"
 			# The priority from the override file, as the archive has it.
 			awk -v name="${name%%_*}" '$1 == name {print "Priority: " $2}' "${!#}"
+			# What two of them ask for, as their own files say it.
+			[[ $name != gnome-core_* ]] || echo 'Depends: gnome-shell (>= 51), nautilus | nemo'
+			[[ $name != gnome_* ]] || printf '%s\n' 'Depends: gnome-core (= 1:51+1)' 'Recommends: gnome-shell, libreoffice-core:any'
 			echo
 		done
 	else
@@ -734,7 +773,21 @@ EOF
 		"Downloading GNOME's extensions for GNOME Shell 51..." \
 		'no release of hidetopbar@mathieu.bidon.ca for GNOME Shell 51: the install downloads it' \
 		"Writing $root/out.iso...") "$root/notices"
-	[[ $output == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 5 packages of Debian testing (forky)" ]]
+	[[ $(head -n 1 <<<"$output") == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 5 packages of Debian testing (forky)" ]]
+	# Then what takes the image's room, which is beside the image too: its parts, and its largest packages, each
+	# with the packages on the image that depend on it or recommend it.
+	diff -u <(tail -n +2 <<<"$output") "$root/out.sizes.txt"
+	diff -u <(printf '%s\n' 'The image, of the 2048 MiB a GitHub release takes' "Debian testing's packages" \
+		"Mozilla's and GitHub's packages, with their lists" "The toolbox's downloads" \
+		"Debian's installer, its components and the firmware") <(sed -n '1,5s/^ *-\{0,1\}[0-9.]* MiB  //p' "$root/out.sizes.txt")
+	grep -Fqx 'The 7 largest packages, and the packages on the image that ask for each:' "$root/out.sizes.txt"
+	[[ $(grep -c '^ *0\.0 MiB  ' "$root/out.sizes.txt") -ge 7 ]]
+	grep -Eqx ' +0\.0 MiB  gnome-shell  \(gnome, gnome-core\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  libreoffice-core  \(gnome\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  gnome-core  \(gnome\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  firefox' "$root/out.sizes.txt"
+	# The largest first.
+	[[ $(sed -n '8s/^ *[0-9.]* MiB  //p' "$root/out.sizes.txt") == 'libreoffice-core  (gnome)' ]]
 	[[ $(<"$root/out.iso") == "image from $root/netinst.iso" ]]
 	out=$root/out
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
@@ -945,4 +998,92 @@ EOF
 	[[ ! -e $root/out.iso ]]
 	unset -f grub_menu
 	pass 'Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, refusals'
+}
+
+# The boot test of the image: QEMU is a stand-in that draws what the image would show, as the pictures its monitor
+# is asked for: the menu, nothing while the kernel starts, then the installer, each at the resolution of its
+# firmware. MOCK_MENU=debian draws Debian's menu, with no brass; MOCK_INSTALLER is the installer's width.
+test_debian_boot() {
+	local root="$test_dir/debian-boot" output run firmware
+	mkdir -p "$root/bin"
+	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu %s\n' "$*" >>"$MOCK_LOG"
+# frame WIDTH HEIGHT BRASS LIGHT: a picture of that size, with so many pixels of brass and of white on dark.
+frame() {
+	printf 'P6\n%d %d\n255\n' "$1" "$2"
+	head -c $(($3 * 3)) /dev/zero | LC_ALL=C sed 's/\x00\x00\x00/\xe5\xa5\x0a/g'
+	head -c $(($4 * 3)) /dev/zero | LC_ALL=C tr '\0' '\377'
+	head -c $((($1 * $2 - $3 - $4) * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
+}
+uefi=
+[[ $* != *pflash* ]] || uefi=1
+started='' blank=0
+while read -r command file; do
+	echo "monitor $command" >>"$MOCK_LOG"
+	case $command in
+	sendkey) started=1 ;;
+	quit) exit 0 ;;
+	screendump)
+		if [[ -z $started ]]; then
+			brass=40000
+			[[ ${MOCK_MENU:-} != debian ]] || brass=0
+			if [[ -n $uefi ]]; then frame 1920 1080 "$brass" 8000; else frame 640 480 $((brass / 8)) 1000; fi
+		elif ((blank++ < 3)); then
+			frame 640 480 0 0
+		elif [[ -n $uefi ]]; then
+			frame "${MOCK_INSTALLER:-1920}" 1080 50000 30000
+		else
+			frame "${MOCK_INSTALLER:-1024}" 768 20000 10000
+		fi >"$file"
+		;;
+	esac
+done
+EOF
+	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
+	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
+	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/sleep"
+	echo image >"$root/tare.iso"
+	echo code >"$root/code.fd"
+	echo vars >"$root/vars.fd"
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=3)
+	# Both firmwares: the menu, Enter on its first entry, and the installer, each kept as a picture.
+	output=$("${run[@]}" bash installers/boot-test.sh "$root/tare.iso" "$root/out")
+	grep -Eqx 'boot-test: uefi: the menu is 1920x1080, with 1\.[0-9]% brass and [0-9]+% dark' <<<"$output"
+	grep -Eqx 'boot-test: uefi: the installer is 1920x1080, with 2\.[0-9]% brass and 9[0-9]% dark' <<<"$output"
+	grep -Eqx 'boot-test: bios: the menu is 640x480, with 1\.[0-9]% brass and [0-9]+% dark' <<<"$output"
+	grep -Eqx 'boot-test: bios: the installer is 1024x768, with 2\.[0-9]% brass and 9[0-9]% dark' <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == "boot-test: $root/tare.iso shows Tare's menu and installer with uefi bios" ]]
+	for firmware in uefi bios; do
+		[[ $(head -n 2 "$root/out/$firmware-menu.ppm" | tail -n 1) == @(1920 1080|640 480) ]]
+		[[ $(head -n 2 "$root/out/$firmware-installer.ppm" | tail -n 1) == @(1920 1080|1024 768) ]]
+		[[ ! -e $root/out/$firmware-start.ppm ]]
+	done
+	# The image is the machine's disc, the one thing it has; UEFI is OVMF's firmware, with a copy of its settings.
+	[[ $(grep -c "^qemu .* -nic none .* -cdrom $root/tare.iso -boot d -monitor stdio" "$root/log") == 2 ]]
+	[[ $(grep -c "^qemu .*if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=raw,file=" "$root/log") == 1 ]]
+	[[ $(<"$root/vars.fd") == vars && $(grep -c '^monitor sendkey$' "$root/log") == 2 && $(grep -c '^monitor quit$' "$root/log") == 2 ]]
+	# It fails on Debian's menu, which has no brass, and on an installer at Debian's 800 pixels across, and keeps
+	# the picture of what it saw.
+	rm -r "$root/out"
+	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=1 MOCK_MENU=debian bash installers/boot-test.sh "$root/tare.iso" "$root/out" bios 2>&1) ||
+		[[ $output != *"boot-test: bios: no menu after 2 seconds; the screen then, if any (640 480 0 "* ]]; then
+		return 1
+	fi
+	[[ -s $root/out/bios-menu.ppm ]]
+	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=2 MOCK_INSTALLER=800 bash installers/boot-test.sh "$root/tare.iso" "$root/out" uefi 2>&1) ||
+		[[ $output != *'boot-test: uefi: no installer after 6 seconds; the screen then, if any (800 1080 '* ]]; then
+		return 1
+	fi
+	# And on a firmware it does not know, or with no image.
+	if output=$("${run[@]}" bash installers/boot-test.sh "$root/tare.iso" "$root/out" coreboot 2>&1) ||
+		[[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]}" bash installers/boot-test.sh "$root/none.iso" "$root/out" 2>&1) ||
+		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
+		return 1
+	fi
+	pass 'Debian installer image, started: menu and installer seen with UEFI and BIOS, resolution, brass, refusals'
 }
