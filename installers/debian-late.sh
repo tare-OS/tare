@@ -8,7 +8,7 @@ toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
 pin=${LINUX_TOOLBOX_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
-# From the installer image, the pin that puts the disc's packages before Debian's mirror (debian-hooks.sh).
+# From the installer image, the pin that puts the disc's packages before every other source (debian-hooks.sh).
 disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
 # From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
 # what they have of them in place of the network (fetch_url).
@@ -744,10 +744,10 @@ code=0
 HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
 	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null || code=$?
 
-# From the installer image, the disc's packages came first while the system was installed (debian-hooks.sh);
-# from now on, updates come from Debian's mirror. An install with no network has no mirror in its sources yet:
-# Debian's, as the installer writes them, with the security updates and the release updates. The installer
-# then switches the disc off as a source.
+# From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
+# updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the
+# installer writes them, with the security updates and the release updates. The installer then switches the
+# disc off as a source.
 rm -f "$disc_pin"
 if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)

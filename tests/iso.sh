@@ -49,7 +49,7 @@ sleep) "$MOCK_SLEEP" 0.05 ;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep; do
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip; do
 		ln -s mock "$root/bin/$command"
 	done
 	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
@@ -57,7 +57,11 @@ EOF
 	# shellcheck disable=SC2016 # the stand-ins expand their own arguments
 	printf '%s\n' 'db_x_loadtemplatefile() { echo "db_x_loadtemplatefile $*" >>"$MOCK_LOG"; return "${MOCK_LOAD_CODE:-0}"; }' \
 		'db_subst() { echo "db_subst $*" >>"$MOCK_LOG"; case $1 in linux-toolbox/*) return "${MOCK_LOAD_CODE:-0}" ;; esac; }' \
-		'db_progress() { echo "db_progress $*" >>"$MOCK_LOG"; return "${MOCK_PROGRESS_CODE:-0}"; }' >"$root/confmodule"
+		'db_progress() { echo "db_progress $*" >>"$MOCK_LOG"; return "${MOCK_PROGRESS_CODE:-0}"; }' \
+		'db_set() { echo "db_set $*" >>"$MOCK_LOG"; }' 'db_fset() { echo "db_fset $*" >>"$MOCK_LOG"; }' \
+		'db_input() { echo "db_input $*" >>"$MOCK_LOG"; }' \
+		'db_go() { echo db_go >>"$MOCK_LOG"; return "${MOCK_GO_CODE:-0}"; }' \
+		'db_get() { RET=${MOCK_ANSWER:-}; }' >"$root/confmodule"
 	# shellcheck disable=SC2016
 	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; }' \
 		'chroot_cleanup() { echo chroot_cleanup >>"$MOCK_LOG"; }' >"$root/chroot-setup.sh"
@@ -65,13 +69,14 @@ EOF
 	# sleep from itself and not from the PATH, whatever is on it. A function comes before both, in any shell.
 	{
 		echo '#!/bin/sh'
-		for command in chroot logger wget mount umount sleep; do
+		for command in chroot logger wget mount umount sleep ip; do
 			printf '%s() { "%s/bin/%s" "$@"; }\n' "$command" "$root" "$command"
 		done
 		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
 			-e "s#/usr/lib/pre-pkgsel.d#$root/pre-pkgsel.d#; s#/linux-toolbox\$#$root/image#; s#/target\\([/ ]\\)#$root/target\\1#g" \
 			-e "s#^templates=/tmp/#templates=$root/#; s#^disc=/cdrom\$#disc=$root/cdrom#" \
-			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#" \
+			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
+			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
 			installers/debian-hooks.sh
 	} >"$root/image/debian-hooks.sh"
 	echo late >"$root/image/debian-late.sh"
@@ -89,6 +94,11 @@ EOF
 	[[ $(ls "$root/pre-pkgsel.d") == 10desktop-packages && -x $root/pre-pkgsel.d/10desktop-packages ]]
 	[[ $(<"$root/pre-pkgsel.d/10desktop-packages") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh packages" ]]
 	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" ]]
+	# And a front for its network step, which asks our question and then runs the installer's own, with the
+	# arguments it was given.
+	[[ -x $root/front-netcfg ]]
+	# shellcheck disable=SC2016 # the front expands its own arguments
+	[[ $(<"$root/front-netcfg") == $'#!/bin/sh\n'"sh $root/image/debian-hooks.sh connect "'"$@" || true'$'\nexec /bin/netcfg "$@"' ]]
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	diff -u <(printf '%s\n' 'Template: pkgsel/progress/desktop-packages' 'Type: text' \
 		"Description: Choosing the desktop's packages..." '' 'Template: linux-toolbox/progress/setup' 'Type: text' \
@@ -123,25 +133,81 @@ EOF
 	fi
 	grep -q '^logger -t linux-toolbox No package list' "$root/log"
 	[[ ! -e $root/target/etc/apt/preferences.d/linux-toolbox-disc.pref ]]
-	# Network: Debian's own images are left alone. The toolbox's image, with a package pool, keeps Debian's mirror
-	# when it answers, and turns it off when it does not.
+	# Network: Debian's own images are left alone, and keep the mirror the answers turn on. The toolbox's image,
+	# with a package pool, installs from the disc alone: the mirror is turned off, and the security and release
+	# updates with it, without a look at the network.
 	: >"$root/log"
 	# shellcheck disable=SC2086
-	"${run[@]}" MOCK_WGET_CODE=1 $1 "$root/image/debian-hooks.sh" network
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
 	# But for the texts, which the installer is given again.
 	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" ]]
+	# Connect, in front of the network step: with Debian's own image, which needs the network, nothing is asked.
+	mkdir -p "$root/cards/lo" "$root/cards/wlan0/device" "$root/cards/wlan0/wireless"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ ! -s $root/log ]]
 	mkdir -p "$root/cdrom/.disk" "$root/cdrom/linux-toolbox"
 	touch "$root/cdrom/.disk/base_installable" "$root/cdrom/linux-toolbox/pool"
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
-	grep -Fqx 'wget -q -T 15 -O /dev/null http://deb.debian.org/debian/dists/testing/InRelease' "$root/log"
-	if grep -q '^debconf-set' "$root/log"; then
+	diff -u <(printf '%s\n' "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" \
+		'debconf-set apt-setup/use_mirror false' 'debconf-set apt-setup/services-select ' \
+		"logger -t linux-toolbox Everything comes from the disc: Debian's mirror is not used during the install") \
+		"$root/log"
+	if grep -q '^wget' "$root/log"; then
 		return 1
 	fi
+	# From the toolbox's image, with Wi-Fi and no cable: the question, new each time, and its answer. Without a
+	# network, the installer's network step is told to set none up; with one, to go on as ever.
 	: >"$root/log"
 	# shellcheck disable=SC2086
-	"${run[@]}" MOCK_WGET_CODE=1 $1 "$root/image/debian-hooks.sh" network
-	grep -Fqx 'debconf-set apt-setup/use_mirror false' "$root/log"
+	"${run[@]}" MOCK_ANSWER='Go on without a network' $1 "$root/image/debian-hooks.sh" connect
+	diff -u <(printf '%s\n' "db_x_loadtemplatefile $root/linux-toolbox.templates.network linux-toolbox" \
+		'db_set linux-toolbox/network Set up a network' 'db_fset linux-toolbox/network seen false' \
+		'db_input critical linux-toolbox/network' db_go 'db_set netcfg/enable false' \
+		'logger -t linux-toolbox No network is set up: the answer to the question before the network step') "$root/log"
+	diff -u <(printf '%s\n' 'Template: linux-toolbox/network' 'Type: select' \
+		'Choices: Set up a network, Go on without a network' 'Default: Set up a network' \
+		'Description: Set up a network now?' ' No network cable is connected to this computer.' ' .' \
+		' The install does not need a network: everything it installs is on the installer image. A Wi-Fi' \
+		' network set up now is kept for the new system, which can also be given one later, in its settings.') \
+		"$root/linux-toolbox.templates.network"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_ANSWER='Set up a network' $1 "$root/image/debian-hooks.sh" connect
+	[[ $(tail -n 1 "$root/log") == 'db_set netcfg/enable true' ]]
+	# Going back from the question leaves the network step as it was.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_GO_CODE=30 MOCK_ANSWER='Go on without a network' $1 "$root/image/debian-hooks.sh" connect
+	[[ $(tail -n 1 "$root/log") == db_go ]]
+	# A cable with no link is asked about too, once its card is on and has had a moment; with a link, the
+	# network step sets the network up by itself, and nothing is asked.
+	mkdir -p "$root/cards/eth0/device"
+	echo 0 >"$root/cards/eth0/carrier"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ $(head -n 1 "$root/log") == 'ip link set eth0 up' ]]
+	grep -Fqx 'db_input critical linux-toolbox/network' "$root/log"
+	echo 1 >"$root/cards/eth0/carrier"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ $(<"$root/log") == 'ip link set eth0 up' ]]
+	# Nothing is asked with no card at all, of the step's other uses, or with no installer to talk to.
+	rm -r "$root/cards/eth0" "$root/cards/wlan0"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	mkdir -p "$root/cards/wlan0/device" "$root/cards/wlan0/phy80211"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect write_loopback
+	# shellcheck disable=SC2086
+	"${run[@]}" DEBIAN_HAS_FRONTEND= $1 "$root/image/debian-hooks.sh" connect
+	[[ ! -s $root/log ]]
+	rm -r "$root/cards"
 	# Packages, from the image: the disc's packages come before the mirror's while the installer installs.
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
@@ -312,8 +378,8 @@ test_debian_install() {
 		'debian-hooks.sh early') "$root/log"
 	rm -r "$root/image" "$root/log"
 	grep -Fqx 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' installers/debian-preseed.cfg
-	# Once the network is set up, before partitioning: the mirror check of the toolbox's image. With no network at
-	# all, the install goes on without the mirror and does not ask.
+	# Once the network is set up, before partitioning: the toolbox's image turns the mirror off. With Debian's own
+	# image and no network at all, the install goes on without the mirror and does not ask.
 	grep -Fqx 'd-i partman/early_command string sh /linux-toolbox/debian-hooks.sh network' installers/debian-preseed.cfg
 	grep -Fqx 'd-i apt-setup/no_mirror boolean true' installers/debian-preseed.cfg
 	# The language, the country, the keyboard and the time zone are asked: the answers name none of them, and

@@ -3,9 +3,12 @@
 # with debian-late.sh and install.sh beside it in /linux-toolbox: from the installer image, or downloaded there
 # by the answers.
 #   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
-#             gives it the texts that show under its progress bars meanwhile and at the end
+#             "connect" in front of its network step, and gives it the texts that show under its progress bars
+#             meanwhile and at the end
+#   connect   in front of the installer's network step, from the image, where no cable has a link: asks
+#             whether to set up a network, which that install does not need
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
-#             disc, Debian's mirror is used only when it can be reached. The texts are given again
+#             disc, Debian's mirror is not used. The texts are given again
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps the
 #             toolbox leaves out
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
@@ -27,6 +30,16 @@ downloads=$disc/linux-toolbox/downloads
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/linux-toolbox/pool
 disc_pin=/target/etc/apt/preferences.d/linux-toolbox-disc.pref
+# The installer's network step is the netcfg package, on the disc and not yet in the installer as it starts; its
+# script runs "netcfg", which the shell finds in /sbin before /bin, where the package puts it. Ours goes to
+# /sbin, runs "connect" below and then the installer's own. Where the shell does not look there first, the
+# installer's own runs as ever.
+netcfg=/bin/netcfg
+netcfg_front=/sbin/netcfg
+cards=/sys/class/net
+# The two answers of "connect".
+network_yes='Set up a network'
+network_no='Go on without a network'
 
 log() {
 	logger -t linux-toolbox "$1"
@@ -53,37 +66,95 @@ early() {
 	mkdir -p "${hook%/*}"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh packages" >"$hook"
 	chmod 755 "$hook"
+	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
+	# arguments, and "connect" leaves those alone.
+	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
+		>"$netcfg_front"
+	chmod 755 "$netcfg_front"
 	# In a shell of its own: the install goes on whatever happens to the texts.
 	(load_texts) || log 'The installer did not take the texts for its progress bars: it shows its own'
 }
 
-# An installer image with the system on it (build-debian-iso.sh) installs from the disc, and takes from
-# Debian's mirror only what the disc does not have. The answers turn the mirror on; when it cannot be reached
-# (no network, or no way out), the installer would stop at "Bad archive mirror", so it is turned off here and
-# the whole install comes from the disc. Debian's own images, with the stable release on them, are left alone.
+# Whether the installer's network step would have something to ask: there is a network card, and no cable with
+# a link. It then lists the Wi-Fi networks and asks for one's password, or waits for an address that does not
+# come. With a link it sets the network up by itself and asks nothing, and with no card it has nothing to set
+# up. A card says whether it has a link once it is on, which the network step would do next anyway, and a link
+# takes a moment to come up.
+no_link() {
+	wired=
+	found=
+	for card in "$cards"/*; do
+		[ -e "$card/device" ] || continue
+		found=1
+		[ ! -e "$card/wireless" ] && [ ! -e "$card/phy80211" ] || continue
+		wired="$wired $card"
+		ip link set "${card##*/}" up 2>/dev/null || true
+	done
+	[ -n "$found" ] || return 1
+	[ -n "$wired" ] || return 0
+	for wait in 1 1 1 0; do
+		for card in $wired; do
+			if [ "$(cat "$card/carrier" 2>/dev/null)" = 1 ]; then
+				return 1
+			fi
+		done
+		sleep "$wait"
+	done
+	return 0
+}
+
+# In front of the installer's network step, from the image with the system on it: the install needs no network,
+# so where that step would ask for one (no_link), the choice to go on without one comes first. The installer
+# then asks only the computer's name (netcfg/enable), and the new system's network is set up in GNOME. The
+# question comes back each time the step runs, so that going back to it gives the choice again.
+connect() {
+	[ $# -eq 0 ] && [ -e "$pool" ] && [ -n "${DEBIAN_HAS_FRONTEND:-}" ] || return 0
+	no_link || return 0
+	printf '%s\n' 'Template: linux-toolbox/network' 'Type: select' "Choices: $network_yes, $network_no" \
+		"Default: $network_yes" 'Description: Set up a network now?' \
+		' No network cable is connected to this computer.' ' .' \
+		' The install does not need a network: everything it installs is on the installer image. A Wi-Fi' \
+		' network set up now is kept for the new system, which can also be given one later, in its settings.' \
+		>"$templates.network" || return 0
+	# shellcheck disable=SC1091 # the installer's own library
+	. /usr/share/debconf/confmodule
+	db_x_loadtemplatefile "$templates.network" linux-toolbox || return 0
+	db_set linux-toolbox/network "$network_yes" || true
+	db_fset linux-toolbox/network seen false || true
+	db_input critical linux-toolbox/network || return 0
+	# shellcheck disable=SC2119 # the installer's own function, with no arguments
+	db_go || return 0
+	db_get linux-toolbox/network || return 0
+	if [ "$RET" = "$network_no" ]; then
+		db_set netcfg/enable false || return 0
+		log 'No network is set up: the answer to the question before the network step'
+	else
+		db_set netcfg/enable true || true
+	fi
+}
+
+# An installer image with the system on it (build-debian-iso.sh) installs from the disc alone, the same system
+# with a network and without one: Debian's mirror, which the answers turn on for Debian's own images, is turned
+# off here, with the security and release updates that the installer would look for on the network. Nothing
+# then comes in a newer version than the disc's own, and an install does not stop at "Bad archive mirror" where
+# the mirror cannot be reached. debian-late.sh writes Debian's sources for the new system at the end. Debian's
+# own images, with the stable release on them, are left alone.
 network() {
 	# The texts again, for the installer as it runs now: the one that started it may not have kept them.
 	(load_texts) || true
 	[ -e "$disc/.disk/base_installable" ] && [ -e "$pool" ] || return 0
-	host=$(debconf-get mirror/http/hostname) || host=
-	directory=$(debconf-get mirror/http/directory) || directory=
-	suite=$(debconf-get mirror/suite) || suite=
-	proxy=$(debconf-get mirror/http/proxy) || proxy=
-	if [ -n "$host" ] && http_proxy=$proxy wget -q -T 15 -O /dev/null "http://$host$directory/dists/$suite/InRelease"; then
-		log "Debian's mirror answers: it gives what the disc does not have"
-	else
-		debconf-set apt-setup/use_mirror false
-		log "Debian's mirror cannot be reached: everything comes from the disc"
-	fi
+	debconf-set apt-setup/use_mirror false
+	debconf-set apt-setup/services-select ''
+	log "Everything comes from the disc: Debian's mirror is not used during the install"
 }
 
 # debian-late.sh works the list out in the new system, from what Debian's GNOME packages ask for today, and
 # keeps the apps left out from coming with them. The installer's software step then installs the list, after
 # its own tasks. With no list, that step installs all of GNOME and debian-late.sh removes the apps at the end.
 packages() {
-	# From the image, the disc's packages come before the mirror's, newer ones included: the mirror gives only
-	# what the disc does not have, and nothing is upgraded during the install. debian-late.sh takes the pin away
-	# at the end.
+	# From the image, the disc's packages come before any other source's, newer ones included: Mozilla's and
+	# GitHub's repositories, which the toolbox adds with the network, give only what the disc does not have, and
+	# nothing is upgraded during the install. debian-late.sh takes the pin away at the end.
 	if [ -e "$pool" ]; then
 		mkdir -p "${disc_pin%/*}"
 		printf '%s\n' 'Package: *' 'Pin: release l=linux-toolbox-disc' 'Pin-Priority: 990' >"$disc_pin"
@@ -196,7 +267,7 @@ late() {
 			disc_mounted=1
 			echo 'APT::CDROM::NoMount "true";' >/target/etc/apt/apt.conf.d/00linux-toolbox-disc
 		else
-			log 'The installation disc could not be shown to the new system: its packages come from the network'
+			log 'The installation disc could not be shown to the new system: the toolbox cannot install its packages'
 		fi
 	fi
 	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
@@ -238,8 +309,12 @@ late() {
 
 case ${1:-} in
 early | network | packages | late) "$1" ;;
+connect)
+	shift
+	connect "$@"
+	;;
 *)
-	echo "usage: $0 early|network|packages|late" >&2
+	echo "usage: $0 early|connect|network|packages|late" >&2
 	exit 2
 	;;
 esac
