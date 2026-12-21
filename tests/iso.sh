@@ -650,7 +650,7 @@ EOF
 # scripts in both initrds, the menus naming the toolbox, and md5sum.txt up to date. curl serves a fake
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
-	local root="$test_dir/debian-iso" iso build output file kernel=6.12.117+deb13-amd64 sum name assets out subtitle
+	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name assets out subtitle
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -674,12 +674,28 @@ apt-get | apt-cache)
 	case $* in
 	update*)
 		echo 'Codename: forky' >"$lists/deb.debian.org_debian_dists_testing_InRelease"
-		printf '%s\n' 'Package: grub-pc' 'Priority: optional' 'Section: admin' '' 'Package: gnome-shell' 'Version: 51.0-4+b1' \
-			'Priority: standard' 'Section: gnome' '' >"$lists/deb.debian.org_debian_dists_testing_main_binary-amd64_Packages"
+		# Each list gives a package's file with the checksum of what the download below gives.
+		sum() {
+			sha256sum | cut -d' ' -f1
+		}
+		printf '%s\n' 'Package: grub-pc' 'Priority: optional' 'Section: admin' \
+			'Filename: pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' "SHA256: $(echo package | sum)" '' \
+			'Package: gnome-shell' 'Version: 51.0-4+b1' 'Priority: standard' 'Section: gnome' \
+			'Filename: pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb' \
+			"SHA256: $(echo 'package gnome-shell_51.0-4+b1_amd64.deb' | sum)" '' 'Package: libreoffice-core' \
+			'Filename: pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' \
+			"SHA256: $(echo 'package libreoffice-core_4%3a26.8-1_amd64.deb' | sum)" '' \
+			>"$lists/deb.debian.org_debian_dists_testing_main_binary-amd64_Packages"
 		for list in packages.mozilla.org_apt_dists_mozilla_InRelease packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages \
 			cli.github.com_packages_dists_stable_InRelease; do
 			[[ $list == *"${MOCK_NO_LIST:-none}"* ]] || echo list >"$lists/$list"
 		done
+		[[ ! -e $lists/packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages ]] ||
+			printf '%s\n' 'Package: firefox' 'Filename: pool/main/f/firefox/firefox_162.0_amd64.deb' \
+				"SHA256: $(echo 'package firefox_162.0_amd64.deb' | sum)" \
+				>"$lists/packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages"
+		printf '%s\n' 'Package: gh' 'Filename: pool/main/g/gh/gh_2.1_amd64.deb' "SHA256: $(echo 'package gh_2.1_amd64.deb' | sum)" \
+			>"$lists/cli.github.com_packages_dists_stable_main_binary-amd64_Packages"
 		;;
 	# Into the folder it runs in.
 	'download --print-uris -qq gnome gnome-core')
@@ -691,20 +707,29 @@ apt-get | apt-cache)
 		[[ $PWD == "$archives" && ! -e $(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/installer.pref ]] || exit 100
 		echo package >gnome_1%3a51+1_amd64.deb && echo package >gnome-core_1%3a51+1_amd64.deb
 		;;
-	*--print-uris*grub-pc*) echo "'http://deb.debian.org/debian/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' grub-pc_2.14-5_amd64.deb 10 SHA256:0" ;;
+	*--print-uris*grub-pc*) echo "'http://deb.debian.org/debian/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' grub-pc_2.14-5_amd64.deb 10 MD5Sum:0" ;;
 	*--print-uris*)
 		# What the build leaves out of the languages is among apt's settings by now.
 		sed 's/^/languages.pref: /' "$(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/languages.pref" >>"$MOCK_LOG"
-		printf '%s\n' "'http://deb.debian.org/debian/pool/main/g/gnome-shell/gnome-shell_51.0-4%2bb1_amd64.deb' gnome-shell_51.0-4+b1_amd64.deb 10 SHA256:0" \
-			"'http://deb.debian.org/debian/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' libreoffice-core_4%3a26.8-1_amd64.deb 10 SHA256:0" \
-			"'https://packages.mozilla.org/apt/pool/main/f/firefox/firefox_162.0_amd64.deb' firefox_162.0_amd64.deb 10 SHA256:0" \
-			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 SHA256:0"
+		printf '%s\n' "'http://deb.debian.org/debian/pool/main/g/gnome-shell/gnome-shell_51.0-4%2bb1_amd64.deb' gnome-shell_51.0-4+b1_amd64.deb 10 MD5Sum:0" \
+			"'http://deb.debian.org/debian/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' libreoffice-core_4%3a26.8-1_amd64.deb 10 MD5Sum:0" \
+			"'https://packages.mozilla.org/apt/pool/main/f/firefox/firefox_162.0_amd64.deb' firefox_162.0_amd64.deb 10 MD5Sum:0" \
+			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 MD5Sum:0"
 		;;
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# Its progress on the status descriptor it is given.
-	*--download-only*grub-pc*) echo 'dlstatus:1:100.0000:Retrieving file 1 of 1' >&3 && echo package >"$archives/grub-pc_2.14-5_amd64.deb" ;;
+	# A package that is there already is not downloaded again.
+	*--download-only*grub-pc*)
+		echo 'dlstatus:1:100.0000:Retrieving file 1 of 1' >&3
+		if [[ ! -e $archives/grub-pc_2.14-5_amd64.deb ]]; then
+			echo 'fetched grub-pc_2.14-5_amd64.deb' >>"$MOCK_LOG"
+			echo package >"$archives/grub-pc_2.14-5_amd64.deb"
+		fi
+		;;
 	*--download-only*)
 		for file in gnome-shell_51.0-4+b1_amd64.deb libreoffice-core_4%3a26.8-1_amd64.deb firefox_162.0_amd64.deb gh_2.1_amd64.deb; do
+			[[ ! -e $archives/$file ]] || continue
+			echo "fetched $file" >>"$MOCK_LOG"
 			echo "package $file" >"$archives/$file"
 		done
 		# The installer's list of tasks, which the build reads the languages from: in apt's cache with the rest.
@@ -908,7 +933,7 @@ EOF
 	[[ -s $out/pool/main/m/meta-gnome3/gnome_51+1_amd64.deb && -s $out/pool/main/m/meta-gnome3/gnome-core_51+1_amd64.deb ]]
 	[[ -s $out/linux-toolbox/apt/archives/firefox_162.0_amd64.deb && -s $out/linux-toolbox/apt/archives/gh_2.1_amd64.deb ]]
 	[[ ! -e $out/pool/main/f || ! -e $out/pool/firefox_162.0_amd64.deb ]]
-	diff -u <(printf '%s\n' cli.github.com_packages_dists_stable_InRelease packages.mozilla.org_apt_dists_mozilla_InRelease \
+	diff -u <(printf '%s\n' cli.github.com_packages_dists_stable_InRelease cli.github.com_packages_dists_stable_main_binary-amd64_Packages packages.mozilla.org_apt_dists_mozilla_InRelease \
 		packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages) <(ls "$out/linux-toolbox/apt/lists")
 	# Its index, for the codename of testing, under the image's own label, with the installer's components beside it.
 	grep -Fqx 'Filename: pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb' "$out/dists/forky/main/binary-amd64/Packages"
@@ -1054,6 +1079,37 @@ EOF
 		[[ $output != *'The package list packages.mozilla.org did not download'* ]]; then
 		return 1
 	fi
+	# With a folder kept between builds (LINUX_TOOLBOX_CACHE), the first build downloads the netinst image and the
+	# packages into it. The sets after the first already find theirs there.
+	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
+	cached=("${build[@]/#LINUX_TOOLBOX_NETINST=*/LINUX_TOOLBOX_CACHE=$root/cache}")
+	: >"$root/log"
+	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
+	grep -Fqx 'build-debian-iso: Downloading debian-13.8.0-amd64-netinst.iso...' "$root/notices"
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '0 of these 4' '4 of these 4' '0 of these 1') \
+		<(grep ' packages are in ' "$root/notices")
+	[[ $(grep -c '^fetched ' "$root/log") == 5 && $(<"$root/out.iso") == "image from $root/cache/debian-13.8.0-amd64-netinst.iso" ]]
+	diff -u <(printf '%s\n' firefox_162.0_amd64.deb gh_2.1_amd64.deb gnome-shell_51.0-4+b1_amd64.deb grub-pc_2.14-5_amd64.deb \
+		libreoffice-core_4%3a26.8-1_amd64.deb) <(ls "$root/cache/packages")
+	# The next build takes from the folder what still matches the signed checksums, the image and each package,
+	# downloads again the one package that does not, and drops the one it has no use for.
+	echo broken >"$root/cache/packages/gh_2.1_amd64.deb"
+	echo old >"$root/cache/packages/gh_2.0_amd64.deb"
+	rm "$root/cd/debian-13.8.0-amd64-netinst.iso" "$root/out.iso"
+	: >"$root/log"
+	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
+	grep -Fqx "build-debian-iso: Taking debian-13.8.0-amd64-netinst.iso from $root/cache..." "$root/notices"
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '3 of these 4' '4 of these 4' '1 of these 1') \
+		<(grep ' packages are in ' "$root/notices")
+	[[ $(grep '^fetched ' "$root/log") == 'fetched gh_2.1_amd64.deb' ]]
+	[[ $(<"$root/cache/packages/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' && ! -e $root/cache/packages/gh_2.0_amd64.deb ]]
+	[[ $(<"$root/out/linux-toolbox/apt/archives/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' ]]
+	# An image in the folder that is not the one the checksums list is downloaded again.
+	echo changed >"$root/cache/debian-13.8.0-amd64-netinst.iso"
+	if output=$(MOCK_SIG=good "${cached[@]}" 2>&1) || [[ $output != *'Unable to download'*'debian-13.8.0-amd64-netinst.iso'* ]]; then
+		return 1
+	fi
+	rm -r "$root/cache"
 	# It stops at a bad signature, another key, an image that is not the one the checksums list, checksums with no
 	# such image, kernel modules of another version than the installer's kernel, and a menu that changed.
 	rm "$root/out.iso"
@@ -1199,4 +1255,338 @@ EOF
 		return 1
 	fi
 	pass 'Debian installer image, started: menu and installer seen with UEFI and BIOS, resolution, brass, refusals'
+}
+
+# The trial install: QEMU is a stand-in that writes what the installer would to its serial port (a stage of the
+# installer, then each step of debian-hooks.sh as the test's own script in the installer names it), does what
+# its monitor is asked, and, started from the disk, answers as the new system's guest agent. MOCK_FAIL names a
+# step that fails, MOCK_STUCK one that never ends, MOCK_CRASH one the machine ends after, and MOCK_PAUSE one the
+# installer waits before; MOCK_ACTIVE is what the new system says of its login screen, and MOCK_FAILED its failed
+# units. qemu-img keeps a disk's saved machines in a file beside it, and xorriso reads and writes folders.
+test_debian_trial() {
+	local root="$test_dir/debian-trial" iso output run out base code
+	iso="$root/image"
+	mkdir -p "$root/bin" "$iso/install.amd/gtk" "$root/initrd/linux-toolbox" "$root/initrd/lib/debian-installer-startup.d"
+	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu %s\n' "$*" >>"$MOCK_LOG"
+serial='' agent='' disk='' boot='' loadvm=''
+while (($#)); do
+	case $1 in
+	-serial) serial=${2#file:} ;;
+	-chardev) agent=${2##*path=} ;;
+	-drive) [[ $2 != if=virtio,* ]] || disk=${2##*file=} ;;
+	-boot) boot=1 ;;
+	-loadvm) loadvm=$2 ;;
+	esac
+	shift
+done
+line() {
+	printf '%s\r\n' "$1" >>"$serial"
+}
+# The installer's steps from the one given, to the end of the install, which ends the machine.
+steps() {
+	local step code go=''
+	for step in early connect network packages late; do
+		[[ $step != "$1" ]] || go=1
+		[[ -n $go ]] || continue
+		if [[ $step == "${MOCK_PAUSE:-}" && $step != "$loadvm" ]]; then
+			line "install-test: waiting before $step"
+			return 0
+		fi
+		line "install-test: $step"
+		[[ $step != "${MOCK_STUCK:-}" ]] || return 0
+		code=0
+		[[ $step != "${MOCK_FAIL:-}" ]] || code=1
+		line "install-test: $step ended $code"
+		# The installer shows an error and waits.
+		((code == 0)) || return 0
+		[[ $step != "${MOCK_CRASH:-}" ]] || break
+	done
+	kill $$
+}
+helper=
+trap '[[ -z $helper ]] || kill "$helper" 2>/dev/null; exit 0' TERM
+if [[ -n $boot ]]; then
+	(
+		exec 3<>"$agent.in" 4<>"$agent.out"
+		pid=0 commands=()
+		while IFS= read -r question <&3; do
+			case $(jq -r .execute <<<"$question") in
+			guest-sync) [[ -n ${MOCK_NO_AGENT:-} ]] || jq -c '{return: .arguments.id}' <<<"$question" >&4 ;;
+			guest-exec)
+				commands[++pid]=$(jq -r '.arguments.arg[1]' <<<"$question")
+				echo "{\"return\":{\"pid\":$pid}}" >&4
+				;;
+			guest-exec-status)
+				command=${commands[$(jq -r .arguments.pid <<<"$question")]}
+				echo "guest $command" >>"$MOCK_LOG"
+				code=0 said=''
+				case $command in
+				*list-jobs*) said='gdm.service start running' ;;
+				*is-active*) code=${MOCK_ACTIVE:-0} ;;
+				*hostname*) said=${MOCK_HOST:-tare-test} ;;
+				*PRETTY_NAME*) said='Debian GNU/Linux forky/sid' ;;
+				*system.log*) said="the toolbox's log" ;;
+				*--failed*) said=${MOCK_FAILED:-} ;;
+				esac
+				jq -cn --arg said "$(printf '%s\n' "$said" | base64 -w0)" --argjson code "$code" \
+					'{return: {exited: true, exitcode: $code, "out-data": $said}}' >&4
+				;;
+			esac
+		done
+	) &
+	helper=$!
+elif [[ -n $loadvm ]]; then
+	: >"$serial"
+else
+	: >"$serial"
+	line "Dec 21 18:51:30 main-menu[2278]: INFO: Menu item 'netcfg' selected"
+	steps early &
+fi
+while read -r command first rest; do
+	echo "monitor $command${first:+ $first}${rest:+ $rest}" >>"$MOCK_LOG"
+	case $command in
+	screendump) printf 'P6\n2 2\n255\n%s' 'aaabbbcccddd' >"$first" ;;
+	savevm) echo "1 $first 0 B 2026-12-21 18:00:00 00:01:00.000 --" >>"$disk.saved" ;;
+	# The disc of files is in: the installer takes it and goes on, and the disc comes out.
+	change) line "install-test: going on with $loadvm" ;;
+	eject) steps "$loadvm" & ;;
+	quit)
+		[[ -z $helper ]] || kill "$helper"
+		exit 0
+		;;
+	esac
+done
+EOF
+	cat >"$root/bin/qemu-img" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu-img %s\n' "$*" >>"$MOCK_LOG"
+case $1 in
+create) echo disk >"${@: -2:1}" && rm -f "${@: -2:1}.saved" ;;
+convert) cp "${@: -2:1}" "${!#}" ;;
+snapshot)
+	printf '%s\n' 'Snapshot list:' 'ID      TAG               VM_SIZE                DATE        VM_CLOCK     ICOUNT'
+	cat "${!#}.saved" 2>/dev/null
+	;;
+esac
+EOF
+	cat >"$root/bin/xorriso" <<'EOF'
+#!/usr/bin/env bash
+printf 'xorriso %s\n' "$*" >>"$MOCK_LOG"
+if [[ $1 == -as ]]; then
+	while (($# > 1)); do
+		[[ $1 != -o ]] || disc=$2
+		shift
+	done
+	rm -rf "$disc.files"
+	cp -r "$1" "$disc.files"
+	echo disc >"$disc"
+	exit 0
+fi
+while (($#)); do
+	case $1 in
+	-indev) [[ -d $2 ]] || exit 1 ;;
+	-extract) cp "$MOCK_ISO$2" "$3" && shift 2 ;;
+	esac
+	shift
+done
+EOF
+	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
+	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
+	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/qemu-img" "$root/bin/xorriso" "$root/bin/sleep"
+	# The image: its kernel, and a graphical installer with the answers, debian-hooks.sh and the folder of what
+	# it reads as it starts.
+	echo kernel >"$iso/install.amd/vmlinuz"
+	echo 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' >"$root/initrd/preseed.cfg"
+	echo "echo the image's hooks" >"$root/initrd/linux-toolbox/debian-hooks.sh"
+	(cd "$root/initrd" && printf '%s\n' preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh lib lib/debian-installer-startup.d |
+		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	base=$(stat -c %s "$iso/install.amd/gtk/initrd.gz")
+	echo code >"$root/code.fd"
+	echo vars >"$root/vars.fd"
+	out=$root/out
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+	# What the test added to the installer, unpacked: the archive after the installer's own.
+	added() {
+		rm -rf "$root/added"
+		mkdir "$root/added"
+		tail -c +$((base + 1)) "$out/initrd.gz" | gzip -dc | (cd "$root/added" && cpio --quiet -id)
+	}
+
+	# With a BIOS, from the image as it is: the install is followed to its end, and the new system started.
+	output=$("${run[@]}")
+	diff -u <(printf 'install-test: bios: %s\n' 'taking the kernel and the installer out of the image...' \
+		"installing with X, the image's answers and scripts and the test's own answers..." \
+		"the installer's netcfg, after 0:00" 'debian-hooks.sh early, after 0:00' 'debian-hooks.sh connect, after 0:00' \
+		'debian-hooks.sh network, after 0:00' 'debian-hooks.sh packages, after 0:00' 'debian-hooks.sh late, after 0:00' \
+		'installed, after 0:00' 'starting the new system from the disk...' \
+		'Debian GNU/Linux forky/sid starts to its login screen after N seconds, with no unit that failed' &&
+		echo "install-test: $iso installs Tare with bios in 0:00; the disk is $out/disk.qcow2") \
+		<(sed -e 's/with \(kvm\|tcg\),/with X,/' -e 's/after [0-9] seconds/after N seconds/' -e 's/0:0[0-9]/0:00/' <<<"$output")
+	# The machine starts the image's kernel and its installer with the test's files after it, has the image as
+	# its disc, a disk that is written without waiting, and no network card; then it starts from that disk, and
+	# what it writes there is thrown away.
+	grep -q "^qemu .* -drive if=virtio,format=qcow2,cache=unsafe,file=$out/disk.qcow2 -drive if=none,id=image,media=cdrom,readonly=on,format=raw,file=$iso .* -nic none -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log\$" "$root/log"
+	grep -q "^qemu .*file=$out/disk.qcow2 .* -nic none -boot c -snapshot\$" "$root/log"
+	[[ $(grep -c '^qemu ' "$root/log") == 2 && $(<"$out/vmlinuz") == kernel ]] && ! grep -q pflash "$root/log"
+	grep -Fqx "qemu-img create -q -f qcow2 $out/disk.qcow2 24G" "$root/log"
+	# In the installer: the image's answers with the test's after them, the test's script where debian-hooks.sh
+	# was and the image's own beside it, no step to wait before, and the log on the serial port.
+	added
+	[[ $(head -n 1 "$root/added/preseed.cfg") == 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' ]]
+	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
+	grep -Fqx 'd-i partman-auto/disk string /dev/vda' "$root/added/preseed.cfg"
+	grep -Fqx 'd-i debian-installer/locale string en_US.UTF-8' "$root/added/preseed.cfg"
+	# With no network card, the answer of "Go on without a network".
+	grep -Fqx 'd-i netcfg/enable boolean false' "$root/added/preseed.cfg"
+	[[ $(<"$root/added/install-test/debian-hooks.sh") == "echo the image's hooks" && -z $(<"$root/added/install-test/pause") ]]
+	[[ -x $root/added/linux-toolbox/debian-hooks.sh && ! -e $root/added/linux-toolbox/debian-late.sh ]]
+	grep -Fq 'tail -f /var/log/syslog >/dev/ttyS0' "$root/added/lib/debian-installer-startup.d/S99install-test"
+	# The new system was asked for its login screen, its user and name, the toolbox's log and its failed units.
+	grep -Fqx 'guest systemctl is-active --quiet graphical.target display-manager.service' "$root/log"
+	grep -Fqx 'guest id -u tare >/dev/null && hostname' "$root/log"
+	[[ $(<"$out/bios-toolbox.log") == "the toolbox's log" && -s $out/bios-first-boot.ppm && ! -e $out/bios-install.ppm ]]
+	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
+
+	# The test's script in the installer, in the installer's place: it names a step as it starts and ends, on the
+	# serial port, and gives the step's exit code back; the network step's other uses go by unnamed. Before the
+	# step it is told to wait before, it waits for the test's disc, and takes the scripts and the next step from it.
+	mkdir -p "$root/guest/install-test" "$root/guest/linux-toolbox" "$root/guest/disc" "$root/guest/bin"
+	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s#/linux-toolbox/#$root/guest/linux-toolbox/#g" \
+		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' \
+		"$root/added/linux-toolbox/debian-hooks.sh" >"$root/guest/steps"
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' 'echo "hooks $*" >>"$MOCK_SERIAL"' '[ "$1" != network ]' >"$root/guest/install-test/debian-hooks.sh"
+	# mount gives the disc's folder once it is in, which is from the second time it is asked.
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'case ${0##*/} in' 'umount) rm -rf "$1" ;;' \
+		'mount) [ -e "$MOCK_GUEST/asked" ] || { : >"$MOCK_GUEST/asked"; exit 1; }; rmdir "$6"; cp -r "$MOCK_GUEST/disc" "$6" ;;' \
+		'esac' >"$root/guest/bin/mount"
+	cp "$root/guest/bin/mount" "$root/guest/bin/umount"
+	chmod +x "$root/guest/bin/mount" "$root/guest/bin/umount"
+	: >"$root/guest/sr0"
+	echo late >"$root/guest/install-test/pause"
+	echo packages >"$root/guest/disc/install-test"
+	echo 'echo the hooks of the tree' >"$root/guest/disc/debian-hooks.sh"
+	echo "the tree's late" >"$root/guest/disc/debian-late.sh"
+	run=(env PATH="$root/guest/bin:$root/bin:$PATH" MOCK_SERIAL="$root/guest/serial" MOCK_GUEST="$root/guest" sh "$root/guest/steps")
+	"${run[@]}" early
+	code=0
+	"${run[@]}" network || code=$?
+	"${run[@]}" connect write_loopback
+	diff -u <(printf '%s\n' 'install-test: early' 'hooks early' 'install-test: early ended 0' 'install-test: network' \
+		'hooks network' 'install-test: network ended 1' 'hooks connect write_loopback') "$root/guest/serial"
+	[[ $code == 1 ]]
+	: >"$root/guest/serial"
+	output=$("${run[@]}" late)
+	diff -u <(printf 'install-test: %s\n' 'waiting before late' 'going on with late' late 'late ended 0') "$root/guest/serial"
+	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
+	[[ $(<"$root/guest/linux-toolbox/debian-late.sh") == "the tree's late" && ! -e $root/guest/linux-toolbox/install.sh ]]
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+
+	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
+	# the installer the tree's answers and scripts, with the install.sh that bash bundle makes.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_NIC=1 LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}" uefi)
+	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
+	grep -Fq "the tree's answers and scripts" <<<"$output"
+	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
+	grep -Fqx "qemu-img convert -f raw -O qcow2 $root/vars.fd $out/vars.qcow2" "$root/log"
+	[[ $(<"$out/vars.qcow2") == vars && $(<"$root/vars.fd") == vars ]]
+	added
+	diff -u <(sed '/^### install-test.sh/,$d' "$root/added/preseed.cfg") <(cat installers/debian-preseed.cfg && echo)
+	! grep -q netcfg/enable "$root/added/preseed.cfg"
+	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
+	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
+	cmp -s installers/debian-late.sh "$root/added/linux-toolbox/debian-late.sh"
+	cmp -s installers/tare-boot.png "$root/added/linux-toolbox/tare-boot.png"
+	cmp -s <(bash bundle) "$root/added/linux-toolbox/install.sh"
+
+	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
+	# and the test ends without starting the new system.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:7}")
+	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: LINUX_TOOLBOX_TEST_FROM=late goes on from there" ]]
+	added
+	[[ $(<"$root/added/install-test/pause") == late && $(grep -c '^qemu ' "$root/log") == 1 ]]
+	diff -u <(printf 'monitor %s\n' stop 'savevm late' quit) <(grep '^monitor [^s]\|^monitor s[^c]' "$root/log")
+	# And started from there: the saved machine, the disc of files with no further step to wait before, and on
+	# to the end and the new system. With the tree's files the disc has the tree's scripts.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}")
+	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
+		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
+	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
+	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
+	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
+	grep -Fqx 'monitor eject files' "$root/log"
+	[[ -z $(<"$out/files.iso.files/install-test") ]] && ! grep -q '^qemu-img create' "$root/log"
+	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
+	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
+	cmp -s <(bash bundle) "$out/files.iso.files/install.sh"
+	# Not from a step that was not saved, nor with another firmware than the one saved with.
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=network "${run[@]:7}" 2>&1) ||
+		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with LINUX_TOOLBOX_TEST_SAVE=network first."* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late "${run[@]:7}" uefi 2>&1) ||
+		[[ $output != *"$out has no machine saved from $iso with uefi"* ]]; then
+		return 1
+	fi
+
+	# It fails on a step of debian-hooks.sh that fails, on an installer with nothing new for too long, and on a
+	# machine that ends before the install does; the screen as it was is kept.
+	if output=$("${run[@]:0:7}" MOCK_FAIL=network "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: debian-hooks.sh network failed with 1 after 0:0"?": see $out/bios-install.log. The screen then is $out/bios-install.ppm."* ]]; then
+		return 1
+	fi
+	[[ -s $out/bios-install.ppm && ! -e $out/bios-first-boot.ppm && ! -e $out/bios-toolbox.log ]]
+	if output=$("${run[@]:0:7}" MOCK_STUCK=packages "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: nothing new in the installer's log or on its screen for 3 seconds, after 0:0"?": it asks what the answers do not have, or it has stopped."* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_CRASH=packages "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the machine ended after 0:0'?' before the install did: '* ]]; then
+		return 1
+	fi
+	# And on a new system that does not come up to its login screen, that is not the one asked for, or that has
+	# units that failed.
+	if output=$("${run[@]:0:7}" MOCK_ACTIVE=3 "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the new system did not reach its login screen in 3 seconds. Its jobs and failed units: gdm.service start running'* ]]; then
+		return 1
+	fi
+	[[ -s $out/bios-first-boot.ppm ]]
+	if output=$("${run[@]:0:7}" MOCK_NO_AGENT=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: the new system's guest agent did not answer in 3 seconds"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_HOST=debian "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the new system is not the one the answers ask for: no user tare on tare-test (debian).'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
+		return 1
+	fi
+	# And on what it is given: a firmware or a step it does not know, no image, or an image that is not Tare's.
+	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
+		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
+		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
+		return 1
+	fi
+	(cd "$root/initrd" && printf '%s\n' lib lib/debian-installer-startup.d | cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	if output=$("${run[@]}" 2>&1) || [[ $output != *"$iso is not Tare's image: its installer has no answers and no debian-hooks.sh."* ]]; then
+		return 1
+	fi
+	unset -f added
+	pass 'Debian installer image, installed: answers and steps in the installer, tree files, saved machine, new system, refusals'
 }

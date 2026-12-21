@@ -19,7 +19,11 @@
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
 # LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
-# signed checksums. Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum, sha256sum, apt and dpkg-deb.
+# signed checksums. LINUX_TOOLBOX_CACHE=DIR keeps the two large downloads in that folder from one build to the
+# next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
+# Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
+# it used and nothing else, so the image is the one a build without the folder makes.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum, sha256sum, apt and dpkg-deb.
 set -euo pipefail
 
 readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
@@ -85,6 +89,11 @@ for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-c
 done
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+cache=${LINUX_TOOLBOX_CACHE:-}
+if [[ -n $cache ]]; then
+	mkdir -p "$cache/packages"
+	cache=$(cd -- "$cache" && pwd)
+fi
 
 download() {
 	local show=-s
@@ -112,7 +121,15 @@ read -r sum netinst_name <<<"$listed"
 netinst=${LINUX_TOOLBOX_NETINST:-$work/$netinst_name}
 if [[ -n ${LINUX_TOOLBOX_NETINST:-} ]]; then
 	stage "Checking $netinst against them"
+elif [[ -n $cache && -s $cache/$netinst_name && $(sha256sum <"$cache/$netinst_name") == "$sum  -" ]]; then
+	netinst=$cache/$netinst_name
+	stage "Taking $netinst_name from $cache"
 else
+	# Into the folder kept between builds, where there is one, in place of an earlier release's image.
+	if [[ -n $cache ]]; then
+		netinst=$cache/$netinst_name
+		find "$cache" -maxdepth 1 -name 'debian-*-amd64-netinst.iso' -delete
+	fi
 	stage "Downloading $netinst_name"
 	download "$netinst_name" "$netinst"
 fi
@@ -359,12 +376,42 @@ update_lists packages.mozilla.org_apt_dists_mozilla_InRelease cli.github.com_pac
 # Each set of packages as apt would install it on an empty system: their addresses, then the packages, which apt
 # checks against the signed lists.
 : >"$work/addresses"
+# With a folder kept between builds, a set's packages come from there where the folder has them as the signed
+# lists have them: each list gives a package's file, by its path in the repository, with its SHA-256, and a
+# package's address ends in that path. apt takes a package that is in its cache as downloaded, so it then
+# downloads only the others, and those go to the folder for the next build.
 fetch_set() {
-	if ! apt-get --print-uris -qq -y install "$@" >>"$work/addresses" 2>"$work/apt.log" ||
-		! apt-get --download-only -qq -y -o APT::Status-Fd=3 install "$@" 3>&1 >/dev/null 2>>"$work/apt.log" |
-		apt_progress; then
+	local address file path sum kept=0 all=0
+	apt-get --print-uris -qq -y install "$@" >"$work/set" 2>"$work/apt.log" ||
 		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
+	cat "$work/set" >>"$work/addresses"
+	: >"$work/new"
+	if [[ -n $cache ]]; then
+		# A list's last package may end with the list, and not with an empty line.
+		[[ -e $work/sums ]] || awk 'function end() {if (path != "" && sum != "") print path, sum; path = sum = ""}
+			FNR == 1 || /^$/ {end()} /^Filename:/ {path = $2} /^SHA256:/ {sum = $2} END {end()}' \
+			"$apt_dir"/lists/*_Packages | LC_ALL=C sort -u >"$work/sums"
+		while read -r address file _; do
+			address=${address//\'/}
+			path=$(printf '%b' "${address//%/\\x}")
+			printf '%s %s\n' "pool/${path#*/pool/}" "$file"
+		done <"$work/set" | LC_ALL=C sort >"$work/wanted"
+		while read -r _ file sum; do
+			all=$((all + 1))
+			if [[ -n $sum && -s $cache/packages/$file && $(sha256sum <"$cache/packages/$file") == "$sum  -" ]]; then
+				cp -- "$cache/packages/$file" "$apt_dir/cache/archives/$file"
+				kept=$((kept + 1))
+			else
+				printf '%s\n' "$file" >>"$work/new"
+			fi
+		done < <(LC_ALL=C join -a 1 "$work/wanted" "$work/sums")
+		printf 'build-debian-iso: %d of these %d packages are in %s\n' "$kept" "$all" "$cache/packages" >&2
 	fi
+	apt-get --download-only -qq -y -o APT::Status-Fd=3 install "$@" 3>&1 >/dev/null 2>>"$work/apt.log" | apt_progress ||
+		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
+	while read -r file; do
+		cp -- "$apt_dir/cache/archives/$file" "$cache/packages/$file"
+	done <"$work/new"
 }
 # The languages: what the installer adds for the language chosen, for every language it has, so that an install
 # in any of them needs no network. Its own list (tasksel-data, which the set below brings) names a task for a
@@ -431,6 +478,14 @@ if ! (cd "$apt_dir/cache/archives" && apt-get download --print-uris -qq gnome gn
 	fail "Unable to download gnome and gnome-core: $(tail -n 3 "$work/apt.log")"
 fi
 stage 'Indexing the packages'
+# The folder kept between builds has this build's packages and no others: an older version of one is of no use
+# to the next build.
+if [[ -n $cache ]]; then
+	awk '{print $2}' "$work/addresses" | sort -u >"$work/used"
+	while read -r file; do
+		rm -f -- "$cache/packages/$file"
+	done < <(find "$cache/packages" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort | comm -23 - "$work/used")
+fi
 # Debian's packages go to the pool at the path they have on the mirror, the others to /linux-toolbox/apt under
 # the name apt gives them in its cache.
 disc=$work/disc
