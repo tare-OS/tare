@@ -255,6 +255,24 @@ else
 	rm -f "$catalog"
 fi
 
+# NumLock is on at the login screen and at a first login, where GNOME starts with it off. For every user it is a
+# default beside the toolbox's own, in the system database that the toolbox's image part publishes below, and
+# GNOME goes on remembering the state each user leaves it in. The login screen reads a database of its own, which
+# GDM makes anew from this folder each time it starts. Text consoles and the prompt for a disk's password keep
+# the state the computer starts with.
+numlock='[org/gnome/desktop/peripherals/keyboard]
+numlock-state=true'
+mkdir -p /etc/dconf/db/linux_toolbox.d /etc/dconf/profile
+printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
+	>/etc/dconf/db/linux_toolbox.d/10-numlock
+[ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
+grep -Fqx system-db:linux_toolbox /etc/dconf/profile/user || echo system-db:linux_toolbox >>/etc/dconf/profile/user
+! command -v dconf >/dev/null || dconf update /etc/dconf/db
+if [ -d /usr/share/gdm/dconf ]; then
+	printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on at the login screen.' "$numlock" \
+		>/usr/share/gdm/dconf/95-linux-toolbox
+fi
+
 # The toolbox, from the release's install.sh: its image part now, as root, and once more at the first start, for
 # what cannot run inside the installer. The image part is the system part of the items below, with their settings
 # (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other
