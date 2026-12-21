@@ -273,44 +273,31 @@ if [ -d /usr/share/gdm/dconf ]; then
 		>/usr/share/gdm/dconf/95-linux-toolbox
 fi
 
-# The toolbox, from the release's install.sh: its image part now, as root, and once more at the first start, for
-# what cannot run inside the installer. The image part is the system part of the items below, with their settings
+# The toolbox, from the release's install.sh: its image part now, as root, and at the first start the one item
+# that cannot run inside the installer (first_boot_items). The image part is the system part of the items below, with their settings
 # (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other
 # items, and Git setup, wait for a run of install.sh by hand: VS Code and Claude Desktop among them, or Software.
 items='packages shell prompt firefox libreoffice software-next software gnome extensions look boot'
+# Inside the installer, Linux does not let Flatpak set up the sandbox that Software Next needs: it alone is left
+# for the first start. The settings the image part collected stay in their database, so a run of one item keeps them.
+first_boot_items='software-next'
 install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
 rm -f /tmp/linux-toolbox-install.sh
 mkdir -p "${first_boot%/*}"
-# At the first start, before the login screen: inside the installer, Linux does not let Flatpak set up the
-# sandbox that Software Next needs. Steps that are done already pass quickly.
+# At the first start, before the login screen, with one fixed line on the boot screen.
 cat >"$first_boot" <<EOF
 #!/bin/sh
-# Linux Toolbox: the image part of the setup once more, at the first start after the automated Debian install
-# (written by debian-late.sh), for what cannot run inside the installer. linux-toolbox-first-boot.service starts
-# it before the login screen, and the boot screen names each step. A run that fails is tried again at the next
-# start, three times in all.
+# Linux Toolbox: what cannot run inside the installer, at the first start after the automated Debian install
+# (written by debian-late.sh). linux-toolbox-first-boot.service starts it before the login screen, which shows
+# one fixed line meanwhile. A run that fails is tried again at the next start, three times in all.
 log=/var/log/linux-toolbox/first-boot.log
 tries=/var/lib/linux-toolbox/first-boot-tries
 mkdir -p "\${tries%/*}"
 count=\$((\$(cat "\$tries" 2>/dev/null || echo 0) + 1))
 echo "\$count" >"\$tries"
 : >"\$log"
-say() {
-	plymouth display-message --text="\$1" 2>/dev/null || true
-}
-say 'Finishing the setup...'
-(
-	shown=
-	while sleep 2; do
-		step=\$(sed -n 's/^.*INFO[^]]*\\][^ ]* \\([0-9][0-9]*\\)\\/\\([0-9][0-9]*\\) \\(.*\\)\$/Finishing the setup: \\3 (\\1 of \\2)/p' "\$log" | tail -n 1)
-		if [ -n "\$step" ] && [ "\$step" != "\$shown" ]; then
-			say "\$step"
-			shown=\$step
-		fi
-	done
-) &
-watcher=\$!
-if LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS='$items' \\
+plymouth display-message --text='Finishing the setup...' 2>/dev/null || true
+if LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS='$first_boot_items' \\
 	bash $toolbox >>"\$log" 2>&1 </dev/null; then
 	rm -f /var/log/linux-toolbox/first-boot.failed "\$tries"
 	systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
@@ -318,12 +305,11 @@ else
 	touch /var/log/linux-toolbox/first-boot.failed
 	[ "\$count" -lt 3 ] || systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
 fi
-kill "\$watcher" 2>/dev/null || true
 EOF
 chmod 755 "$first_boot"
 cat >/etc/systemd/system/linux-toolbox-first-boot.service <<EOF
 [Unit]
-Description=Linux Toolbox: finish the setup after the automated install
+Description=Finish the setup after the install
 Wants=network-online.target
 After=network-online.target
 Before=display-manager.service
