@@ -15,7 +15,7 @@
 # /linux-toolbox/downloads, for the install to take in place of the network.
 #
 # Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
-#   INSTALL_SH  the release's install.sh, from bash bundle
+#   INSTALL_SH  the toolbox's install.sh, from fetch-toolbox.sh
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
 # LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's

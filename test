@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+# The status tags, coloured only on a terminal and never with NO_COLOR set.
+if [[ -t 1 && -z ${NO_COLOR-} ]]; then
+	ok_tag=$'\033[90m[\033[38;5;154m  OK  \033[90m]\033[0m'
+	fail_tag=$'\033[90m[\033[91mFAILED\033[90m]\033[0m'
+else
+	ok_tag='[  OK  ]' fail_tag='[FAILED]'
+fi
+test_dir=$(mktemp -d)
+trap 'rm -rf "$test_dir"' EXIT
+# Most checks are bare commands that stop their test under set -e, so say which one failed.
+failed_check() {
+	printf ' %s %s, line %s: %s\n' "$fail_tag" "$1" "$2" "$3" >&2
+}
+trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
+# Keep the developer's own settings out of the checks. Under make test, the make variables would
+# turn the tests' own make runs into sub-makes that print "Entering directory".
+unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP CLAUDE_CONFIG_DIR CODEX_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR GOBIN GOPATH \
+	"${!LINUX_TOOLBOX_@}" "${!TARE_@}" "${!TOOLBOX@}"
+
+pass() {
+	printf ' %s %s\n' "$ok_tag" "$1"
+	echo "$1" >>"$test_dir/passed"
+}
+
+# The tests themselves.
+# shellcheck source=tests/iso.sh
+source tests/iso.sh
+
+all_tests=(test_fetch_toolbox test_debian_install test_debian_iso test_debian_boot test_debian_trial)
+# With no argument every test runs; with the names of tests, those.
+(($#)) || set -- "${all_tests[@]}"
+tests=()
+for run; do
+	if [[ " ${all_tests[*]} " != *" $run "* ]]; then
+		printf 'test: no test named %s (tests: %s)\n' "$run" "${all_tests[*]}" >&2
+		exit 2
+	fi
+	tests+=("$run")
+done
+# Each test runs in a shell of its own: a failed check stops that test, says its line, and the others still run.
+failed=()
+trap - ERR
+: >"$test_dir/passed"
+for run in "${tests[@]}"; do
+	set +e
+	(
+		trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
+		set -e
+		"$run"
+	)
+	code=$?
+	set -e
+	((code == 0)) || failed+=("$run")
+done
+passed=$(wc -l <"$test_dir/passed")
+if ((${#failed[@]})); then
+	printf '\n %s passed, %s failed in %ss: %s\n' "$passed" "${#failed[@]}" "$SECONDS" "${failed[*]}" >&2
+	exit 1
+fi
+printf '\n %s passed in %ss\n' "$passed" "$SECONDS"

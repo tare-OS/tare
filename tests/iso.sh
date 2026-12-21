@@ -3,6 +3,48 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
+# The toolbox's install.sh for the image: the pinned release's, checked, or the file TOOLBOX names. curl is a
+# stand-in that gives the same asset for any address.
+test_fetch_toolbox() {
+	local root="$test_dir/fetch-toolbox" run sum
+	mkdir -p "$root/bin"
+	echo 'echo toolbox' >"$root/asset"
+	: >"$root/log"
+	cat >"$root/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$MOCK_LOG"
+while (($#)); do
+	[[ $1 != -o ]] || cp "$MOCK_ASSET" "$2"
+	shift
+done
+EOF
+	chmod +x "$root/bin/curl"
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ASSET="$root/asset" TOOLBOX_REPO=owner/toolbox
+		TOOLBOX_VERSION=v9.9.9)
+	sum=$(sha256sum "$root/asset" | cut -d' ' -f1)
+	"${run[@]}" TOOLBOX_SHA256="$sum" bash installers/fetch-toolbox.sh "$root/out.sh"
+	cmp -s "$root/asset" "$root/out.sh"
+	grep -Fq 'https://github.com/owner/toolbox/releases/download/v9.9.9/install.sh' "$root/log"
+	# A file that is not the pinned one, or that is no whole script: nothing is written.
+	if "${run[@]}" TOOLBOX_SHA256=0000 bash installers/fetch-toolbox.sh "$root/bad.sh" 2>"$root/err"; then return 1; fi
+	grep -Fqx 'fetch-toolbox: install.sh of v9.9.9 does not match TOOLBOX_SHA256 in versions.env.' "$root/err"
+	[[ ! -e $root/bad.sh ]]
+	echo 'if true; then' >"$root/asset"
+	sum=$(sha256sum "$root/asset" | cut -d' ' -f1)
+	if "${run[@]}" TOOLBOX_SHA256="$sum" bash installers/fetch-toolbox.sh "$root/bad.sh" 2>"$root/err"; then return 1; fi
+	grep -Fqx 'fetch-toolbox: install.sh of v9.9.9 is not a valid Bash script.' "$root/err"
+	[[ ! -e $root/bad.sh ]]
+	echo 'echo toolbox' >"$root/asset"
+	# TOOLBOX names a file: it is taken with no download, and a missing one is an error, not the pinned release.
+	: >"$root/log"
+	"${run[@]}" TOOLBOX="$root/asset" bash installers/fetch-toolbox.sh "$root/local.sh"
+	cmp -s "$root/asset" "$root/local.sh" && [[ ! -s $root/log ]]
+	if "${run[@]}" TOOLBOX="$root/missing" bash installers/fetch-toolbox.sh "$root/none.sh" 2>"$root/err"; then return 1; fi
+	grep -Fqx "fetch-toolbox: $root/missing is not a file." "$root/err"
+	[[ ! -e $root/none.sh && ! -s $root/log ]]
+	pass 'the toolbox from its pinned release, or from TOOLBOX'
+}
+
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
 # stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
@@ -959,9 +1001,6 @@ EOF
 		linux-toolbox/apt/archives/firefox_162.0_amd64.deb; do
 		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
 	done
-	# The image's sources are the ones the toolbox writes, so that the lists have the names apt gives them there.
-	grep -Fqx 'URIs: https://packages.mozilla.org/apt' <(sed -n '/^sources_firefox() {/,/^}/p' desktop/install-desktop.sh)
-	grep -Fq 'https://cli.github.com/packages stable main"' common/install-dependencies.sh
 	# The toolbox's downloads are on it, each under the SHA-256 of its address, with a list of them, and md5sum.txt
 	# lists them all: the tools' files, GitHub's lists, and the extensions for the GNOME Shell of testing. What
 	# Debian said of GNOME Shell is not one of them.
@@ -976,12 +1015,6 @@ EOF
 		cmp -s "$root/cd/${file##*/}" "$root/out/linux-toolbox/downloads/$name"
 		grep -Fqx "$(md5sum <"$root/out/linux-toolbox/downloads/$name" | cut -d' ' -f1)  ./linux-toolbox/downloads/$name" "$root/out/md5sum.txt"
 	done
-	# The image's lists are the scripts' own: the makers install-shell-tools.sh downloads from, and the extensions
-	# of install-desktop.sh.
-	diff -u <(sed -n 's/^\tdownload \([^ ]*\) .*/\1/p' common/install-shell-tools.sh | sort) \
-		<(sed -n "/^readonly release_tools=(/,/)\$/p" installers/build-debian-iso.sh | grep -o "'[^ ']\+ " | tr -d "' " | sort)
-	diff -u <(sed -n '/^gnome_extensions=(/,/)$/p; /^more_extensions=(/,/)$/p' desktop/install-desktop.sh | grep -o '[^ (	]*@[^ )]*' | sort -u) \
-		<(sed -n '/^readonly extensions=(/,/)$/p' installers/build-debian-iso.sh | grep -o '[^ (	]*@[^ )]*' | sort)
 	# The suite the answers name, which the disc's own packages are of.
 	grep -Fqx 'd-i mirror/suite string testing' installers/debian-preseed.cfg
 	# Each initrd keeps what it had, with the answers and the three scripts added; md5sum.txt has its new sum.
@@ -1485,12 +1518,14 @@ EOF
 	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
 	[[ $(<"$root/guest/linux-toolbox/debian-late.sh") == "the tree's late" && ! -e $root/guest/linux-toolbox/install.sh ]]
 	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
-		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 TARE_TEST_TOOLBOX="$root/toolbox.sh"
+		bash installers/install-test.sh "$iso" "$out")
+	echo 'echo toolbox' >"$root/toolbox.sh"
 
 	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
-	# the installer the tree's answers and scripts, with the install.sh that bash bundle makes.
+	# the installer the tree's answers and scripts, with the install.sh that TARE_TEST_TOOLBOX names.
 	: >"$root/log"
-	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_NIC=1 LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}" uefi)
+	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_NIC=1 LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:8}" uefi)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
 	grep -Fq "the tree's answers and scripts" <<<"$output"
 	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
@@ -1503,12 +1538,12 @@ EOF
 	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$root/added/linux-toolbox/debian-late.sh"
 	cmp -s installers/tare-boot.png "$root/added/linux-toolbox/tare-boot.png"
-	cmp -s <(bash bundle) "$root/added/linux-toolbox/install.sh"
+	cmp -s "$root/toolbox.sh" "$root/added/linux-toolbox/install.sh"
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
 	: >"$root/log"
-	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:7}")
+	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:8}")
 	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: LINUX_TOOLBOX_TEST_FROM=late goes on from there" ]]
 	added
 	[[ $(<"$root/added/install-test/pause") == late && $(grep -c '^qemu ' "$root/log") == 1 ]]
@@ -1516,7 +1551,7 @@ EOF
 	# And started from there: the saved machine, the disc of files with no further step to wait before, and on
 	# to the end and the new system. With the tree's files the disc has the tree's scripts.
 	: >"$root/log"
-	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}")
+	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=late LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:8}")
 	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
 		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
@@ -1526,60 +1561,65 @@ EOF
 	[[ -z $(<"$out/files.iso.files/install-test") ]] && ! grep -q '^qemu-img create' "$root/log"
 	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
-	cmp -s <(bash bundle) "$out/files.iso.files/install.sh"
+	cmp -s "$root/toolbox.sh" "$out/files.iso.files/install.sh"
 	# Not from a step that was not saved, nor with another firmware than the one saved with.
-	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=network "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=network "${run[@]:8}" 2>&1) ||
 		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with LINUX_TOOLBOX_TEST_SAVE=network first."* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late "${run[@]:7}" uefi 2>&1) ||
+	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=late "${run[@]:8}" uefi 2>&1) ||
 		[[ $output != *"$out has no machine saved from $iso with uefi"* ]]; then
 		return 1
 	fi
 
 	# It fails on a step of debian-hooks.sh that fails, on an installer with nothing new for too long, and on a
 	# machine that ends before the install does; the screen as it was is kept.
-	if output=$("${run[@]:0:7}" MOCK_FAIL=network "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_FAIL=network "${run[@]:8}" 2>&1) ||
 		[[ $output != *"install-test: bios: debian-hooks.sh network failed with 1 after 0:0"?": see $out/bios-install.log. The screen then is $out/bios-install.ppm."* ]]; then
 		return 1
 	fi
 	[[ -s $out/bios-install.ppm && ! -e $out/bios-first-boot.ppm && ! -e $out/bios-toolbox.log ]]
-	if output=$("${run[@]:0:7}" MOCK_STUCK=packages "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_STUCK=packages "${run[@]:8}" 2>&1) ||
 		[[ $output != *"install-test: bios: nothing new in the installer's log or on its screen for 3 seconds, after 0:0"?": it asks what the answers do not have, or it has stopped."* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" MOCK_CRASH=packages "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_CRASH=packages "${run[@]:8}" 2>&1) ||
 		[[ $output != *'install-test: bios: the machine ended after 0:0'?' before the install did: '* ]]; then
 		return 1
 	fi
 	# And on a new system that does not come up to its login screen, that is not the one asked for, or that has
 	# units that failed.
-	if output=$("${run[@]:0:7}" MOCK_ACTIVE=3 "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_ACTIVE=3 "${run[@]:8}" 2>&1) ||
 		[[ $output != *'install-test: bios: the new system did not reach its login screen in 3 seconds. Its jobs and failed units: gdm.service start running'* ]]; then
 		return 1
 	fi
 	[[ -s $out/bios-first-boot.ppm ]]
-	if output=$("${run[@]:0:7}" MOCK_NO_AGENT=1 "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_NO_AGENT=1 "${run[@]:8}" 2>&1) ||
 		[[ $output != *"install-test: bios: the new system's guest agent did not answer in 3 seconds"* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" MOCK_HOST=debian "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_HOST=debian "${run[@]:8}" 2>&1) ||
 		[[ $output != *'install-test: bios: the new system is not the one the answers ask for: no user tare on tare-test (debian).'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:8}" 2>&1) ||
 		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
 		return 1
 	fi
-	# And on what it is given: a firmware or a step it does not know, no image, or an image that is not Tare's.
+	# And on what it is given: a firmware or a step it does not know, no install.sh for the tree's files, no
+	# image, or an image that is not Tare's.
+	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FILES=tree TARE_TEST_TOOLBOX= "${run[@]:8}" 2>&1) ||
+		[[ $output != 'install-test: TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.' ]]; then
+		return 1
+	fi
 	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
+	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_SAVE=early "${run[@]:8}" 2>&1) ||
 		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:7}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
+	if output=$("${run[@]:0:8}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
 		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
 		return 1
 	fi

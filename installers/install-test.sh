@@ -18,8 +18,8 @@
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
 # LINUX_TOOLBOX_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and tare-boot.png
-#   from beside this script and install.sh from bash bundle, in place of the image's: a change to any of them is
-#   tried without building the image again.
+#   from beside this script, in place of the image's: a change to any of them is tried without building the image
+#   again. TARE_TEST_TOOLBOX=FILE is then required: the install.sh to use, from fetch-toolbox.sh.
 # LINUX_TOOLBOX_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # LINUX_TOOLBOX_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -51,6 +51,9 @@ for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 done
 files=${LINUX_TOOLBOX_TEST_FILES:-image} save=${LINUX_TOOLBOX_TEST_SAVE:-} from=${LINUX_TOOLBOX_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'LINUX_TOOLBOX_TEST_FILES is image or tree.'
+toolbox=${TARE_TEST_TOOLBOX:-}
+[[ $files == image || -f $toolbox ]] ||
+	fail 'TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.'
 for step in $save $from; do
 	[[ " $steps " == *" $step "* ]] || fail "No step named $step to save the machine before: ${steps// /, }."
 done
@@ -153,10 +156,10 @@ prepare() {
 	cat "$work/initrd.gz" "$work/add.gz" >"$out/initrd.gz"
 }
 
-# This tree's scripts, into the folder given: debian-late.sh, the install.sh that bash bundle makes, and the mark.
+# This tree's scripts, into the folder given: debian-late.sh and the mark, with the toolbox's install.sh.
 tree_files() {
 	cp "$here/debian-late.sh" "$here/tare-boot.png" "$1/"
-	(cd "$here/.." && bash bundle) >"$1/install.sh" || fail 'bash bundle did not make install.sh.'
+	cp "$toolbox" "$1/install.sh"
 }
 
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
