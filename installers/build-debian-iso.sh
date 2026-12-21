@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux Toolbox: build the installer image for Debian testing with the toolbox's answers inside it. It is
 # Debian's weekly netinst image with debian-preseed.cfg as the installer's own answers (preseed.cfg in both of
-# its initrds, read before the network starts), debian-late.sh and install.sh beside it in /linux-toolbox, and
-# boot menus that name the toolbox. Debian's signed boot loader and kernel stay as they are, so Secure Boot
+# its initrds, read before the network starts), debian-hooks.sh, debian-late.sh and install.sh beside it in
+# /linux-toolbox, and boot menus that name the toolbox. Debian's signed boot loader and kernel stay as they are, so Secure Boot
 # still starts it.
 #
 # Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
@@ -66,14 +66,15 @@ xorriso -osirrox on -indev "$netinst" "${extract[@]}" -extract /.disk/info "$wor
 	fail "Unable to read $netinst: $(tail -n 3 "$work/xorriso.log")"
 chmod -R u+w "$work/iso"
 
-# The answers and the two scripts, added to each initrd as a cpio archive of their own, owned by root.
+# The answers and the three scripts, added to each initrd as a cpio archive of their own, owned by root.
 mkdir -p "$work/payload/linux-toolbox"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
-cp "$here/debian-late.sh" "$work/payload/linux-toolbox/debian-late.sh"
+cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/linux-toolbox/"
 cp "$install_sh" "$work/payload/linux-toolbox/install.sh"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
-	(cd "$work/payload" && printf '%s\n' preseed.cfg linux-toolbox linux-toolbox/debian-late.sh linux-toolbox/install.sh |
+	(cd "$work/payload" && printf '%s\n' preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh \
+		linux-toolbox/debian-late.sh linux-toolbox/install.sh |
 		cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
 	gzip -9nc "$work/initrd" >"$work/iso$initrd"
 done

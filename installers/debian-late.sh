@@ -1,32 +1,72 @@
 #!/bin/sh
-# Linux Toolbox: the Debian installer runs this at the end of an install from debian-preseed.cfg
-# (preseed/late_command), as root inside the new system, with the release's install.sh beside it in /tmp.
+# Linux Toolbox: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
+# late), as root inside the new system, with the release's install.sh beside it in /tmp. Before it installs the
+# software, the installer asks it for GNOME's packages without the apps the toolbox leaves out (debian-hooks.sh
+# packages): debian-late.sh packages.
 set -eu
 toolbox=/usr/local/share/linux-toolbox/install.sh
+# While the installer installs the software, this keeps the apps left out from coming with another package.
+pin=/etc/apt/preferences.d/linux-toolbox-installer.pref
 first_login=/usr/local/libexec/linux-toolbox/first-login
 first_boot=/usr/local/libexec/linux-toolbox/first-boot
 
 # The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
 # documents, the Orca screen reader, and small utilities. Connections stays. Tecla, the on-screen keyboard,
 # stays too: GNOME Shell depends on it.
-leave_out='evolution gnome-contacts gnome-calendar yelp gnome-user-docs orca'
+leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
 }
 
-# They come with gnome-core, which apt removes along with them. Everything else gnome-core brings is marked as
-# installed on purpose first, so that apt's autoremove (the toolbox's system upgrade runs it) keeps GNOME. So are
-# two that only those apps ask for: the color emoji font (from Characters), and Geoclue, the location service of
-# GNOME's automatic time zone and Night Light (from Weather, Maps and Clocks).
+# Two packages that only those apps ask for, and that stay: the color emoji font (from Characters), and Geoclue,
+# the location service of GNOME's automatic time zone and Night Light (from Weather, Maps and Clocks).
+wanted='fonts-noto-color-emoji geoclue-2.0'
+
+# The apps are parts of gnome-core, and gnome asks for gnome-core and Evolution. So GNOME without them is what
+# the two ask for, package by package, and neither of the two. Of a choice (firefox-esr | firefox | ...), the
+# first, as apt takes it.
+gnome_packages() {
+	LC_ALL=C apt-cache depends gnome gnome-core | awk -v skip=" gnome gnome-core $leave_out " '
+		$1 !~ /^[|]?(Depends|Recommends):$/ { next }
+		{
+			first = !choice
+			choice = ($1 ~ /^[|]/)
+			if (first && $2 !~ /^</ && !index(skip, " " $2 " ") && !seen[$2]++) print $2
+		}'
+}
+
+# For the installer, before it installs the software: the list, on one line. The apps left out, gnome and
+# gnome-core are pinned out meanwhile, so the installer's own GNOME task installs without them (it only
+# recommends the two), and no package that recommends one of the apps brings it. A trial run of apt comes first:
+# when it fails (a package of the list is gone, or one now needs an app left out), there is no list and no pin,
+# the installer installs all of GNOME, and the apps are removed below, at the end.
+if [ "${1:-}" = packages ]; then
+	list=$(gnome_packages | tr '\n' ' ')
+	[ -n "$list" ]
+	list="$list$wanted"
+	printf 'Package: gnome gnome-core %s\nPin: release *\nPin-Priority: -1\n' "$leave_out" >"$pin"
+	# shellcheck disable=SC2086 # one word per package
+	if ! apt-get -s -q -y install task-desktop task-gnome-desktop $list >/dev/null; then
+		rm -f "$pin"
+		exit 1
+	fi
+	printf '%s\n' "$list"
+	exit 0
+fi
+rm -f "$pin"
+
+# Installed whole, the apps come with gnome-core, which apt removes along with them. Everything else gnome-core
+# brings is marked as installed on purpose first, so that apt's autoremove (the toolbox's system upgrade runs it)
+# keeps GNOME. So are the two above.
 keep=
-for package in fonts-noto-color-emoji geoclue-2.0; do
+for package in $wanted; do
 	if installed "$package"; then
 		keep="$keep $package"
 	fi
 done
-for package in $(apt-cache depends gnome-core | awk '$1 ~ /^[|]?(Depends|Recommends):$/ && $2 !~ /^</ {print $2}'); do
+for package in $(LC_ALL=C apt-cache depends gnome-core | awk '$1 ~ /^[|]?(Depends|Recommends):$/ && $2 !~ /^</ {print $2}'); do
 	case " $leave_out " in
 	*" $package "*) continue ;;
 	esac
@@ -50,10 +90,58 @@ if [ -n "$remove" ]; then
 	DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y
 fi
 
-# English, with Portuguese dates, numbers, currency, paper size and units.
-formats=pt_PT.UTF-8
-update-locale LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_NUMERIC=$formats LC_TIME=$formats LC_MONETARY=$formats \
-	LC_PAPER=$formats LC_MEASUREMENT=$formats LC_NAME=$formats LC_ADDRESS=$formats LC_TELEPHONE=$formats
+# The UTF-8 locale of a country, by its code (PT gives pt_PT.UTF-8), from the list of the locales Debian has.
+# A country with several gives the one of its main language: named here where that is not the language with the
+# country's own code (de for DE, but nl for BE).
+formats_locale() {
+	case $1 in
+	CA | GB | IE | NZ | PH | SG | US | ZA) main=en ;;
+	BE) main='nl' ;;
+	CH) main=de ;;
+	CY) main=el ;;
+	DK) main=da ;;
+	HK) main=zh ;;
+	IN) main=hi ;;
+	LU) main=fr ;;
+	NO) main=nb ;;
+	SE) main=sv ;;
+	UA) main=uk ;;
+	*) main=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]') ;;
+	esac
+	[ ! -r /usr/share/i18n/SUPPORTED ] || awk -v country="$1" -v main="$main" '
+		$2 != "UTF-8" || $1 ~ /@/ { next }
+		{
+			name = $1
+			sub(/\.UTF-8$/, "", name)
+			if (split(name, part, "_") != 2 || part[2] != country) next
+			if (part[1] == main) best = $1
+			else if (other == "") other = $1
+		}
+		END { print (best != "" ? best : other) }' /usr/share/i18n/SUPPORTED
+}
+
+# The language is the one chosen in the installer, which wrote its locale to /etc/default/locale. Where that is
+# the locale of another country than the one chosen (English in Portugal is en_US), dates, numbers, currency,
+# paper size and units take the chosen country's (pt_PT), as Formats does in GNOME's settings. debian-hooks.sh
+# passes the country. Debian's locales-all, which GNOME recommends, has every locale; without it the locale is
+# made here.
+country=${LINUX_TOOLBOX_COUNTRY:-}
+# shellcheck disable=SC1091 # a file of the new system
+language=$(. /etc/default/locale 2>/dev/null && printf '%s' "${LANG:-}") || language=
+formats=
+case $language in
+'' | C | C.* | POSIX | *_"$country" | *_"$country"[.@]*) ;;
+*) [ -z "$country" ] || formats=$(formats_locale "$country") ;;
+esac
+if [ -n "$formats" ]; then
+	if ! locale -a 2>/dev/null | grep -qxF "$(printf '%s' "$formats" | sed 's/\.UTF-8$/.utf8/')" &&
+		command -v locale-gen >/dev/null; then
+		printf '%s UTF-8\n' "$formats" >>/etc/locale.gen
+		locale-gen >/dev/null
+	fi
+	update-locale LC_NUMERIC="$formats" LC_TIME="$formats" LC_MONETARY="$formats" LC_PAPER="$formats" \
+		LC_MEASUREMENT="$formats" LC_NAME="$formats" LC_ADDRESS="$formats" LC_TELEPHONE="$formats"
+fi
 
 # The toolbox: its system part now, as root, and once more at the first start, for what cannot run inside the
 # installer; its user part at each user's first login, as that user, with the same install.sh. Git setup asks
