@@ -757,7 +757,7 @@ dpkg-deb)
 # The index of a pool: each package by its file's name; the Release file: the settings it was given.
 apt-ftparchive)
 	if [[ $* == *packages* ]]; then
-		find pool -name '*.deb' | sort | while read -r file; do
+		find pool -name '*.deb' | LC_ALL=C sort | while read -r file; do
 			name=${file##*/}
 			printf 'Package: %s\nVersion: %s\nFilename: %s\n' "${name%%_*}" "$(cut -d_ -f2 <<<"$name")" "$file"
 			# The priority from the override file, as the archive has it.
@@ -901,7 +901,7 @@ EOF
 		"Debian's installer, its components and the firmware") <(sed -n '1,5s/^ *-\{0,1\}[0-9.]* MiB  //p' "$root/out.sizes.txt")
 	grep -Fqx 'The 7 largest packages, and the packages on the image that ask for each:' "$root/out.sizes.txt"
 	[[ $(grep -c '^ *0\.0 MiB  ' "$root/out.sizes.txt") -ge 7 ]]
-	grep -Eqx ' +0\.0 MiB  gnome-shell  \(gnome, gnome-core\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  gnome-shell  \(gnome-core, gnome\)' "$root/out.sizes.txt"
 	grep -Eqx ' +0\.0 MiB  libreoffice-core  \(gnome\)' "$root/out.sizes.txt"
 	grep -Eqx ' +0\.0 MiB  gnome-core  \(gnome\)' "$root/out.sizes.txt"
 	grep -Eqx ' +0\.0 MiB  firefox' "$root/out.sizes.txt"
@@ -945,7 +945,7 @@ EOF
 	grep -Fqx 'Suite: testing' "$out/dists/forky/Release"
 	grep -Fqx 'Codename: forky' "$out/dists/forky/Release"
 	[[ $(<"$out/dists/forky/main/debian-installer/binary-amd64/Packages.gz") == 'udeb index' ]]
-	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome 51+1' 'gnome-core 51+1') "$out/linux-toolbox/pool"
+	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome-core 51+1' 'gnome 51+1') "$out/linux-toolbox/pool"
 	# The stable release's packages and folder go, the installer's components and the firmware stay, and so does
 	# the file that says the base system is on the image: md5sum.txt follows.
 	grep -q -- "-outdev $root/out.iso -rm_r /dists/trixie /dists/stable -- -rm /pool/main/b/base-files/base-files_13.8_amd64.deb /pool/contrib/f/foo/foo_1_amd64.deb -- .* -boot_image any replay$" "$root/log"

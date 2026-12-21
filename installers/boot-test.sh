@@ -60,11 +60,14 @@ find_ovmf() {
 	fail "OVMF's firmware is required for UEFI (the ovmf package)."
 }
 
-# What a picture shows, from one pixel in four: its width and height, and how many of 100,000 pixels are Tare's
+# What a picture shows, from one pixel in five or so: its width and height, and how many of 100,000 pixels are Tare's
 # brass (#e5a50a, give or take what a screen of 65,536 colours makes of it), dark, and light, and how many are
 # brass in the strip at its top, a fortieth and a half of its height, where the installer has the mark of its
 # banner and the menu has nothing. QEMU writes a PPM: three lines of text, then three bytes a pixel. A picture
-# that is not whole gives nothing.
+# that is not whole gives nothing. od gives 16 bytes a line, and not the 12 of four pixels: the od of the Rust
+# coreutils (Ubuntu's, from 25.10) breaks a line short every 8,192 bytes at a width that does not divide them.
+# Three lines are 16 pixels, and each line has one whole pixel to take: its first on the first line, and the one
+# that starts at its third byte and at its second on the next two.
 header=0 width=0 height=0
 whole() {
 	[[ -s $1 ]] || return 1
@@ -74,14 +77,16 @@ whole() {
 }
 look() {
 	whole "$1" || return 1
-	od -An -v -tu1 -w12 -j "$header" "$1" | LC_ALL=C awk -v width="$width" -v height="$height" '
-		{
-			if ($1 > 205 && $2 > 140 && $2 < 190 && $3 < 45) {
+	od -An -v -tu1 -w16 -j "$header" "$1" | LC_ALL=C awk -v width="$width" -v height="$height" '
+		NF >= 5 {
+			at = (NR % 3 == 1) ? 1 : (NR % 3 == 2) ? 3 : 2
+			red = $at; green = $(at + 1); blue = $(at + 2)
+			if (red > 205 && green > 140 && green < 190 && blue < 45) {
 				brass++
-				if ((NR - 1) * 160 < width * height * 3) mark++
+				if ((NR - 1) * 640 < width * height * 9) mark++
 			}
-			if ($1 < 64 && $2 < 64 && $3 < 64) dark++
-			else if ($1 > 200 && $2 > 200 && $3 > 200) light++
+			if (red < 64 && green < 64 && blue < 64) dark++
+			else if (red > 200 && green > 200 && blue > 200) light++
 		}
 		END {
 			if (NR) printf "%d %d %d %d %d %d\n", width, height, 100000 * brass / NR, 100000 * dark / NR,
