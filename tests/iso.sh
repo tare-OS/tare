@@ -687,21 +687,41 @@ apt-get | apt-cache)
 		;;
 	*--print-uris*grub-pc*) echo "'http://deb.debian.org/debian/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' grub-pc_2.14-5_amd64.deb 10 SHA256:0" ;;
 	*--print-uris*)
+		# What the build leaves out of the languages is among apt's settings by now.
+		sed 's/^/languages.pref: /' "$(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/languages.pref" >>"$MOCK_LOG"
 		printf '%s\n' "'http://deb.debian.org/debian/pool/main/g/gnome-shell/gnome-shell_51.0-4%2bb1_amd64.deb' gnome-shell_51.0-4+b1_amd64.deb 10 SHA256:0" \
 			"'http://deb.debian.org/debian/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' libreoffice-core_4%3a26.8-1_amd64.deb 10 SHA256:0" \
 			"'https://packages.mozilla.org/apt/pool/main/f/firefox/firefox_162.0_amd64.deb' firefox_162.0_amd64.deb 10 SHA256:0" \
 			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 SHA256:0"
 		;;
+	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# Its progress on the status descriptor it is given.
 	*--download-only*grub-pc*) echo 'dlstatus:1:100.0000:Retrieving file 1 of 1' >&3 && echo package >"$archives/grub-pc_2.14-5_amd64.deb" ;;
 	*--download-only*)
 		for file in gnome-shell_51.0-4+b1_amd64.deb libreoffice-core_4%3a26.8-1_amd64.deb firefox_162.0_amd64.deb gh_2.1_amd64.deb; do
 			echo "package $file" >"$archives/$file"
 		done
+		# The installer's list of tasks, which the build reads the languages from: in apt's cache with the rest.
+		[[ -n ${MOCK_NO_TASKS:-} ]] || echo package >"$archives/tasksel-data_3.90_all.deb"
 		;;
 	# debian-late.sh's list of GNOME's packages.
 	'depends gnome gnome-core') printf '%s\n' gnome '  Depends: gnome-core' '  Depends: nautilus' gnome-core '  Depends: gnome-shell' ;;
 	esac
+	;;
+# tasksel-data's files, as a tar archive: the installer's tasks. A language has a task, one for its desktop and,
+# some, one for its GNOME; the tasks of the desktops the image does not have ask for one of those desktops.
+dpkg-deb)
+	tasks=$(mktemp -d)
+	mkdir -p "$tasks/usr/share/tasksel/descs"
+	printf '%s\n' 'Task: desktop' 'Section: user' '' 'Task: gnome-desktop' 'Enhances: desktop' 'Section: user' '' \
+		'Task: kde-desktop' 'Enhances: desktop' 'Section: user' '' 'Task: portuguese' 'Key: ' '  task-portuguese' \
+		'Section: l10n' 'Test-lang: pt_PT' '' 'Task: portuguese-desktop' 'Enhances: portuguese, desktop' 'Section: l10n' '' \
+		'Task: portuguese-kde-desktop' 'Enhances: kde-desktop, portuguese-desktop' 'Section: l10n' '' \
+		'Task: japanese' 'Section: l10n' '' 'Task: japanese-desktop' 'Enhances: japanese, desktop' 'Section: l10n' '' \
+		'Task: japanese-gnome-desktop' 'Enhances: japanese-desktop, gnome-desktop' 'Section: l10n' \
+		>"$tasks/usr/share/tasksel/descs/debian-tasks.desc"
+	tar -C "$tasks" -c ./usr/share/tasksel/descs/debian-tasks.desc
+	rm -r "$tasks"
 	;;
 # The index of a pool: each package by its file's name; the Release file: the settings it was given.
 apt-ftparchive)
@@ -743,7 +763,7 @@ xorriso)
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for file in curl gpg gpgv xorriso apt-get apt-cache apt-ftparchive; do
+	for file in curl gpg gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb; do
 		ln -s mock "$root/bin/$file"
 	done
 	echo keyring >"$root/debian-archive-keyring.gpg"
@@ -836,7 +856,8 @@ EOF
 		"Checking $root/netinst.iso against them..." "Adding the answers and Tare's look to the installer..." \
 		"Downloading the toolbox's files: shell tools, prompt, keys and Flatpak remotes..." \
 		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
-		'Downloading the packages of Debian testing for the image, about 1.5 GB...' 'Indexing the packages...' \
+		'Downloading the packages of Debian testing for the image, about 1.2 GB...' \
+		'Downloading the packages of every language, about 0.5 GB...' 'Indexing the packages...' \
 		"Downloading GNOME's extensions for GNOME Shell 51..." \
 		'no release of hidetopbar@mathieu.bidon.ca for GNOME Shell 51: the install downloads it' \
 		"Writing $root/out.iso...") "$root/notices"
@@ -861,6 +882,14 @@ EOF
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the toolbox's own, and GRUB for BIOS apart, with the toolbox's pin among its settings.
 	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* firefox .*dconf-cli$' "$root/log"
+	# Then the same again with every language of the installer's list of tasks: each language's task, its
+	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
+	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
+	# help in other languages than English.
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*dconf-cli task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
+		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
+		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
 	grep -Fqx 'apt-get --print-uris -qq -y install grub-pc' "$root/log"
 	grep -Fqx 'apt-get --download-only -qq -y -o APT::Status-Fd=3 install grub-pc' "$root/log"
 	# gnome and gnome-core alone, for debian-late.sh's list from them.
@@ -922,7 +951,7 @@ EOF
 		<(sed -n "/^readonly release_tools=(/,/)\$/p" installers/build-debian-iso.sh | grep -o "'[^ ']\+ " | tr -d "' " | sort)
 	diff -u <(sed -n '/^gnome_extensions=(/,/)$/p; /^more_extensions=(/,/)$/p' desktop/install-desktop.sh | grep -o '[^ (	]*@[^ )]*' | sort -u) \
 		<(sed -n '/^readonly extensions=(/,/)$/p' installers/build-debian-iso.sh | grep -o '[^ (	]*@[^ )]*' | sort)
-	# What the disc does not have comes from the mirror, in the suite the answers name.
+	# The suite the answers name, which the disc's own packages are of.
 	grep -Fqx 'd-i mirror/suite string testing' installers/debian-preseed.cfg
 	# Each initrd keeps what it had, with the answers and the three scripts added; md5sum.txt has its new sum.
 	for file in install.amd/initrd.gz install.amd/gtk/initrd.gz; do
@@ -1005,6 +1034,14 @@ EOF
 	# It stops at a repository key that is not the one the scripts check for, and at a list apt could not get.
 	if output=$(MOCK_SIG=good MOCK_NO_KEY=7F38BBB59D064DBCB3D84D725612B36462313325 "${build[@]}" 2>&1) ||
 		[[ $output != *'does not have the fingerprint 7F38BBB59D064DBCB3D84D725612B36462313325.'* ]]; then
+		return 1
+	fi
+	# Without the installer's list of tasks among the packages, or a Firefox in Mozilla's lists, the languages
+	# cannot be worked out.
+	if output=$(MOCK_SIG=good MOCK_NO_TASKS=1 "${build[@]}" 2>&1) || [[ $output != *"Unable to read the installer's languages from tasksel-data"* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good MOCK_NO_FIREFOX=1 "${build[@]}" 2>&1) || [[ $output != *"Mozilla's package lists have no Firefox."* ]]; then
 		return 1
 	fi
 	if output=$(MOCK_SIG=good MOCK_NO_LIST=mozilla_InRelease "${build[@]}" 2>&1) ||

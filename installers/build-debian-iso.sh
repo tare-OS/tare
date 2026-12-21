@@ -19,7 +19,7 @@
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
 # LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
-# signed checksums. Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum and sha256sum.
+# signed checksums. Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum, sha256sum, apt and dpkg-deb.
 set -euo pipefail
 
 readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
@@ -80,7 +80,7 @@ apt_progress() {
 install_sh=$1 output=$2
 [[ -s $install_sh ]] || fail "$install_sh is missing or empty."
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-ftparchive; do
+for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -297,8 +297,8 @@ done
 # has them while the image is built, in /pool beside the installer's own, with an index of their own in
 # /dists/CODENAME under the label linux-toolbox-disc. The installer takes its base system from there
 # (/.disk/base_installable), and apt the rest: debian-hooks.sh turns Debian's mirror off while it installs, so
-# that everything comes from the disc, with a network and without one, and nothing is upgraded meanwhile. What
-# the disc does not have (another language's dictionaries and translations) waits for the new system. apt downloads
+# that everything comes from the disc, with a network and without one, and nothing is upgraded meanwhile. Every
+# language the installer offers has its packages there too (the languages, below). apt downloads
 # the packages and checks them against Debian's signed index; the image's own index is not signed, which the
 # installer allows of a disc, and the image as a whole has its SHA-256 beside it. Firefox and gh, from Mozilla's
 # and GitHub's repositories, go to /linux-toolbox/apt with those repositories' lists, which debian-hooks.sh
@@ -366,10 +366,61 @@ fetch_set() {
 		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
 	fi
 }
-stage "Downloading the packages of Debian testing for the image, about 1.5 GB"
-# shellcheck disable=SC2086 # one word per package
-fetch_set '?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop \
-	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${toolbox_packages[@]}"
+# The languages: what the installer adds for the language chosen, for every language it has, so that an install
+# in any of them needs no network. Its own list (tasksel-data, which the set below brings) names a task for a
+# language, one for that language's desktop and, for some, one for its GNOME: those, and not the tasks for the
+# desktops the image does not have, which ask for one of them (Enhances).
+language_tasks() {
+	local package
+	package=$(find "$apt_dir/cache/archives" -maxdepth 1 -name 'tasksel-data_*.deb' | sort | sed -n 1p)
+	[[ -n $package ]] || return 1
+	dpkg-deb --fsys-tarfile "$package" | tar -xO ./usr/share/tasksel/descs/debian-tasks.desc | LC_ALL=C awk '
+		BEGIN { RS = ""; FS = "\n" }
+		{
+			name = ""; language = 0; enhances = ""
+			for (i = 1; i <= NF; i++) {
+				if ($i ~ /^Task: /) name = substr($i, 7)
+				if ($i ~ /^Section: l10n/) language = 1
+				if ($i ~ /^Enhances: /) enhances = substr($i, 11)
+			}
+			if (language) { languages[name] = 1; asks[name] = enhances }
+		}
+		END {
+			for (name in languages) {
+				keep = 1
+				count = split(asks[name], other, /, */)
+				for (i = 1; i <= count; i++)
+					if (other[i] != "" && other[i] != "desktop" && other[i] != "gnome-desktop" && !(other[i] in languages)) keep = 0
+				if (keep) print "task-" name
+			}
+		}' | sort
+}
+# Left out of them, for the image to stay a file a GitHub release takes: the extra weights of the Noto fonts (the
+# regular and bold ones stay), GIMP's manual (one language's task recommends it; GIMP is not installed) and
+# LibreOffice's help in other languages than English (its Help menu opens the help on the web). A task only
+# recommends these: one that came to depend on one would stop the build here.
+printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' 'Pin-Priority: 500' '' \
+	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
+	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
+stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
+# shellcheck disable=SC2206 # one word per package
+system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${toolbox_packages[@]}")
+fetch_set "${system_packages[@]}"
+# The languages go in with the system's own set and not apart, so that apt gives them what that set already has
+# in place of another package that would do; the set above stays whole, whatever the two together leave out.
+# Firefox's language packs are Mozilla's, one for each language of the Firefox on the image: its repository still
+# lists packs of older versions, for languages it no longer has.
+languages=$(language_tasks) && [[ -n $languages ]] ||
+	fail "Unable to read the installer's languages from tasksel-data, among the packages downloaded."
+firefox_version=$(LC_ALL=C apt-cache policy firefox 2>/dev/null | sed -n 's/^ *Candidate: //p')
+[[ -n $firefox_version && $firefox_version != '(none)' ]] || fail "Mozilla's package lists have no Firefox."
+# The version as a pattern that reads each of its signs as itself.
+# shellcheck disable=SC2001 # a sign at a time, which the shell's own replacing cannot name
+firefox_version=$(sed 's/[^A-Za-z0-9]/[&]/g' <<<"$firefox_version")
+stage "Downloading the packages of every language, about 0.5 GB"
+# shellcheck disable=SC2086 # one word per task
+fetch_set "${system_packages[@]}" $languages "?and(?name(^firefox-l10n-),?version(^$firefox_version\$))"
 fetch_set "${bios_packages[@]}"
 # gnome and gnome-core alone, without what they ask for: debian-late.sh reads its list of GNOME's packages from
 # them, and the install pins the two out. Without them in the index, the GNOME task installs no GNOME. The pin
