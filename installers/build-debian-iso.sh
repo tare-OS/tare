@@ -32,6 +32,19 @@ readonly release_tools=('koalaman/shellcheck \.linux\.x86_64\.tar\.gz$'
 # GNOME's extensions, as install-desktop.sh installs them: its gnome_extensions and more_extensions.
 readonly extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Bluetooth-Battery-Meter@maniacx.github.com
 	hidetopbar@mathieu.bidon.ca no-overview@fthx Vitals@CoreCoding.com)
+# The package pool's packages besides the ones the installer's own lists give (the base system, the standard
+# utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
+# installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
+# toolbox's image part installs. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
+readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
+	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
+readonly toolbox_packages=(ca-certificates curl git gh make tar gzip gnupg firefox flatpak packagekit fwupd plymouth
+	plymouth-themes gnome-session gnome-software gnome-software-plugin-flatpak gnome-shell-extension-manager
+	gnome-themes-extra libjxl-tools dconf-cli)
+readonly bios_packages=(grub-pc)
+# What GitHub takes as one file of a release.
+readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
 fail() {
 	printf 'build-debian-iso: %s\n' "$1" >&2
@@ -42,7 +55,7 @@ fail() {
 install_sh=$1 output=$2
 [[ -s $install_sh ]] || fail "$install_sh is missing or empty."
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum; do
+for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-ftparchive; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -156,11 +169,13 @@ cp "$here/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
 replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 
 # The toolbox's own downloads, made now and put on the image in /linux-toolbox/downloads, so that an install
-# takes them from there and not from the network: the shell tools, the prompt and GNOME's extensions, some 20 MB.
+# takes them from there and not from the network: the shell tools, the prompt, GNOME's extensions, two
+# repositories' keys and the Flatpak remotes, some 20 MB.
 # Each file is named by the SHA-256 of its address, which is how fetch_url (lib.sh) looks for it; index.txt lists
 # them. They are today's releases, as "latest" names them now: GitHub's answer to that is saved too. An address
-# that is not here, or has changed since, is downloaded by the install as ever. Keys of package repositories
-# are left to the install: one saved here would outlive the key it stands for.
+# that is not here, or has changed since, is downloaded by the install as ever. The signing keys of the package
+# repositories and the files of the Flatpak remotes are here too: the scripts check each key's fingerprint, as
+# they do a key they download, so one that is replaced since stops the install the same way.
 # GH_TOKEN, when set, goes to api.github.com alone: without a login it allows 60 requests an hour per IP.
 mkdir "$work/downloads"
 save() {
@@ -172,10 +187,14 @@ save() {
 	curl -fsSL --proto '=https' --retry 3 -K - -o "$saved" "$1" <<<"$config" || return 1
 	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
 }
-# jq and Starship, each with the checksum its step checks it against.
+# jq and Starship, each with the checksum its step checks it against; the keys of the package repositories of
+# Mozilla, GitHub, Microsoft (VS Code) and Anthropic (Claude Desktop); and the files of the two Flatpak remotes.
 starship=https://github.com/starship/starship/releases/latest/download/starship-x86_64-unknown-linux-musl.tar.gz
 for url in https://github.com/jqlang/jq/releases/latest/download/sha256sum.txt \
-	https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 "$starship.sha256" "$starship"; do
+	https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 "$starship.sha256" "$starship" \
+	https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	https://packages.microsoft.com/keys/microsoft.asc https://downloads.claude.ai/claude-desktop/key.asc \
+	https://dl.flathub.org/repo/flathub.flatpakrepo https://dl.flatpark.org/flatpark.flatpakrepo; do
 	save "$url" || fail "Unable to download $url."
 done
 # The tools install-shell-tools.sh takes from each maker's latest release: GitHub's list of that release, and
@@ -192,24 +211,148 @@ for tool in "${release_tools[@]}"; do
 	save "$url" || fail "Unable to download $url."
 	[[ $(sha256sum <"$saved") == "${digest#sha256:}  -" ]] || fail "$url does not match GitHub's SHA-256 digest."
 done
-# GNOME's extensions come in a release for each GNOME Shell: the one of Debian testing today, as Debian's
-# archive names it. An extension with no release for it yet is left to the install.
-url='https://api.ftp-master.debian.org/madison?package=gnome-shell&s=testing&a=amd64&f=json'
-save "$url" || fail "Unable to ask Debian for the GNOME Shell of testing: $url"
-shell_version=$(jq -er '.[0]["gnome-shell"].testing | keys[0]' "$saved") &&
-	[[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "Debian did not name the GNOME Shell of testing."
+### The package pool
+# The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror
+# has them while the image is built, in /pool beside the installer's own, with an index of their own in
+# /dists/CODENAME under the label linux-toolbox-disc. The installer takes its base system from there
+# (/.disk/base_installable), and apt the rest: debian-hooks.sh puts the disc before the mirror while it
+# installs, so that the mirror gives only what the disc does not have (drivers for other hardware, other
+# languages) and nothing is upgraded meanwhile; with no network, everything comes from the disc. apt downloads
+# the packages and checks them against Debian's signed index; the image's own index is not signed, which the
+# installer allows of a disc, and the image as a whole has its SHA-256 beside it. Firefox and gh, from Mozilla's
+# and GitHub's repositories, go to /linux-toolbox/apt with those repositories' lists, which debian-hooks.sh
+# hands to apt as its own. The stable release's packages, which only an install of stable takes, are left out.
+# LINUX_TOOLBOX_DEBIAN_KEYRING names Debian's archive keyring, when it is not where debian-archive-keyring puts it.
+debian_keyring=${LINUX_TOOLBOX_DEBIAN_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
+[[ -s $debian_keyring ]] || fail "$debian_keyring is missing: Debian's archive keyring (debian-archive-keyring) is required."
+apt_dir=$work/apt
+mkdir -p "$apt_dir/sources" "$apt_dir/preferences" "$apt_dir/lists/partial" "$apt_dir/cache/archives/partial" \
+	"$apt_dir/keys"
+: >"$apt_dir/status"
+# apt with settings of its own, for an empty amd64 system: this machine's packages and sources play no part.
+printf '%s\n' 'Dir::Etc::SourceList "/dev/null";' "Dir::Etc::SourceParts \"$apt_dir/sources\";" \
+	'Dir::Etc::Preferences "/dev/null";' "Dir::Etc::PreferencesParts \"$apt_dir/preferences\";" \
+	"Dir::State::Lists \"$apt_dir/lists\";" "Dir::State::status \"$apt_dir/status\";" \
+	"Dir::Cache \"$apt_dir/cache\";" 'APT::Architecture "amd64";' 'APT::Architectures { "amd64"; };' \
+	'APT::Install-Recommends "true";' 'APT::Sandbox::User "root";' 'Acquire::Languages "none";' \
+	'Debug::NoLocking "true";' >"$apt_dir/apt.conf"
+export APT_CONFIG=$apt_dir/apt.conf
+# The keys of Mozilla's and GitHub's repositories, from the downloads above: each the one key the scripts check
+# for (sources_firefox, install-dependencies.sh), and nothing else of the file.
+mkdir -m 700 "$work/gnupg"
+repository_key() {
+	local name
+	name=$(printf '%s' "$1" | sha256sum)
+	gpg --homedir "$work/gnupg" --batch --quiet --import "$work/downloads/${name%% *}" 2>/dev/null || true
+	gpg --homedir "$work/gnupg" --batch --export "$2" >"$3" 2>/dev/null || true
+	[[ -s $3 ]] || fail "The key from $1 does not have the fingerprint $2."
+}
+repository_key https://packages.mozilla.org/apt/repo-signing-key.gpg 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 \
+	"$apt_dir/keys/mozilla.gpg"
+repository_key https://cli.github.com/packages/githubcli-archive-keyring.gpg 7F38BBB59D064DBCB3D84D725612B36462313325 \
+	"$apt_dir/keys/github-cli.gpg"
+# The sources as the installer and the toolbox write them, so that the lists have the names apt gives them there.
+# Debian's first, alone, as the installer has it when debian-late.sh works out GNOME's packages without the apps
+# the toolbox leaves out: it keeps every other browser out, and Mozilla's Firefox would be one. The pin that keeps
+# those apps out goes among apt's settings here. apt-get update goes on past a list it could not get: each one is
+# checked for.
+update_lists() {
+	apt-get update -qq 2>"$work/apt.log" || fail "Unable to update the package lists: $(tail -n 3 "$work/apt.log")"
+	for list in "$@"; do
+		[[ -s $apt_dir/lists/$list ]] || fail "The package list ${list%%_*} did not download: $(tail -n 3 "$work/apt.log")"
+	done
+}
+printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing' 'Components: main non-free-firmware' \
+	"Signed-By: $debian_keyring" >"$apt_dir/sources/debian.sources"
+update_lists deb.debian.org_debian_dists_testing_InRelease
+codename=$(sed -n 's/^Codename: //p' "$apt_dir/lists/deb.debian.org_debian_dists_testing_InRelease")
+[[ $codename =~ ^[a-z]+$ ]] || fail "Debian's package lists for testing do not name its codename."
+gnome=$(LINUX_TOOLBOX_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
+	fail "Unable to work out GNOME's packages without the apps the toolbox leaves out."
+printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \
+	"Signed-By: $apt_dir/keys/mozilla.gpg" '' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' \
+	'Components: main' "Signed-By: $apt_dir/keys/github-cli.gpg" >"$apt_dir/sources/toolbox.sources"
+printf '%s\n' 'Package: *' 'Pin: origin packages.mozilla.org' 'Pin-Priority: 1000' >"$apt_dir/preferences/mozilla.pref"
+update_lists packages.mozilla.org_apt_dists_mozilla_InRelease cli.github.com_packages_dists_stable_InRelease
+# Each set of packages as apt would install it on an empty system: their addresses, then the packages, which apt
+# checks against the signed lists.
+: >"$work/addresses"
+fetch_set() {
+	if ! apt-get --print-uris -qq -y install "$@" >>"$work/addresses" 2>"$work/apt.log" ||
+		! apt-get --download-only -qq -y install "$@" >/dev/null 2>>"$work/apt.log"; then
+		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
+	fi
+}
+# shellcheck disable=SC2086 # one word per package
+fetch_set '?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop \
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${toolbox_packages[@]}"
+fetch_set "${bios_packages[@]}"
+# gnome and gnome-core alone, without what they ask for: debian-late.sh reads its list of GNOME's packages from
+# them, and the install pins the two out. Without them in the index, the GNOME task installs no GNOME. The pin
+# that kept them out of the sets above goes first.
+rm -f "$apt_dir/preferences/installer.pref"
+if ! (cd "$apt_dir/cache/archives" && apt-get download --print-uris -qq gnome gnome-core >>"$work/addresses" &&
+	apt-get download -qq gnome gnome-core >/dev/null) 2>"$work/apt.log"; then
+	fail "Unable to download gnome and gnome-core: $(tail -n 3 "$work/apt.log")"
+fi
+# Debian's packages go to the pool at the path they have on the mirror, the others to /linux-toolbox/apt under
+# the name apt gives them in its cache.
+disc=$work/disc
+mkdir -p "$disc/pool" "$disc/linux-toolbox/apt/lists" "$disc/linux-toolbox/apt/archives"
+sort -u "$work/addresses" | while read -r address file _; do
+	address=${address//\'/}
+	case $address in
+	http://deb.debian.org/debian/pool/*)
+		path=${address#http://deb.debian.org/debian/}
+		path=$(printf '%b' "${path//%/\\x}")
+		mkdir -p "$disc/${path%/*}"
+		mv -- "$apt_dir/cache/archives/$file" "$disc/$path"
+		;;
+	*) mv -- "$apt_dir/cache/archives/$file" "$disc/linux-toolbox/apt/archives/" ;;
+	esac
+done
+cp "$apt_dir"/lists/packages.mozilla.org_* "$apt_dir"/lists/cli.github.com_* "$disc/linux-toolbox/apt/lists/"
+# The index: the pool's packages under the image's own label; the installer's own components (udebs), whose index
+# the stable release's folder had, beside them.
+stable=$(sed -n 's#^[0-9a-f]\{32\}  \./dists/\([a-z]*\)/Release$#\1#p' "$work/iso/md5sum.txt")
+[[ $stable =~ ^[a-z]+$ ]] || fail "$netinst_name does not have one release's folder in /dists."
+index=$disc/dists/$codename/main
+mkdir -p "$index/binary-amd64"
+xorriso -osirrox on -indev "$netinst" -extract "/dists/$stable/main/debian-installer" "$index/debian-installer" \
+	2>"$work/xorriso.log" || fail "Unable to read the installer's components from $netinst: $(tail -n 3 "$work/xorriso.log")"
+chmod -R u+w "$index"
+# Each package's priority and section are Debian's, from its own lists: those in a package's file are often not
+# the archive's (whiptail's says optional, the archive's important), and the base system and the standard task
+# are chosen by priority.
+awk '/^Package:/ {name = $2} /^Priority:/ {priority = $2} /^Section:/ {section = $2}
+	/^$/ {if (name && priority && section) print name, priority, section; name = priority = section = ""}' \
+	"$apt_dir"/lists/deb.debian.org_debian_dists_testing_*_binary-amd64_Packages >"$work/override" 2>/dev/null || true
+[[ -s $work/override ]] || fail "Debian's package lists for testing do not give the packages' priorities."
+(cd "$disc" && apt-ftparchive -q packages pool "$work/override") >"$index/binary-amd64/Packages" 2>"$work/apt.log" ||
+	fail "Unable to index the packages: $(tail -n 3 "$work/apt.log")"
+gzip -9nk "$index/binary-amd64/Packages"
+(cd "$disc" && apt-ftparchive -q -o APT::FTPArchive::Release::Origin=Debian \
+	-o APT::FTPArchive::Release::Label=linux-toolbox-disc -o APT::FTPArchive::Release::Suite=testing \
+	-o APT::FTPArchive::Release::Codename="$codename" -o APT::FTPArchive::Release::Architectures=amd64 \
+	-o APT::FTPArchive::Release::Components=main release "dists/$codename") >"$work/Release" ||
+	fail "Unable to write the index's Release file."
+mv "$work/Release" "$disc/dists/$codename/Release"
+# debian-hooks.sh knows the image by this list of its packages, one "name version" a line.
+awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/linux-toolbox/pool"
+# GNOME's extensions come in a release for each GNOME Shell: the one in the pool. An extension with no release
+# for it yet is left to the install.
+shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/linux-toolbox/pool")
+[[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "The package pool has no GNOME Shell."
 shell_version=${BASH_REMATCH[1]}
-rm -f -- "$saved"
-sed -i '$d' "$work/downloads/index.txt"
 for extension in "${extensions[@]}"; do
 	save "https://extensions.gnome.org/download-extension/$extension.shell-extension.zip?shell_version=$shell_version" ||
 		printf 'build-debian-iso: no release of %s for GNOME Shell %s: the install downloads it\n' "$extension" "$shell_version" >&2
 done
 
-# md5sum.txt gets the new sums of the files it lists, and the downloads; then the image is written with Debian's own boot setup
-# (BIOS, UEFI and the hybrid USB layout) replayed from the netinst. /.disk/base_installable is the image's word
-# that the base system can come from it, which would be the stable release's: without it the installer asks the
-# mirror, before it partitions, and installs the suite of the answers from there.
+# md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses
+# the stable release's packages and folder; then the image is written with Debian's own boot setup (BIOS, UEFI
+# and the hybrid USB layout) replayed from the netinst. /.disk/base_installable, the image's word that the base
+# system can come from it, stays: the base system now on it is testing's.
 map=()
 for file in "${changed[@]}"; do
 	sum=$(md5sum <"$work/iso$file")
@@ -218,14 +361,18 @@ for file in "${changed[@]}"; do
 done
 grep -q '  \./\.disk/base_installable$' "$work/iso/md5sum.txt" ||
 	fail "$netinst_name no longer has /.disk/base_installable, which tells its installer where the base system is."
-sed -i '/  \.\/\.disk\/base_installable$/d' "$work/iso/md5sum.txt"
-for file in "$work"/downloads/*; do
-	sum=$(md5sum <"$file")
-	printf '%s  ./linux-toolbox/downloads/%s\n' "${sum%  -}" "${file##*/}" >>"$work/iso/md5sum.txt"
-done
-map+=(-map "$work/downloads" /linux-toolbox/downloads -map "$work/iso/md5sum.txt" /md5sum.txt)
+mapfile -t stale < <(sed -n -E 's#^[0-9a-f]{32}  \.(/pool/(main|contrib)/.*\.deb)$#\1#p' "$work/iso/md5sum.txt")
+sed -i -E "\\#  \\./pool/(main|contrib)/.*\\.deb\$#d; \\#  \\./dists/$stable/#d" "$work/iso/md5sum.txt"
+mv "$work/downloads" "$disc/linux-toolbox/downloads"
+(cd "$disc" && find . -type f -exec md5sum {} +) >>"$work/iso/md5sum.txt"
+map+=(-map "$disc/pool" /pool -map "$disc/dists/$codename" "/dists/$codename" -map "$disc/linux-toolbox" /linux-toolbox
+	-map "$work/iso/md5sum.txt" /md5sum.txt)
 rm -f -- "$output"
-xorriso -indev "$netinst" -outdev "$output" "${map[@]}" -rm /.disk/base_installable -- -boot_image any replay \
-	2>"$work/xorriso.log" ||
+xorriso -indev "$netinst" -outdev "$output" -rm_r "/dists/$stable" /dists/stable -- -rm "${stale[@]}" -- "${map[@]}" \
+	-boot_image any replay 2>"$work/xorriso.log" ||
 	fail "Unable to write $output: $(tail -n 3 "$work/xorriso.log")"
-printf 'build-debian-iso: %s, from %s\n' "$output" "$(<"$work/info")"
+size=$(stat -c %s "$output")
+((size <= release_file_limit)) ||
+	fail "$output is $size bytes: a GitHub release takes files of $release_file_limit bytes at most."
+printf 'build-debian-iso: %s, from %s, with %s packages of Debian testing (%s)\n' "$output" "$(<"$work/info")" \
+	"$(wc -l <"$disc/linux-toolbox/pool")" "$codename"

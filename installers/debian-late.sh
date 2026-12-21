@@ -6,8 +6,17 @@
 set -eu
 toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
-pin=/etc/apt/preferences.d/linux-toolbox-installer.pref
+# build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
+pin=${LINUX_TOOLBOX_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
 first_boot=/usr/local/libexec/linux-toolbox/first-boot
+# From the installer image, the pin that puts the disc's packages before Debian's mirror (debian-hooks.sh).
+disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
+# From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
+# what they have of them in place of the network (fetch_url). The first start has none, and by then no step is
+# left that downloads.
+if [ -d /tmp/linux-toolbox-downloads ]; then
+	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
+fi
 
 # The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
 # documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the toolbox
@@ -169,7 +178,10 @@ claude_key=/usr/share/keyrings/claude-desktop-archive-keyring.asc
 fetch_key() {
 	[ ! -s "$2" ] || return 0
 	work=$(mktemp -d) || return 1
-	if "$apt_helper" download-file "$1" "$work/key" >/dev/null 2>&1 && [ -s "$work/key" ] &&
+	# From the installer image, the key is among its downloads, under the SHA-256 of its address (fetch_url).
+	saved=${LINUX_TOOLBOX_DOWNLOADS:-/nonexistent}/$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)
+	if { cp "$saved" "$work/key" 2>/dev/null || "$apt_helper" download-file "$1" "$work/key" >/dev/null 2>&1; } &&
+		[ -s "$work/key" ] &&
 		{ [ -z "${3:-}" ] || gpg --homedir "$work" --with-colons --show-keys "$work/key" 2>/dev/null |
 			awk -F: -v want="$3" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}'; }; then
 		install -D -m 644 "$work/key" "$2"
@@ -326,12 +338,23 @@ WantedBy=multi-user.target
 EOF
 systemctl enable linux-toolbox-first-boot.service
 mkdir -p /var/log/linux-toolbox
-# From the installer image, debian-hooks.sh put the image's downloads here: the toolbox takes what it has of them
-# in place of the network (fetch_url). The first start has none, and by then no step is left that downloads.
-if [ -d /tmp/linux-toolbox-downloads ]; then
-	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
-fi
+code=0
 HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
-	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null
+	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null || code=$?
+
+# From the installer image, the disc's packages came first while the system was installed (debian-hooks.sh);
+# from now on, updates come from Debian's mirror. An install with no network has no mirror in its sources yet:
+# Debian's, as the installer writes them, with the security updates and the release updates. The installer
+# then switches the disc off as a source.
+rm -f "$disc_pin"
+if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
+	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
+	codename=${codename:-testing}
+	printf '%s\n' '' "deb http://deb.debian.org/debian $codename main non-free-firmware" \
+		"deb http://security.debian.org/debian-security $codename-security main non-free-firmware" \
+		"deb http://deb.debian.org/debian $codename-updates main non-free-firmware" >>/etc/apt/sources.list
+fi
 
 rm -f -- "$0"
+# The toolbox's own exit code is the script's.
+(exit "$code")
