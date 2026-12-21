@@ -30,7 +30,7 @@ pass() {
 # shellcheck source=tests/iso.sh
 source tests/iso.sh
 
-all_tests=(test_fetch_toolbox test_debian_install test_debian_iso test_debian_boot test_debian_trial)
+all_tests=(test_tare_names test_fetch_toolbox test_debian_install test_debian_iso test_debian_boot test_debian_trial)
 # With no argument every test runs; with the names of tests, those.
 (($#)) || set -- "${all_tests[@]}"
 tests=()

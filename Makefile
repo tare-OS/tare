@@ -48,20 +48,20 @@ setup: ## Install what make iso, boot-test and install-test need (xorriso, QEMU,
 # The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
 CACHE ?= dist/cache
 
-iso: check test toolbox ## Build the installer image for Debian testing, dist/linux-toolbox-debian-testing-amd64.iso
-	@LINUX_TOOLBOX_CACHE=$(CACHE) installers/build-debian-iso.sh dist/install.sh dist/linux-toolbox-debian-testing-amd64.iso
-	@cd dist && sha256sum linux-toolbox-debian-testing-amd64.iso >linux-toolbox-debian-testing-amd64.iso.sha256
-	@echo ' $(ok) dist/linux-toolbox-debian-testing-amd64.iso: with its SHA-256 in .sha256 beside it'
+iso: check test toolbox ## Build the installer image for Debian testing, dist/tare-amd64.iso
+	@TARE_CACHE=$(CACHE) installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
+	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
 
 boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMWARE=bios alone; pictures in dist/boot-test
-	@installers/boot-test.sh dist/linux-toolbox-debian-testing-amd64.iso dist/boot-test $(FIRMWARE)
+	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)
 	@echo ' $(ok) dist/boot-test: the menu and the installer, as the image shows them'
 
 # FIRMWARE=uefi in place of a BIOS; FILES=tree for this tree's answers and scripts in place of the image's, with
 # the install.sh of make toolbox; SAVE=late (or connect, network, packages) to save the machine before that step,
 # and FROM=late to go on from it.
 install-test: toolbox ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
-	@LINUX_TOOLBOX_TEST_FILES=$(FILES) TARE_TEST_TOOLBOX=$(if $(FILES),dist/install.sh) \
-		LINUX_TOOLBOX_TEST_SAVE=$(SAVE) LINUX_TOOLBOX_TEST_FROM=$(FROM) \
-		installers/install-test.sh dist/linux-toolbox-debian-testing-amd64.iso dist/install-test $(FIRMWARE)
+	@TARE_TEST_FILES=$(FILES) TARE_TEST_TOOLBOX=$(if $(FILES),dist/install.sh) \
+		TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
+		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'

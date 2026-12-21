@@ -1,5 +1,5 @@
 
-# Linux Toolbox: dark colours, shapes and larger print for the graphical installer, over Debian's theme.
+# Tare: dark colours, shapes and larger print for the graphical installer, over Debian's theme.
 # Debian's own dark theme (theme=dark) is its high-contrast one, with large print and the MATE desktop, so it
 # is not used here.
 # build-debian-iso.sh adds these lines to /etc/gtk-2.0/gtkrc of the installer.

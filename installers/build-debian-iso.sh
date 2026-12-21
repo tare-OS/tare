@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux Toolbox: build the installer image for Debian testing with the toolbox's answers inside it. It is the
+# Tare: build the installer image for Debian testing with the toolbox's answers inside it. It is the
 # netinst image of Debian's stable release, whose installer is released as one tested piece, with
 # debian-preseed.cfg as the installer's own answers (preseed.cfg in both of its initrds, read before the network
 # starts), debian-hooks.sh, debian-late.sh and install.sh beside it in /linux-toolbox, and boot menus that name
@@ -18,8 +18,8 @@
 #   INSTALL_SH  the toolbox's install.sh, from fetch-toolbox.sh
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
-# LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
-# signed checksums. LINUX_TOOLBOX_CACHE=DIR keeps the two large downloads in that folder from one build to the
+# TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
+# signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
 # Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
 # it used and nothing else, so the image is the one a build without the folder makes.
@@ -89,7 +89,7 @@ for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-c
 done
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-cache=${LINUX_TOOLBOX_CACHE:-}
+cache=${TARE_CACHE:-}
 if [[ -n $cache ]]; then
 	mkdir -p "$cache/packages"
 	cache=$(cd -- "$cache" && pwd)
@@ -118,8 +118,8 @@ listed=$(awk '$2 ~ /^debian-[0-9][0-9.]*-amd64-netinst\.iso$/ {print $1, $2}' "$
 read -r sum netinst_name <<<"$listed"
 [[ $sum =~ ^[0-9a-f]{64}$ && $listed != *$'\n'* ]] ||
 	fail "Debian's checksums do not list one debian-VERSION-amd64-netinst.iso."
-netinst=${LINUX_TOOLBOX_NETINST:-$work/$netinst_name}
-if [[ -n ${LINUX_TOOLBOX_NETINST:-} ]]; then
+netinst=${TARE_NETINST:-$work/$netinst_name}
+if [[ -n ${TARE_NETINST:-} ]]; then
 	stage "Checking $netinst against them"
 elif [[ -n $cache && -s $cache/$netinst_name && $(sha256sum <"$cache/$netinst_name") == "$sum  -" ]]; then
 	netinst=$cache/$netinst_name
@@ -320,8 +320,8 @@ done
 # installer allows of a disc, and the image as a whole has its SHA-256 beside it. Firefox and gh, from Mozilla's
 # and GitHub's repositories, go to /linux-toolbox/apt with those repositories' lists, which debian-hooks.sh
 # hands to apt as its own. The stable release's packages, which only an install of stable takes, are left out.
-# LINUX_TOOLBOX_DEBIAN_KEYRING names Debian's archive keyring, when it is not where debian-archive-keyring puts it.
-debian_keyring=${LINUX_TOOLBOX_DEBIAN_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
+# TARE_DEBIAN_KEYRING names Debian's archive keyring, when it is not where debian-archive-keyring puts it.
+debian_keyring=${TARE_DEBIAN_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
 [[ -s $debian_keyring ]] || fail "$debian_keyring is missing: Debian's archive keyring (debian-archive-keyring) is required."
 apt_dir=$work/apt
 mkdir -p "$apt_dir/sources" "$apt_dir/preferences" "$apt_dir/lists/partial" "$apt_dir/cache/archives/partial" \
@@ -366,7 +366,7 @@ printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing
 update_lists deb.debian.org_debian_dists_testing_InRelease
 codename=$(sed -n 's/^Codename: //p' "$apt_dir/lists/deb.debian.org_debian_dists_testing_InRelease")
 [[ $codename =~ ^[a-z]+$ ]] || fail "Debian's package lists for testing do not name its codename."
-gnome=$(LINUX_TOOLBOX_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
+gnome=$(TARE_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
 	fail "Unable to work out GNOME's packages without the apps the toolbox leaves out."
 printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \
 	"Signed-By: $apt_dir/keys/mozilla.gpg" '' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' \

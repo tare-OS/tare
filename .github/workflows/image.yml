@@ -32,7 +32,7 @@ jobs:
             qemu-system-x86 ovmf netpbm
           mkdir dist
           bash bundle >dist/install.sh
-          installers/build-debian-iso.sh dist/install.sh dist/linux-toolbox-debian-testing-amd64.iso
+          installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
       - name: Start the image with UEFI and with a BIOS
         run: |
@@ -40,7 +40,7 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm-for-all.rules >/dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          installers/boot-test.sh dist/linux-toolbox-debian-testing-amd64.iso dist/boot-test
+          installers/boot-test.sh dist/tare-amd64.iso dist/boot-test
       - name: Keep the pictures and the size report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -48,12 +48,12 @@ jobs:
           name: boot-test
           path: |
             dist/boot-test/*.png
-            dist/linux-toolbox-debian-testing-amd64.sizes.txt
+            dist/tare-amd64.sizes.txt
           if-no-files-found: warn
       - name: Keep the image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image
-          path: dist/linux-toolbox-debian-testing-amd64.iso
+          path: dist/tare-amd64.iso
           retention-days: 3
           compression-level: 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux Toolbox: install Tare from the installer image in a virtual machine, with nobody at it, and then start
+# Tare: install Tare from the installer image in a virtual machine, with nobody at it, and then start
 # the system it installed. The machine starts the image's own kernel and graphical installer, with a few files
 # added to the installer for the test alone: answers to what the installer still asks (the language, the
 # keyboard, the user and the disk), the installer's log on the machine's serial port, and each step of
@@ -14,20 +14,20 @@
 #            pictures of the last screens (FIRMWARE-install.ppm when the install fails, FIRMWARE-first-boot.ppm
 #            of the new system, each as .png where pnmtopng is installed)
 # With no firmware named it is a BIOS, the quicker of the two. The machine has no network card unless
-# LINUX_TOOLBOX_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
+# TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
-# LINUX_TOOLBOX_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and tare-boot.png
+# TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and tare-boot.png
 #   from beside this script, in place of the image's: a change to any of them is tried without building the image
 #   again. TARE_TEST_TOOLBOX=FILE is then required: the install.sh to use, from fetch-toolbox.sh.
-# LINUX_TOOLBOX_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
+# TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
-# LINUX_TOOLBOX_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
-#   end, or to the step LINUX_TOOLBOX_TEST_SAVE names. With LINUX_TOOLBOX_TEST_FILES=tree the scripts are this
+# TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
+#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts are this
 #   tree's as they are now; the answers are the ones the machine was saved with, since the installer has read them.
 # Both need qemu-img (the qemu-utils package), for a disk that keeps the machine's state, and the same ISO,
 # OUT_DIR and firmware as the run that saved.
-# LINUX_TOOLBOX_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
+# TARE_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
 # /dev/kvm (40 minutes for the install, 5 with nothing new in the log or on the screen, 5 for the new system),
 # 600 without.
 # Needs qemu-system-x86_64, xorriso, cpio, gzip and jq, and for UEFI OVMF's firmware, as boot-test.sh does.
@@ -49,8 +49,8 @@ iso=$1 out=$2 firmware=${3:-bios}
 for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
-files=${LINUX_TOOLBOX_TEST_FILES:-image} save=${LINUX_TOOLBOX_TEST_SAVE:-} from=${LINUX_TOOLBOX_TEST_FROM:-}
-[[ $files == @(image|tree) ]] || fail 'LINUX_TOOLBOX_TEST_FILES is image or tree.'
+files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
+[[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
 toolbox=${TARE_TEST_TOOLBOX:-}
 [[ $files == image || -f $toolbox ]] ||
 	fail 'TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.'
@@ -78,8 +78,8 @@ accel=tcg patience=600
 if [[ -w /dev/kvm ]]; then
 	accel=kvm patience=100
 fi
-patience=${LINUX_TOOLBOX_BOOT_PATIENCE:-$patience}
-[[ $patience =~ ^[1-9][0-9]*$ ]] || fail 'LINUX_TOOLBOX_BOOT_PATIENCE is a percentage: a whole number from 1.'
+patience=${TARE_BOOT_PATIENCE:-$patience}
+[[ $patience =~ ^[1-9][0-9]*$ ]] || fail 'TARE_BOOT_PATIENCE is a percentage: a whole number from 1.'
 patient() {
 	echo $((($1 * patience + 99) / 100))
 }
@@ -102,7 +102,7 @@ state=$out/install-test.state
 rm -f "$log" "$out/$firmware-toolbox.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png}
 
 # OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does.
-ovmf_code=${LINUX_TOOLBOX_OVMF_CODE:-} ovmf_vars=${LINUX_TOOLBOX_OVMF_VARS:-}
+ovmf_code=${TARE_OVMF_CODE:-} ovmf_vars=${TARE_OVMF_VARS:-}
 find_ovmf() {
 	local folder pair
 	[[ -z $ovmf_code ]] || return 0
@@ -167,7 +167,7 @@ tree_files() {
 # then asks for the computer's name alone, and does not stop to say that it found no card.
 answers() {
 	cat
-	[[ -n ${LINUX_TOOLBOX_TEST_NIC:-} ]] || printf '%s\n' '' 'd-i netcfg/enable boolean false'
+	[[ -n ${TARE_TEST_NIC:-} ]] || printf '%s\n' '' 'd-i netcfg/enable boolean false'
 	printf '%s\n' '' '### install-test.sh: what the installer still asks, answered for a test with nobody at it' \
 		'd-i debian-installer/language string en' 'd-i debian-installer/country string PT' \
 		'd-i debian-installer/locale string en_US.UTF-8' 'd-i keyboard-configuration/xkb-keymap select pt' \
@@ -297,7 +297,7 @@ machine=(qemu-system-x86_64 -machine "q35,accel=$accel" -cpu max -m 4096 -smp "$
 	-drive 'if=none,id=files,media=cdrom,readonly=on' -device 'ide-cd,drive=files,bus=ide.1'
 	-device virtio-serial-pci -chardev "pipe,id=agent,path=$work/agent"
 	-device 'virtserialport,chardev=agent,name=org.qemu.guest_agent.0')
-if [[ -n ${LINUX_TOOLBOX_TEST_NIC:-} ]]; then
+if [[ -n ${TARE_TEST_NIC:-} ]]; then
 	machine+=(-nic 'user,model=virtio-net-pci')
 else
 	machine+=(-nic none)
@@ -329,9 +329,9 @@ ended() {
 
 if [[ -n $from ]]; then
 	[[ -s $state && $(<"$state") == "$firmware $iso" && -s $out/vmlinuz && -s $out/initrd.gz && -s $disk ]] ||
-		fail "$out has no machine saved from $iso with $firmware: run with LINUX_TOOLBOX_TEST_SAVE=$from first."
+		fail "$out has no machine saved from $iso with $firmware: run with TARE_TEST_SAVE=$from first."
 	qemu-img snapshot -l "$disk" | awk -v name="$from" '$2 == name {found = 1} END {exit !found}' ||
-		fail "$disk has no machine saved before $from: run with LINUX_TOOLBOX_TEST_SAVE=$from first."
+		fail "$disk has no machine saved before $from: run with TARE_TEST_SAVE=$from first."
 	files_disc
 	say "starting the machine saved before $from, with $accel..."
 	start -kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append" -serial "file:$log" -loadvm "$from"
@@ -413,7 +413,7 @@ follow
 if [[ -n $saved ]]; then
 	qemu-img snapshot -l "$disk" | awk -v name="$save" '$2 == name {found = 1} END {exit !found}' ||
 		fail "$firmware: QEMU did not save the machine: $(tail -n 3 "$work/qemu.log")"
-	say "the machine as it was before $save is saved in $out: LINUX_TOOLBOX_TEST_FROM=$save goes on from there"
+	say "the machine as it was before $save is saved in $out: TARE_TEST_FROM=$save goes on from there"
 	exit 0
 fi
 [[ -n $done_late ]] ||

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux Toolbox: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
+# Tare: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
 # with debian-late.sh and install.sh beside it in /linux-toolbox: from the installer image, or downloaded there
 # by the answers.
 #   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
@@ -271,7 +271,7 @@ late() {
 		fi
 	fi
 	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
-		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
+		TARE_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
 	pid=$!
 	shown=
 	while kill -0 "$pid" 2>/dev/null; do

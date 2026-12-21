@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux Toolbox: start the installer image in a virtual machine and look at what it shows, with UEFI and with a
+# Tare: start the installer image in a virtual machine and look at what it shows, with UEFI and with a
 # BIOS: the boot menu, and then, after Enter on its first entry (Install Tare), the installer's first screen. Each
 # is saved as a picture and checked for what the image changes of Debian's: the resolution, Tare's brass (the
 # chosen entry of the menu, the mark in the installer's banner and the chosen line of its list) and the dark
@@ -10,9 +10,9 @@
 #   OUT_DIR  where the pictures go: uefi-menu.ppm, uefi-installer.ppm, bios-menu.ppm, bios-installer.ppm, and
 #            each as .png where pnmtopng is installed
 # With no firmware named, both are tried. Needs qemu-system-x86_64 and, for UEFI, OVMF's firmware (the ovmf
-# package; LINUX_TOOLBOX_OVMF_CODE and LINUX_TOOLBOX_OVMF_VARS name its two files when they are elsewhere). With
+# package; TARE_OVMF_CODE and TARE_OVMF_VARS name its two files when they are elsewhere). With
 # /dev/kvm it takes about a minute for each firmware; without, QEMU emulates the processor and it takes several.
-# LINUX_TOOLBOX_BOOT_PATIENCE is how long it waits for each screen, in percent of the usual: 100 with /dev/kvm
+# TARE_BOOT_PATIENCE is how long it waits for each screen, in percent of the usual: 100 with /dev/kvm
 # (two minutes for the menu, five for the installer), 600 without.
 set -euo pipefail
 
@@ -41,11 +41,11 @@ accel=tcg patience=600
 if [[ -w /dev/kvm ]]; then
 	accel=kvm patience=100
 fi
-patience=${LINUX_TOOLBOX_BOOT_PATIENCE:-$patience}
-[[ $patience =~ ^[1-9][0-9]*$ ]] || fail 'LINUX_TOOLBOX_BOOT_PATIENCE is a percentage: a whole number from 1.'
+patience=${TARE_BOOT_PATIENCE:-$patience}
+[[ $patience =~ ^[1-9][0-9]*$ ]] || fail 'TARE_BOOT_PATIENCE is a percentage: a whole number from 1.'
 
 # OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does.
-ovmf_code=${LINUX_TOOLBOX_OVMF_CODE:-} ovmf_vars=${LINUX_TOOLBOX_OVMF_VARS:-}
+ovmf_code=${TARE_OVMF_CODE:-} ovmf_vars=${TARE_OVMF_VARS:-}
 find_ovmf() {
 	local folder pair
 	[[ -z $ovmf_code ]] || return 0

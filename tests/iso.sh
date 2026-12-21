@@ -1,7 +1,23 @@
 # shellcheck shell=bash
-# Linux Toolbox: the tests of the Debian installer image. The test file at the top of the repository reads this
+# Tare: the tests of the Debian installer image. The test file at the top of the repository reads this
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
+
+# Tare's own names, in every file: its variables, its image's files and its releases. The patterns are in pieces,
+# so that this test does not find itself.
+test_tare_names() {
+	local old=LINUX_TOOLBOX_
+	if grep -rEn --exclude-dir=.git --exclude-dir=dist \
+		"${old}(BOOT_PATIENCE|CACHE|COUNTRY|DEBIAN_KEYRING|INSTALLER_PIN|NETINST|OVMF_CODE|OVMF_VARS|TEST_[A-Z]+)" .; then
+		return 1
+	fi
+	if grep -rEn --exclude-dir=.git --exclude-dir=dist \
+		"linux-toolbox-debian-""testing|mordilloSan/linux-toolbox/releases/""latest" .; then
+		return 1
+	fi
+	grep -Fq 'url=https://github.com/tare-OS/tare/releases/latest/download/debian-preseed.cfg' installers/debian-preseed.cfg
+	pass 'Tare names: its own variables, image files and preseed address'
+}
 
 # The toolbox's install.sh for the image: the pinned release's, checked, or the file TOOLBOX names. curl is a
 # stand-in that gives the same asset for any address.
@@ -267,7 +283,7 @@ EOF
 	((code == 3))
 	[[ $(<"$root/target/tmp/debian-late.sh") == late && $(<"$root/target/tmp/linux-toolbox-install.sh") == toolbox ]]
 	diff -u <(printf '%s\n' 'debconf-get debian-installer/country' chroot_setup) <(head -n 2 "$root/log")
-	grep -Fqx "chroot $root/target env DEBIAN_FRONTEND=noninteractive LINUX_TOOLBOX_COUNTRY=PT sh /tmp/debian-late.sh" "$root/log"
+	grep -Fqx "chroot $root/target env DEBIAN_FRONTEND=noninteractive TARE_COUNTRY=PT sh /tmp/debian-late.sh" "$root/log"
 	if grep -q '^chroot: ' "$root/log"; then
 		return 1
 	fi
@@ -512,7 +528,7 @@ EOF
 	echo pin >"$root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr fonts-noto-color-emoji' \
-		LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+		TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ ! -e $root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref ]]
 	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"
 	grep -Fqx 'apt-get purge -y orca firefox-esr' "$root/log"
@@ -528,7 +544,7 @@ EOF
 	# With the image's downloads beside it (debian-hooks.sh puts them there), the toolbox is told where they are.
 	late_script
 	mkdir "$root/fs/tmp/linux-toolbox-downloads"
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
 	grep -Fqx "install.sh image desktop $items with $root/fs/tmp/linux-toolbox-downloads" "$root/log"
 	rmdir "$root/fs/tmp/linux-toolbox-downloads"
 	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
@@ -538,19 +554,19 @@ EOF
 	echo 'deb cdrom:[Debian]/ forky main' >"$root/fs/etc/apt/sources.list"
 	echo pin >"$root/fs/etc/apt/preferences.d/linux-toolbox-disc.pref"
 	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
 	diff -u <(printf '%s\n' 'deb cdrom:[Debian]/ forky main' '' 'deb http://deb.debian.org/debian forky main non-free-firmware' \
 		'deb http://security.debian.org/debian-security forky-security main non-free-firmware' \
 		'deb http://deb.debian.org/debian forky-updates main non-free-firmware') "$root/fs/etc/apt/sources.list"
 	[[ ! -e $root/fs/etc/apt/preferences.d/linux-toolbox-disc.pref ]]
 	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
 	# The toolbox's exit code is the script's, and the sources are written all the same.
 	rm "$root/fs/etc/apt/sources.list"
 	late_script
 	code=0
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=image LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh" || code=$?
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=image TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
 	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
 	rm "$root/fs/etc/apt/sources.list" "$root/fs/etc/os-release"
 	# NumLock is on for every user, as a default beside the toolbox's own in the system's settings, and at the
@@ -635,7 +651,7 @@ EOF
 	for country in BE:nl_BE.UTF-8 ES:es_ES.UTF-8 IN:hi_IN US: :; do
 		late_script
 		PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_LOCALES='nl_BE.utf8 es_ES.utf8 hi_IN' \
-			LINUX_TOOLBOX_COUNTRY="${country%%:*}" sh "$root/late.sh"
+			TARE_COUNTRY="${country%%:*}" sh "$root/late.sh"
 		if [[ -n ${country#*:} ]]; then
 			grep -q "^update-locale LC_NUMERIC=${country#*:} .* LC_TELEPHONE=${country#*:}\$" "$root/log"
 		elif grep -q '^update-locale' "$root/log"; then
@@ -921,7 +937,7 @@ EOF
 	echo "{\"assets\":[${assets%,}]}" >"$root/cd/latest"
 	echo 'echo toolbox' >"$root/install.sh"
 	build=(env PATH="$root/bin:$PATH" MOCK_CD="$root/cd" MOCK_ISO="$iso" MOCK_OUT="$root/out" MOCK_LOG="$root/log"
-		LINUX_TOOLBOX_NETINST="$root/netinst.iso" LINUX_TOOLBOX_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
+		TARE_NETINST="$root/netinst.iso" TARE_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
 		bash installers/build-debian-iso.sh "$root/install.sh" "$root/out.iso")
 	output=$(MOCK_SIG=good "${build[@]}" 2>"$root/notices")
 	# Each stage as it starts, and the one notice.
@@ -1112,10 +1128,10 @@ EOF
 		[[ $output != *'The package list packages.mozilla.org did not download'* ]]; then
 		return 1
 	fi
-	# With a folder kept between builds (LINUX_TOOLBOX_CACHE), the first build downloads the netinst image and the
+	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
-	cached=("${build[@]/#LINUX_TOOLBOX_NETINST=*/LINUX_TOOLBOX_CACHE=$root/cache}")
+	cached=("${build[@]/#TARE_NETINST=*/TARE_CACHE=$root/cache}")
 	: >"$root/log"
 	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
 	grep -Fqx 'build-debian-iso: Downloading debian-13.8.0-amd64-netinst.iso...' "$root/notices"
@@ -1249,8 +1265,8 @@ EOF
 	echo image >"$root/tare.iso"
 	echo code >"$root/code.fd"
 	echo vars >"$root/vars.fd"
-	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
-		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=3)
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_OVMF_CODE="$root/code.fd"
+		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=3)
 	# Both firmwares: the menu, Enter on its first entry, and the installer, each kept as a picture.
 	output=$("${run[@]}" bash installers/boot-test.sh "$root/tare.iso" "$root/out")
 	grep -Eqx 'boot-test: uefi: the menu is 1920x1080, with 1\.[0-9]% brass and [0-9]+% dark' <<<"$output"
@@ -1269,12 +1285,12 @@ EOF
 	# It fails on Debian's menu, which has no brass, and on an installer at Debian's 800 pixels across, and keeps
 	# the picture of what it saw.
 	rm -r "$root/out"
-	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=1 MOCK_MENU=debian bash installers/boot-test.sh "$root/tare.iso" "$root/out" bios 2>&1) ||
+	if output=$("${run[@]}" TARE_BOOT_PATIENCE=1 MOCK_MENU=debian bash installers/boot-test.sh "$root/tare.iso" "$root/out" bios 2>&1) ||
 		[[ $output != *"boot-test: bios: no menu after 2 seconds; the screen then, if any (640 480 0 "* ]]; then
 		return 1
 	fi
 	[[ -s $root/out/bios-menu.ppm ]]
-	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=2 MOCK_INSTALLER=800 bash installers/boot-test.sh "$root/tare.iso" "$root/out" uefi 2>&1) ||
+	if output=$("${run[@]}" TARE_BOOT_PATIENCE=2 MOCK_INSTALLER=800 bash installers/boot-test.sh "$root/tare.iso" "$root/out" uefi 2>&1) ||
 		[[ $output != *'boot-test: uefi: no installer after 6 seconds; the screen then, if any (800 1080 '* ]]; then
 		return 1
 	fi
@@ -1439,8 +1455,8 @@ EOF
 	echo code >"$root/code.fd"
 	echo vars >"$root/vars.fd"
 	out=$root/out
-	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
-		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
+		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
 	# What the test added to the installer, unpacked: the archive after the installer's own.
 	added() {
 		rm -rf "$root/added"
@@ -1517,15 +1533,15 @@ EOF
 	diff -u <(printf 'install-test: %s\n' 'waiting before late' 'going on with late' late 'late ended 0') "$root/guest/serial"
 	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
 	[[ $(<"$root/guest/linux-toolbox/debian-late.sh") == "the tree's late" && ! -e $root/guest/linux-toolbox/install.sh ]]
-	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
-		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 TARE_TEST_TOOLBOX="$root/toolbox.sh"
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
+		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1 TARE_TEST_TOOLBOX="$root/toolbox.sh"
 		bash installers/install-test.sh "$iso" "$out")
 	echo 'echo toolbox' >"$root/toolbox.sh"
 
 	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
 	# the installer the tree's answers and scripts, with the install.sh that TARE_TEST_TOOLBOX names.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_NIC=1 LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:8}" uefi)
+	output=$("${run[@]:0:8}" TARE_TEST_NIC=1 TARE_TEST_FILES=tree "${run[@]:8}" uefi)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
 	grep -Fq "the tree's answers and scripts" <<<"$output"
 	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
@@ -1543,15 +1559,15 @@ EOF
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:8}")
-	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: LINUX_TOOLBOX_TEST_FROM=late goes on from there" ]]
+	output=$("${run[@]:0:8}" TARE_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:8}")
+	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: TARE_TEST_FROM=late goes on from there" ]]
 	added
 	[[ $(<"$root/added/install-test/pause") == late && $(grep -c '^qemu ' "$root/log") == 1 ]]
 	diff -u <(printf 'monitor %s\n' stop 'savevm late' quit) <(grep '^monitor [^s]\|^monitor s[^c]' "$root/log")
 	# And started from there: the saved machine, the disc of files with no further step to wait before, and on
 	# to the end and the new system. With the tree's files the disc has the tree's scripts.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=late LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:8}")
+	output=$("${run[@]:0:8}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:8}")
 	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
 		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
@@ -1563,11 +1579,11 @@ EOF
 	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
 	cmp -s "$root/toolbox.sh" "$out/files.iso.files/install.sh"
 	# Not from a step that was not saved, nor with another firmware than the one saved with.
-	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=network "${run[@]:8}" 2>&1) ||
-		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with LINUX_TOOLBOX_TEST_SAVE=network first."* ]]; then
+	if output=$("${run[@]:0:8}" TARE_TEST_FROM=network "${run[@]:8}" 2>&1) ||
+		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with TARE_TEST_SAVE=network first."* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FROM=late "${run[@]:8}" uefi 2>&1) ||
+	if output=$("${run[@]:0:8}" TARE_TEST_FROM=late "${run[@]:8}" uefi 2>&1) ||
 		[[ $output != *"$out has no machine saved from $iso with uefi"* ]]; then
 		return 1
 	fi
@@ -1608,14 +1624,14 @@ EOF
 	fi
 	# And on what it is given: a firmware or a step it does not know, no install.sh for the tree's files, no
 	# image, or an image that is not Tare's.
-	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_FILES=tree TARE_TEST_TOOLBOX= "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:8}" TARE_TEST_FILES=tree TARE_TEST_TOOLBOX= "${run[@]:8}" 2>&1) ||
 		[[ $output != 'install-test: TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.' ]]; then
 		return 1
 	fi
 	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" LINUX_TOOLBOX_TEST_SAVE=early "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:8}" TARE_TEST_SAVE=early "${run[@]:8}" 2>&1) ||
 		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
 		return 1
 	fi

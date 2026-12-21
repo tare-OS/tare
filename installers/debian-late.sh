@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux Toolbox: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
+# Tare: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
 # late), as root inside the new system, with the release's install.sh beside it in /tmp. Before it installs the
 # software, the installer asks it for GNOME's packages without the apps the toolbox leaves out (debian-hooks.sh
 # packages): debian-late.sh packages.
@@ -7,7 +7,7 @@ set -eu
 toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
-pin=${LINUX_TOOLBOX_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
+pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
 # From the installer image, the pin that puts the disc's packages before every other source (debian-hooks.sh).
 disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
 # From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
@@ -144,7 +144,7 @@ formats_locale() {
 # paper size and units take the chosen country's (pt_PT), as Formats does in GNOME's settings. debian-hooks.sh
 # passes the country. Debian's locales-all, which GNOME recommends, has every locale; without it the locale is
 # made here.
-country=${LINUX_TOOLBOX_COUNTRY:-}
+country=${TARE_COUNTRY:-}
 # shellcheck disable=SC1091 # a file of the new system
 language=$(. /etc/default/locale 2>/dev/null && printf '%s' "${LANG:-}") || language=
 formats=
