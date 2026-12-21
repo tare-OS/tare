@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends xorriso cpio jq apt-utils debian-archive-keyring \
             qemu-system-x86 ovmf netpbm
           mkdir dist
-          bash bundle >dist/install.sh
+          installers/fetch-toolbox.sh dist/install.sh
           installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
       - name: Start the image with UEFI and with a BIOS

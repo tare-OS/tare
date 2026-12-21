@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  checks: read
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    name: Publish image
+    # Only merged release PRs from this repository: forks cannot publish.
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'dev/v')
+    # Every closed PR starts this workflow, so the queue is on the job: a skipped
+    # job never joins it and cannot cancel a release that is waiting.
+    concurrency:
+      group: ${{ github.workflow }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require passing checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # This workflow is itself one of the PR's checks, so leave it out.
+          checks=$(gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json bucket,workflow)
+          jq -e --arg self "$GITHUB_WORKFLOW" '[.[] | select(.workflow != $self)] |
+            length > 0 and all(.[]; .bucket == "pass" or .bucket == "skipping")' <<< "$checks"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      # The PR's Check run already passed make check and make test; nothing downloaded runs in this job.
+      - name: Validate tag
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          [[ "$RELEASE_BRANCH" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          printf 'RELEASE_TAG=%s\n' "${RELEASE_BRANCH#dev/}" >> "$GITHUB_ENV"
+      # For the release's notes.
+      - name: Read the toolbox's version
+        run: |
+          version=$(sed -n 's/^TOOLBOX_VERSION=//p' versions.env)
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          printf 'TOOLBOX_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+      # What an install from Debian's own netinst image downloads: the answers, and from beside them the two scripts
+      # they run and the toolbox's install.sh, which is the pinned release's.
+      - name: Get the toolbox and the answers
+        run: |
+          installers/fetch-toolbox.sh dist/install.sh
+          cp installers/debian-preseed.cfg installers/debian-hooks.sh installers/debian-late.sh dist/
+          sh -n dist/debian-hooks.sh
+          sh -n dist/debian-late.sh
+      # The installer image for Debian testing: Debian's stable netinst, checked against its signed checksums, with
+      # the answers, debian-hooks.sh, debian-late.sh and install.sh inside. Nothing from it runs here: xorriso reads
+      # it and writes the image. It is built before the release is published, because a published release is
+      # immutable, and an image that does not build stops the release. The image also gets the toolbox's own small
+      # downloads (shell tools, prompt, GNOME's extensions); the token is for GitHub's list of each tool's latest
+      # release, which a runner's shared address is often refused without one.
+      - name: Build the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xorriso cpio jq apt-utils debian-archive-keyring \
+            qemu-system-x86 ovmf netpbm
+          installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+          (cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256)
+      # The image, started in a virtual machine with UEFI and with a BIOS: its menu and the installer's first screen
+      # are looked at, and kept as pictures with the report of what takes the image's room. An image that does not
+      # show them stops the release, and the pictures say what it showed. The runner has /dev/kvm, for root alone:
+      # the rule lets the job's user start a virtual machine with it.
+      - name: Start the image with UEFI and with a BIOS
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          installers/boot-test.sh dist/tare-amd64.iso dist/boot-test
+      - name: Keep the pictures and the size report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boot-test
+          path: |
+            dist/boot-test/*.png
+            dist/tare-amd64.sizes.txt
+          if-no-files-found: warn
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          files=(dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
+            dist/debian-hooks.sh dist/debian-late.sh)
+          release_args=()
+          [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
+          built="Built with linux-toolbox $TOOLBOX_VERSION."
+          # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub's
+          # own notes go after the line about the toolbox.
+          if [[ -n $PR_BODY ]]; then
+            release_args+=(--notes "$PR_BODY"$'\n\n'"$built")
+          else
+            release_args+=(--generate-notes --notes "$built")
+          fi
+          # Without --title, a release with --notes has no name; name it after its tag.
+          gh release create "$RELEASE_TAG" "${files[@]}" --title "$RELEASE_TAG" --target "$MERGE_SHA" "${release_args[@]}"
