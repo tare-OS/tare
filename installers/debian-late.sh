@@ -10,10 +10,12 @@ pin=/etc/apt/preferences.d/linux-toolbox-installer.pref
 first_boot=/usr/local/libexec/linux-toolbox/first-boot
 
 # The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, small utilities, and Firefox ESR, in whose place the toolbox installs
-# Mozilla's Firefox. Connections stays. Tecla, the on-screen keyboard, stays too: GNOME Shell depends on it.
+# documents, the Orca screen reader, small utilities, and Firefox ESR and GNOME Web, in whose place the toolbox
+# installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
+# the on-screen keyboard, stays too: GNOME Shell depends on it.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour firefox-esr"
+leave_out="$leave_out epiphany-browser alacritty"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
@@ -41,11 +43,22 @@ gnome_packages() {
 # recommends the two), and no package that recommends one of the apps brings it. A trial run of apt comes first:
 # when it fails (a package of the list is gone, or one now needs an app left out), there is no list and no pin,
 # the installer installs all of GNOME, and the apps are removed below, at the end.
+# Every other terminal and graphical browser is pinned out with them. Ptyxis comes with the list, after tasksel's
+# own run of apt, and Firefox only with the toolbox: meanwhile a package that recommends any terminal
+# (x-terminal-emulator: libfile-desktopentry-perl) or a choice of browsers (the LibreOffice help: firefox-esr |
+# epiphany-browser | konqueror | ...) would get the next one apt finds. Text browsers (www-browser) stay.
+other_apps() {
+	for virtual in x-terminal-emulator x-www-browser gnome-www-browser; do
+		LC_ALL=C apt-cache showpkg "$virtual" | sed -n '/^Reverse Provides:/,$p' | awk 'NR > 1 && NF {print $1}'
+	done | awk -v skip=" ptyxis $leave_out " '!index(skip, " " $1 " ") && !seen[$1]++'
+	echo konqueror
+}
 if [ "${1:-}" = packages ]; then
 	list=$(gnome_packages | tr '\n' ' ')
 	[ -n "$list" ]
 	list="$list$wanted"
-	printf 'Package: gnome gnome-core %s\nPin: release *\nPin-Priority: -1\n' "$leave_out" >"$pin"
+	others=$(other_apps | tr '\n' ' ')
+	printf 'Package: gnome gnome-core %s %s\nPin: release *\nPin-Priority: -1\n' "$leave_out" "${others% }" >"$pin"
 	# shellcheck disable=SC2086 # one word per package
 	if ! apt-get -s -q -y install task-desktop task-gnome-desktop $list >/dev/null; then
 		rm -f "$pin"
