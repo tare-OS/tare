@@ -155,11 +155,111 @@ if [ -n "$formats" ]; then
 		LC_MEASUREMENT="$formats" LC_NAME="$formats" LC_ADDRESS="$formats" LC_TELEPHONE="$formats"
 fi
 
+# Two apps are offered and not installed: VS Code and Claude Desktop. Each gets its maker's signing key and apt
+# source, in the files the toolbox's own items write, so a run of install.sh by hand finds them and adds no second
+# one. Neither repository has an app catalogue, without which Software shows no app of theirs: an entry for each
+# goes into the system's catalogue, in /var/lib, which Software Next reads too. An app whose key cannot be
+# downloaded, or is not its maker's, is left out, and the install goes on.
+apt_helper=/usr/lib/apt/apt-helper
+catalog=/var/lib/swcatalog/xml/linux-toolbox.xml
+microsoft_key=/etc/apt/keyrings/packages.microsoft.asc
+claude_key=/usr/share/keyrings/claude-desktop-archive-keyring.asc
+
+# fetch_key URL FILE [FINGERPRINT]: the key, checked against the fingerprint when one is given.
+fetch_key() {
+	[ ! -s "$2" ] || return 0
+	work=$(mktemp -d) || return 1
+	if "$apt_helper" download-file "$1" "$work/key" >/dev/null 2>&1 && [ -s "$work/key" ] &&
+		{ [ -z "${3:-}" ] || gpg --homedir "$work" --with-colons --show-keys "$work/key" 2>/dev/null |
+			awk -F: -v want="$3" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}'; }; then
+		install -D -m 644 "$work/key" "$2"
+		rm -rf -- "$work"
+		return 0
+	fi
+	rm -rf -- "$work"
+	return 1
+}
+
+offer_vscode() {
+	command -v gpg >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q gnupg >/dev/null || return 1
+	fetch_key https://packages.microsoft.com/keys/microsoft.asc "$microsoft_key" \
+		BC528686B50D79E339D3721CEB3E94ADBE1229CF || return 1
+	printf '%s\n' 'Types: deb' 'URIs: https://packages.microsoft.com/repos/code' 'Suites: stable' 'Components: main' \
+		"Architectures: $(dpkg --print-architecture)" "Signed-By: $microsoft_key" \
+		>/etc/apt/sources.list.d/vscode.sources || return 1
+	# Otherwise the package adds a vscode.list of its own when it is installed, the same source twice.
+	echo 'code code/add-microsoft-repo boolean false' | debconf-set-selections || return 1
+	cat >>"$catalog" <<'EOF'
+  <component type="desktop-application">
+    <id>com.microsoft.VSCode.desktop</id>
+    <pkgname>code</pkgname>
+    <name>Visual Studio Code</name>
+    <summary>Code editor with debugging, Git and extensions</summary>
+    <description>
+      <p>Visual Studio Code is Microsoft's code editor, with debugging, Git and extensions for most languages. It comes from Microsoft's own apt repository, which also updates it.</p>
+    </description>
+    <developer id="com.microsoft"><name>Microsoft</name></developer>
+    <project_license>LicenseRef-proprietary</project_license>
+    <url type="homepage">https://code.visualstudio.com</url>
+    <launchable type="desktop-id">com.microsoft.VSCode.desktop</launchable>
+    <icon type="stock">vscode</icon>
+    <icon type="stock">application-x-executable</icon>
+    <categories>
+      <category>Development</category>
+      <category>TextEditor</category>
+      <category>IDE</category>
+    </categories>
+  </component>
+EOF
+}
+
+offer_claude_desktop() {
+	fetch_key https://downloads.claude.ai/claude-desktop/key.asc "$claude_key" || return 1
+	echo "deb [arch=amd64,arm64 signed-by=$claude_key] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+		>/etc/apt/sources.list.d/claude-desktop.list || return 1
+	cat >>"$catalog" <<'EOF'
+  <component type="desktop-application">
+    <id>com.anthropic.Claude.desktop</id>
+    <pkgname>claude-desktop</pkgname>
+    <name>Claude</name>
+    <summary>Anthropic's AI assistant, as a desktop app</summary>
+    <description>
+      <p>Claude Desktop is Anthropic's app for chatting and working with Claude. It comes from Anthropic's own apt repository, which also updates it.</p>
+    </description>
+    <developer id="com.anthropic"><name>Anthropic</name></developer>
+    <project_license>LicenseRef-proprietary</project_license>
+    <url type="homepage">https://claude.ai/download</url>
+    <launchable type="desktop-id">com.anthropic.Claude.desktop</launchable>
+    <icon type="stock">application-x-executable</icon>
+    <categories>
+      <category>Office</category>
+      <category>Utility</category>
+    </categories>
+  </component>
+EOF
+}
+
+mkdir -p "${catalog%/*}"
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<components version="1.0" origin="linux-toolbox">' >"$catalog"
+offered=
+for app in vscode claude_desktop; do
+	if "offer_$app"; then
+		offered="$offered $app"
+	else
+		echo "debian-late: $app is not offered in Software: its signing key could not be installed" >&2
+	fi
+done
+if [ -n "$offered" ]; then
+	echo '</components>' >>"$catalog"
+else
+	rm -f "$catalog"
+fi
+
 # The toolbox, from the release's install.sh: its image part now, as root, and once more at the first start, for
 # what cannot run inside the installer. The image part is the system part of the items below, with their settings
 # (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other
-# items, and Git setup, wait for a run of install.sh by hand.
-items='packages shell prompt firefox vscode libreoffice software-next software gnome extensions look boot'
+# items, and Git setup, wait for a run of install.sh by hand: VS Code and Claude Desktop among them, or Software.
+items='packages shell prompt firefox libreoffice software-next software gnome extensions look boot'
 install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
 rm -f /tmp/linux-toolbox-install.sh
 mkdir -p "${first_boot%/*}"
