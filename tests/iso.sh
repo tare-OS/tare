@@ -3,6 +3,8 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
+# debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
+# stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
 	local root="$test_dir/debian-hooks" code run command cdrom
 	rm -rf "$root"
