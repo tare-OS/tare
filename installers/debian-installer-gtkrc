@@ -1,31 +1,59 @@
 
-# Linux Toolbox: dark colours for the graphical installer, over the colours of Debian's theme. Debian's own dark
-# theme (theme=dark) is its high-contrast one, with large print and the MATE desktop, so it is not used here.
+# Linux Toolbox: dark colours, shapes and larger print for the graphical installer, over Debian's theme.
+# Debian's own dark theme (theme=dark) is its high-contrast one, with large print and the MATE desktop, so it
+# is not used here.
 # build-debian-iso.sh adds these lines to /etc/gtk-2.0/gtkrc of the installer.
+#
+# The print is a ninth larger: 107 dots per inch in place of 96, in 1024ths. The installer's gtk-set-font writes
+# gtk-font-name again for each language, with its own size, so a size set there would not last.
+gtk-xft-dpi = 109568
+
 style "linux-toolbox-dark"
 {
+	# The shapes, over those of Debian's theme: rounder corners, buttons that stay in place when pressed,
+	# scroll bars that are thin and have no arrows, lists with more room and no stripes, a slim progress bar.
+	GtkButton	::child-displacement-x	= 0
+	GtkButton	::child-displacement-y	= 0
+	GtkButton	::inner-border		= { 10, 10, 3, 3 }
+	GtkRange	::slider-width		= 10
+	GtkScrollbar	::min-slider-length	= 40
+	GtkScrollbar	::has-backward-stepper	= 0
+	GtkScrollbar	::has-forward-stepper	= 0
+	GtkTreeView	::allow-rules		= 0
+	GtkTreeView	::vertical-separator	= 4
+	GtkProgressBar	::min-horizontal-bar-height = 10
+
+	engine "clearlooks"
+	{
+		radius			= 5.0
+		colorize_scrollbar	= FALSE
+		focus_color		= "#f5c211"
+	}
+
+	# The accent is Tare's brass, #e5a50a, as in its mark (tare-logo.svg). White does not show on it, so what is
+	# selected has dark text; a selection in a list without the focus has a darker brass, and keeps white.
 	fg[NORMAL]		= "#ffffff"
 	fg[PRELIGHT]		= "#ffffff"
-	fg[SELECTED]		= "#ffffff"
+	fg[SELECTED]		= "#1e1e1e"
 	fg[ACTIVE]		= "#ffffff"
 	fg[INSENSITIVE]		= "#7d7d7d"
 
 	bg[NORMAL]		= "#242424"
 	bg[PRELIGHT]		= "#3a3a3a"
-	bg[SELECTED]		= "#3584e4"
+	bg[SELECTED]		= "#e5a50a"
 	bg[INSENSITIVE]		= "#242424"
 	bg[ACTIVE]		= "#303030"
 
 	base[NORMAL]		= "#1e1e1e"
-	base[PRELIGHT]		= "#3584e4"
-	base[ACTIVE]		= "#1c5fb0"
-	base[SELECTED]		= "#3584e4"
+	base[PRELIGHT]		= "#e5a50a"
+	base[ACTIVE]		= "#8a6406"
+	base[SELECTED]		= "#e5a50a"
 	base[INSENSITIVE]	= "#2a2a2a"
 
 	text[NORMAL]		= "#ffffff"
-	text[PRELIGHT]		= "#ffffff"
+	text[PRELIGHT]		= "#1e1e1e"
 	text[ACTIVE]		= "#ffffff"
-	text[SELECTED]		= "#ffffff"
+	text[SELECTED]		= "#1e1e1e"
 	text[INSENSITIVE]	= "#7d7d7d"
 }
 
@@ -37,6 +65,30 @@ style "linux-toolbox-dark-button" = "linux-toolbox-dark"
 	bg[INSENSITIVE]		= "#2c2c2c"
 }
 
+# With an engine named above, Debian's theme engine draws the widgets, and not GTK's plain one. It draws the
+# outline of a check box or radio button in a darker shade of bg[NORMAL], which nothing else in these two
+# kinds of widget is painted with: from white, that shade is a grey that shows on the dark ground.
+style "linux-toolbox-dark-check" = "linux-toolbox-dark"
+{
+	bg[NORMAL]		= "#ffffff"
+	base[NORMAL]		= "#303030"
+}
+
+style "linux-toolbox-dark-list" = "linux-toolbox-dark"
+{
+	bg[NORMAL]		= "#ffffff"
+}
+
+# Debian's theme gives tooltips a pale yellow ground, which the white text above would not show on.
+style "linux-toolbox-dark-tooltip" = "linux-toolbox-dark"
+{
+	bg[NORMAL]		= "#101010"
+}
+
 widget_class "*" style "linux-toolbox-dark"
+widget_class "*<GtkTreeView>" style "linux-toolbox-dark-list"
+widget "gtk-tooltip*" style "linux-toolbox-dark-tooltip"
 widget_class "*<GtkButton>" style "linux-toolbox-dark-button"
 widget_class "*<GtkButton>.*" style "linux-toolbox-dark-button"
+# After the rules for buttons, which a check box is one of: of two rules that fit, the later one counts.
+widget_class "*<GtkCheckButton>" style "linux-toolbox-dark-check"

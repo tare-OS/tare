@@ -1,63 +1,146 @@
 #!/usr/bin/env bash
-# Linux Toolbox: build the installer image for Debian testing with the toolbox's answers inside it. It is
-# Debian's weekly netinst image with debian-preseed.cfg as the installer's own answers (preseed.cfg in both of
-# its initrds, read before the network starts), debian-hooks.sh, debian-late.sh and install.sh beside it in
-# /linux-toolbox, and boot menus that name the toolbox. The graphical installer gets GNOME's font (Adwaita Sans,
-# AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE) and dark colours.
-# Debian's signed boot loader and kernel stay as they are, so Secure Boot still starts it.
+# Linux Toolbox: build the installer image for Debian testing with the toolbox's answers inside it. It is the
+# netinst image of Debian's stable release, whose installer is released as one tested piece, with
+# debian-preseed.cfg as the installer's own answers (preseed.cfg in both of its initrds, read before the network
+# starts), debian-hooks.sh, debian-late.sh and install.sh beside it in /linux-toolbox, and boot menus that name
+# the toolbox. In place of the stable release's packages the image has those of the new system (the package
+# pool, below), so the installer takes all of it from the image, with no mirror. The graphical installer gets GNOME's
+# font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
+# dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
+# tare-*.png files beside this script, drawn from tare-logo.svg). The menu and the installer take the screen's
+# own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
+# boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
+# starts it. The menus have three entries: the install, the install in text mode and the rescue mode.
+# The toolbox's own small downloads (shell tools, prompt, GNOME's extensions) are on the image as well, in
+# /linux-toolbox/downloads, for the install to take in place of the network.
 #
 # Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
 #   INSTALL_SH  the release's install.sh, from bash bundle
-#   OUTPUT_ISO  the image to write
+#   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
+#               the output
 # LINUX_TOOLBOX_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
-# signed checksums. Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum and sha256sum.
+# signed checksums. LINUX_TOOLBOX_CACHE=DIR keeps the two large downloads in that folder from one build to the
+# next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
+# Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
+# it used and nothing else, so the image is the one a build without the folder makes.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum, sha256sum, apt and dpkg-deb.
 set -euo pipefail
 
-readonly netinst_url=https://cdimage.debian.org/cdimage/weekly-builds/amd64/iso-cd
-readonly netinst_name=debian-testing-amd64-netinst.iso
-# The Debian Testing CDs Automatic Signing Key, as https://www.debian.org/CD/verify lists it; the key itself is
-# debian-testing-cd-key.asc, beside this script.
-readonly cd_key_fingerprint=F41D30342F3546695F65C66942468F4009EA8AC3
-readonly title='Install Linux Toolbox'
+readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
+# The Debian CD signing key, which signs the stable release's images, as https://www.debian.org/CD/verify lists
+# it; the key itself is debian-cd-key.asc, beside this script.
+readonly cd_key_fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
+readonly title='Install Tare'
+# What the image carries of the toolbox's own downloads. The shell tools, as install-shell-tools.sh asks GitHub
+# for them: the maker's repository, and the pattern of the one file of its latest release, for amd64.
+readonly release_tools=('koalaman/shellcheck \.linux\.x86_64\.tar\.gz$'
+	'BurntSushi/ripgrep -x86_64-unknown-linux-musl\.tar\.gz$' 'mvdan/sh _linux_amd64$'
+	'rhysd/actionlint _linux_amd64\.tar\.gz$')
+# GNOME's extensions, as install-desktop.sh installs them: its gnome_extensions and more_extensions.
+readonly extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Bluetooth-Battery-Meter@maniacx.github.com
+	hidetopbar@mathieu.bidon.ca no-overview@fthx Vitals@CoreCoding.com)
+# The package pool's packages besides the ones the installer's own lists give (the base system, the standard
+# utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
+# installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
+# toolbox's image part installs. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
+readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
+	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
+readonly toolbox_packages=(ca-certificates curl git gh make tar gzip gnupg firefox flatpak packagekit fwupd plymouth
+	plymouth-themes gnome-session gnome-software gnome-software-plugin-flatpak gnome-shell-extension-manager
+	gnome-themes-extra libjxl-tools dconf-cli)
+readonly bios_packages=(grub-pc)
+# What GitHub takes as one file of a release.
+readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
 fail() {
 	printf 'build-debian-iso: %s\n' "$1" >&2
 	exit 1
 }
 
+# Each stage says what it does as it starts. On a terminal, the two large downloads also show how far they are:
+# curl's bar for the netinst image, and one line for the packages, from apt's own status lines.
+live=
+if [[ -t 2 ]]; then
+	live=1
+fi
+stage() {
+	printf 'build-debian-iso: %s...\n' "$1" >&2
+}
+# apt's status lines (dlstatus:FILE:PERCENT:TEXT) as one line that updates in place; read to the end either way.
+apt_progress() {
+	local kind _ percent text
+	while IFS=: read -r kind _ percent text; do
+		if [[ -n $live && $kind == dlstatus ]]; then
+			printf '\r  %3d%%  %s\033[K' "${percent%.*}" "$text" >&2
+		fi
+	done
+	if [[ -n $live ]]; then
+		printf '\r\033[K' >&2
+	fi
+}
+
 (($# == 2)) || fail "usage: $0 INSTALL_SH OUTPUT_ISO"
 install_sh=$1 output=$2
 [[ -s $install_sh ]] || fail "$install_sh is missing or empty."
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum; do
+for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+cache=${LINUX_TOOLBOX_CACHE:-}
+if [[ -n $cache ]]; then
+	mkdir -p "$cache/packages"
+	cache=$(cd -- "$cache" && pwd)
+fi
 
 download() {
-	curl -fsSL --proto '=https' --retry 3 -o "$2" "$netinst_url/$1" || fail "Unable to download $netinst_url/$1."
+	local show=-s
+	if [[ -n $live && $1 == *.iso ]]; then
+		show=--progress-bar
+	fi
+	curl -fSL "$show" --proto '=https' --retry 3 -o "$2" "$netinst_url/$1" || fail "Unable to download $netinst_url/$1."
 }
 
-# Debian's checksums, with a good signature by its testing images' key: VALIDSIG ends with the fingerprint of
+# Debian's checksums, with a good signature by its stable images' key: VALIDSIG ends with the fingerprint of
 # the signing key's primary key.
+stage "Checking Debian's signed checksums of its stable images"
 download SHA256SUMS "$work/SHA256SUMS"
 download SHA256SUMS.sign "$work/SHA256SUMS.sign"
-gpg --batch --quiet --dearmor <"$here/debian-testing-cd-key.asc" >"$work/key.gpg"
+gpg --batch --quiet --dearmor <"$here/debian-cd-key.asc" >"$work/key.gpg"
 status=$(gpgv --status-fd 1 --keyring "$work/key.gpg" "$work/SHA256SUMS.sign" "$work/SHA256SUMS" 2>/dev/null) ||
-	fail "Debian's checksums do not have a good signature by its testing images' key."
+	fail "Debian's checksums do not have a good signature by its stable images' key."
 [[ $(awk '$2 == "VALIDSIG" {print $NF}' <<<"$status") == "$cd_key_fingerprint" ]] ||
 	fail "Debian's checksums are not signed by the key $cd_key_fingerprint."
-sum=$(awk -v name="$netinst_name" '$2 == name {print $1}' "$work/SHA256SUMS")
-[[ $sum =~ ^[0-9a-f]{64}$ ]] || fail "Debian's checksums do not list $netinst_name."
+# The image has its release's version in its name; the checksums also list Debian Edu's and the Mac's images.
+listed=$(awk '$2 ~ /^debian-[0-9][0-9.]*-amd64-netinst\.iso$/ {print $1, $2}' "$work/SHA256SUMS")
+read -r sum netinst_name <<<"$listed"
+[[ $sum =~ ^[0-9a-f]{64}$ && $listed != *$'\n'* ]] ||
+	fail "Debian's checksums do not list one debian-VERSION-amd64-netinst.iso."
 netinst=${LINUX_TOOLBOX_NETINST:-$work/$netinst_name}
-[[ -n ${LINUX_TOOLBOX_NETINST:-} ]] || download "$netinst_name" "$netinst"
+if [[ -n ${LINUX_TOOLBOX_NETINST:-} ]]; then
+	stage "Checking $netinst against them"
+elif [[ -n $cache && -s $cache/$netinst_name && $(sha256sum <"$cache/$netinst_name") == "$sum  -" ]]; then
+	netinst=$cache/$netinst_name
+	stage "Taking $netinst_name from $cache"
+else
+	# Into the folder kept between builds, where there is one, in place of an earlier release's image.
+	if [[ -n $cache ]]; then
+		netinst=$cache/$netinst_name
+		find "$cache" -maxdepth 1 -name 'debian-*-amd64-netinst.iso' -delete
+	fi
+	stage "Downloading $netinst_name"
+	download "$netinst_name" "$netinst"
+fi
 [[ $(sha256sum <"$netinst") == "$sum  -" ]] ||
-	fail "$netinst does not match Debian's signed checksum: Debian publishes a new image each week."
+	fail "$netinst does not match Debian's signed checksum of $netinst_name, its current stable image."
 
+stage "Adding the answers and Tare's look to the installer"
 # The files that change, taken out of the image. md5sum.txt lists the image's files for its integrity check.
 changed=(/install.amd/initrd.gz /install.amd/gtk/initrd.gz /boot/grub/grub.cfg /boot/grub/theme/1 /boot/grub/theme/dark-1
-	/isolinux/gtk.cfg /isolinux/txt.cfg /isolinux/menu.cfg)
+	/boot/grub/theme/hl_c.png /isolinux/gtk.cfg /isolinux/txt.cfg /isolinux/menu.cfg /isolinux/stdmenu.cfg
+	/isolinux/splash.png)
 extract=()
 for file in "${changed[@]}" /md5sum.txt; do
 	mkdir -p "$work/iso${file%/*}"
@@ -67,58 +150,466 @@ xorriso -osirrox on -indev "$netinst" "${extract[@]}" -extract /.disk/info "$wor
 	fail "Unable to read $netinst: $(tail -n 3 "$work/xorriso.log")"
 chmod -R u+w "$work/iso"
 
+# The installer loads its kernel's modules from packages on the image, so both have to be of one kernel version:
+# with the modules of another one it stops at "No kernel modules were found". md5sum.txt names every package.
+module_kernels=$(sed -n 's#^.*/[^/_]*-modules-\([^/_]*\)-di_[^/]*\.udeb$#\1#p' "$work/iso/md5sum.txt" | sort -u)
+[[ -n $module_kernels ]] || fail "$netinst_name has no kernel module packages for its installer."
+
 # The answers and the three scripts, added to each initrd as a cpio archive of their own, owned by root.
 mkdir -p "$work/payload/linux-toolbox"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
 cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/linux-toolbox/"
 cp "$install_sh" "$work/payload/linux-toolbox/install.sh"
-files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh)
+# With them, Tare's mark for the new system's boot screen, which debian-late.sh makes a Plymouth theme with.
+cp "$here/tare-boot.png" "$work/payload/linux-toolbox/"
+files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh
+	linux-toolbox/tare-boot.png)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
 # DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
+# Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme.
 look=(etc/fonts/conf.d/30-linux-toolbox.conf usr/share/fonts/truetype/adwaita
-	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc)
+	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc
+	usr/share/graphics/logo_debian.png usr/share/graphics/logo_debian_dark.png)
 mkdir -p "$work/payload/etc/fonts/conf.d" "$work/payload/etc/gtk-2.0" "$work/payload/usr/share/fonts/truetype/adwaita"
 cp "$here/debian-installer-fonts.conf" "$work/payload/etc/fonts/conf.d/30-linux-toolbox.conf"
 cp "$here/AdwaitaSans-Regular.ttf" "$work/payload/usr/share/fonts/truetype/adwaita/"
+mkdir -p "$work/payload/usr/share/graphics"
+cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian.png"
+cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian_dark.png"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
+	kernel=$(cpio --quiet -t <"$work/initrd" | sed -n 's#^\(usr/\)\{0,1\}lib/modules/\([^/]*\)$#\2#p' | sort -u)
+	[[ -n $kernel && $kernel == "$module_kernels" ]] ||
+		fail "$netinst_name does not fit together: the installer in $initrd has the kernel ${kernel:-(none)}, and the image's kernel modules are for ${module_kernels//$'\n'/, }. Its installer would stop at \"No kernel modules were found\"."
 	added=("${files[@]}")
 	if [[ $initrd == */gtk/* ]]; then
 		gtkrc=$(cpio --quiet -i --to-stdout etc/gtk-2.0/gtkrc <"$work/initrd")
 		[[ $gtkrc == *gtk-theme-name* && $gtkrc == *gtk-font-name* ]] ||
 			fail "$initrd no longer has /etc/gtk-2.0/gtkrc with its theme and font."
 		printf '%s\n' "$gtkrc" "$(<"$here/debian-installer-gtkrc")" >"$work/payload/etc/gtk-2.0/gtkrc"
+		grep -Fqx usr/share/graphics/logo_debian.png < <(cpio --quiet -t <"$work/initrd") ||
+			fail "$initrd no longer has its banner, /usr/share/graphics/logo_debian.png."
 		added+=("${look[@]}")
 	fi
 	(cd "$work/payload" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
 	gzip -9nc "$work/initrd" >"$work/iso$initrd"
 done
 
-# The boot menus name the toolbox. Each text must be there as it is in Debian's image, or the build stops.
+# The boot menus name Tare. Each text must be there as it is in Debian's image, or the build stops.
 replace() {
 	local file=$work/iso$1 text
 	text=$(<"$file")
 	[[ $text == *"$2"* ]] || fail "$1 no longer has: $2"
 	printf '%s\n' "${text//"$2"/"$3"}" >"$file"
 }
+# The same for a whole line that has the release's version, or a character that differs between releases: $2 is
+# an extended regular expression for the line.
+retitle() {
+	grep -Eqx -- "$2" "$work/iso$1" || fail "$1 no longer has a line like: $2"
+	sed -E -i "s#^($2)\$#$3#" "$work/iso$1"
+}
 replace /boot/grub/grub.cfg "menuentry --hotkey=g 'Graphical install'" "menuentry --hotkey=g '$title'"
-replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Linux Toolbox in text mode'"
-replace /boot/grub/theme/1 'title-text: "Debian GNU/Linux testing"' 'title-text: "Linux Toolbox, based on Debian testing"'
-replace /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux testing"' 'title-text: "Linux Toolbox, based on Debian testing"'
+replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Tare in text mode'"
+retitle /boot/grub/theme/1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
+retitle /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
+# The line under that title, which the BIOS menu has as its title.
+for theme in 1 dark-1; do
+	replace "/boot/grub/theme/$theme" 'text = "Debian GNU/Linux UEFI Installer menu"' 'text = "Installer menu (UEFI mode)"'
+done
 replace /isolinux/gtk.cfg 'menu label ^Graphical install' "menu label ^$title"
-replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Linux Toolbox in ^text mode'
-replace /isolinux/menu.cfg 'menu title _Debian GNU/Linux installer menu (BIOS mode)' 'menu title Linux Toolbox installer, based on Debian'
+replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Tare in ^text mode'
+retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Tare installer, based on Debian'
+# Three entries, in place of Debian's menu: the install, the install in text mode, and the rescue mode, which
+# installs nothing. Debian's other entries are left out. The expert and automated installs and the
+# high-contrast one are other installs than the one the answers are for, and the one with speech is for someone
+# who needs the Orca screen reader, which the install leaves out; with a BIOS, that one also started by itself
+# after 30 seconds. Both menus have the two installs first and everything else after them: the rest is cut off,
+# and the rescue mode is the text install with rescue/enable=true, which is how Debian's own starts.
+menu=$work/iso/boot/grub/grub.cfg
+grep -q '^submenu ' "$menu" || fail '/boot/grub/grub.cfg no longer has its submenus after the two installs.'
+sed -i '/^submenu /,$d' "$menu"
+rescue=$(sed -n "/^menuentry --hotkey=i 'Install Tare in text mode' {\$/,/^}\$/p" "$menu")
+[[ $rescue == *' --- '*$'\n}' ]] || fail '/boot/grub/grub.cfg no longer has the text install as one entry with its kernel options.'
+rescue=${rescue/"--hotkey=i 'Install Tare in text mode'"/"--hotkey=r 'Rescue mode'"}
+printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >>"$menu"
+grep -qx 'include txt\.cfg' "$work/iso/isolinux/menu.cfg" || fail '/isolinux/menu.cfg no longer has: include txt.cfg'
+sed -i '/^include txt\.cfg$/q' "$work/iso/isolinux/menu.cfg"
+rescue=$(<"$work/iso/isolinux/txt.cfg")
+[[ $rescue == 'label install'$'\n'*' --- '* ]] || fail '/isolinux/txt.cfg no longer is the one entry, label install, with its kernel options.'
+rescue=${rescue/#label install/label rescue}
+rescue=${rescue/'menu label Install Tare in ^text mode'/'menu label ^Rescue mode'}
+printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >>"$work/iso/isolinux/txt.cfg"
+# Their look: Tare's background, which both menus show (GRUB's theme and grub.cfg name the BIOS menu's file),
+# and brass with dark text for the chosen entry, in place of Debian's blue with white. Colours are #AARRGGBB.
+for file in /isolinux/splash.png /boot/grub/theme/hl_c.png; do
+	[[ -s $work/iso$file ]] || fail "$netinst_name no longer has $file."
+done
+cp "$here/tare-splash.png" "$work/iso/isolinux/splash.png"
+cp "$here/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
+replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
+# The resolution. Debian's menu is 800 by 600 and the installer keeps the menu's (gfxpayload=keep), stretched
+# over a larger screen. With UEFI, GRUB takes full HD where the screen has it, and else the screen's own: a 4K
+# screen has full HD too, and the installer's print stays readable there. The background for it is a full-HD one
+# of its own, cut to the screen's shape from the bottom right, where the mark is, and never stretched; it goes
+# on the image as /linux-toolbox/tare-menu.png, with the files added below. Debian's high-contrast menu has a
+# plain ground and keeps it. With a BIOS, the menu stays as it is and the kernel gets 1024 by 768 (vga=791),
+# the largest mode every BIOS has, in place of 800 by 600 (vga=788).
+replace /boot/grub/grub.cfg 'set gfxmode=800x600' 'set gfxmode=1920x1080,auto'
+menu_background='desktop-image: "/linux-toolbox/tare-menu.png"\ndesktop-image-scale-method: "crop"'
+menu_background+='\ndesktop-image-h-align: "right"\ndesktop-image-v-align: "bottom"'
+retitle /boot/grub/theme/1 'desktop-image: "[^"]*"' "$menu_background"
+! grep -q '^desktop-image:' "$work/iso/boot/grub/theme/dark-1" ||
+	retitle /boot/grub/theme/dark-1 'desktop-image: "[^"]*"' "$menu_background"
+mkdir -p "$work/disc/linux-toolbox"
+cp "$here/tare-menu.png" "$work/disc/linux-toolbox/"
+replace /isolinux/gtk.cfg 'vga=788' 'vga=791'
+replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
-# md5sum.txt gets the new sums of the files it lists; then the image is written with Debian's own boot setup
-# (BIOS, UEFI and the hybrid USB layout) replayed from the netinst.
+# The toolbox's own downloads, made now and put on the image in /linux-toolbox/downloads, so that an install
+# takes them from there and not from the network: the shell tools, the prompt, GNOME's extensions, two
+# repositories' keys and the Flatpak remotes, some 20 MB.
+# Each file is named by the SHA-256 of its address, which is how fetch_url (lib.sh) looks for it; index.txt lists
+# them. They are today's releases, as "latest" names them now: GitHub's answer to that is saved too. An address
+# that is not here, or has changed since, is downloaded by the install as ever. The signing keys of the package
+# repositories and the files of the Flatpak remotes are here too: the scripts check each key's fingerprint, as
+# they do a key they download, so one that is replaced since stops the install the same way.
+# GH_TOKEN, when set, goes to api.github.com alone: without a login it allows 60 requests an hour per IP.
+stage "Downloading the toolbox's files: shell tools, prompt, keys and Flatpak remotes"
+mkdir "$work/downloads"
+save() {
+	local name config=''
+	name=$(printf '%s' "$1" | sha256sum)
+	saved=$work/downloads/${name%% *}
+	[[ $1 != https://api.github.com/* || -z ${GH_TOKEN:-} ]] || config="header = \"Authorization: Bearer $GH_TOKEN\""
+	# The token goes to curl on stdin (-K -), so other users cannot read it from the process list.
+	curl -fsSL --proto '=https' --retry 3 -K - -o "$saved" "$1" <<<"$config" || return 1
+	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
+}
+# jq and Starship, each with the checksum its step checks it against; the keys of the package repositories of
+# Mozilla, GitHub, Microsoft (VS Code) and Anthropic (Claude Desktop); and the files of the two Flatpak remotes.
+starship=https://github.com/starship/starship/releases/latest/download/starship-x86_64-unknown-linux-musl.tar.gz
+for url in https://github.com/jqlang/jq/releases/latest/download/sha256sum.txt \
+	https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 "$starship.sha256" "$starship" \
+	https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	https://packages.microsoft.com/keys/microsoft.asc https://downloads.claude.ai/claude-desktop/key.asc \
+	https://dl.flathub.org/repo/flathub.flatpakrepo https://dl.flatpark.org/flatpark.flatpakrepo; do
+	save "$url" || fail "Unable to download $url."
+done
+# The tools install-shell-tools.sh takes from each maker's latest release: GitHub's list of that release, and
+# the one file of it that the script picks, checked against the list's SHA-256 as the script checks it.
+for tool in "${release_tools[@]}"; do
+	url=https://api.github.com/repos/${tool%% *}/releases/latest
+	save "$url" || fail "Unable to download $url."
+	asset=$(jq -er --arg pattern "${tool#* }" '[.assets[] | select(.name | test($pattern))] |
+		if length == 1 then .[0] | [.browser_download_url, .digest] | @tsv
+		else error("expected one matching release asset") end' "$saved") ||
+		fail "The latest release of ${tool%% *} does not have one file that matches ${tool#* }."
+	IFS=$'\t' read -r url digest <<<"$asset"
+	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub did not provide a SHA-256 digest for ${tool%% *}."
+	save "$url" || fail "Unable to download $url."
+	[[ $(sha256sum <"$saved") == "${digest#sha256:}  -" ]] || fail "$url does not match GitHub's SHA-256 digest."
+done
+### The package pool
+# The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror
+# has them while the image is built, in /pool beside the installer's own, with an index of their own in
+# /dists/CODENAME under the label linux-toolbox-disc. The installer takes its base system from there
+# (/.disk/base_installable), and apt the rest: debian-hooks.sh turns Debian's mirror off while it installs, so
+# that everything comes from the disc, with a network and without one, and nothing is upgraded meanwhile. Every
+# language the installer offers has its packages there too (the languages, below). apt downloads
+# the packages and checks them against Debian's signed index; the image's own index is not signed, which the
+# installer allows of a disc, and the image as a whole has its SHA-256 beside it. Firefox and gh, from Mozilla's
+# and GitHub's repositories, go to /linux-toolbox/apt with those repositories' lists, which debian-hooks.sh
+# hands to apt as its own. The stable release's packages, which only an install of stable takes, are left out.
+# LINUX_TOOLBOX_DEBIAN_KEYRING names Debian's archive keyring, when it is not where debian-archive-keyring puts it.
+debian_keyring=${LINUX_TOOLBOX_DEBIAN_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
+[[ -s $debian_keyring ]] || fail "$debian_keyring is missing: Debian's archive keyring (debian-archive-keyring) is required."
+apt_dir=$work/apt
+mkdir -p "$apt_dir/sources" "$apt_dir/preferences" "$apt_dir/lists/partial" "$apt_dir/cache/archives/partial" \
+	"$apt_dir/keys"
+: >"$apt_dir/status"
+# apt with settings of its own, for an empty amd64 system: this machine's packages and sources play no part.
+printf '%s\n' 'Dir::Etc::SourceList "/dev/null";' "Dir::Etc::SourceParts \"$apt_dir/sources\";" \
+	'Dir::Etc::Preferences "/dev/null";' "Dir::Etc::PreferencesParts \"$apt_dir/preferences\";" \
+	"Dir::State::Lists \"$apt_dir/lists\";" "Dir::State::status \"$apt_dir/status\";" \
+	"Dir::Cache \"$apt_dir/cache\";" 'APT::Architecture "amd64";' 'APT::Architectures { "amd64"; };' \
+	'APT::Install-Recommends "true";' 'APT::Sandbox::User "root";' 'Acquire::Languages "none";' \
+	'Debug::NoLocking "true";' >"$apt_dir/apt.conf"
+export APT_CONFIG=$apt_dir/apt.conf
+# The keys of Mozilla's and GitHub's repositories, from the downloads above: each the one key the scripts check
+# for (sources_firefox, install-dependencies.sh), and nothing else of the file.
+mkdir -m 700 "$work/gnupg"
+repository_key() {
+	local name
+	name=$(printf '%s' "$1" | sha256sum)
+	gpg --homedir "$work/gnupg" --batch --quiet --import "$work/downloads/${name%% *}" 2>/dev/null || true
+	gpg --homedir "$work/gnupg" --batch --export "$2" >"$3" 2>/dev/null || true
+	[[ -s $3 ]] || fail "The key from $1 does not have the fingerprint $2."
+}
+repository_key https://packages.mozilla.org/apt/repo-signing-key.gpg 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 \
+	"$apt_dir/keys/mozilla.gpg"
+repository_key https://cli.github.com/packages/githubcli-archive-keyring.gpg 7F38BBB59D064DBCB3D84D725612B36462313325 \
+	"$apt_dir/keys/github-cli.gpg"
+# The sources as the installer and the toolbox write them, so that the lists have the names apt gives them there.
+# Debian's first, alone, as the installer has it when debian-late.sh works out GNOME's packages without the apps
+# the toolbox leaves out: it keeps every other browser out, and Mozilla's Firefox would be one. The pin that keeps
+# those apps out goes among apt's settings here. apt-get update goes on past a list it could not get: each one is
+# checked for.
+update_lists() {
+	apt-get update -qq 2>"$work/apt.log" || fail "Unable to update the package lists: $(tail -n 3 "$work/apt.log")"
+	for list in "$@"; do
+		[[ -s $apt_dir/lists/$list ]] || fail "The package list ${list%%_*} did not download: $(tail -n 3 "$work/apt.log")"
+	done
+}
+stage "Reading the package lists of Debian testing, Mozilla and GitHub"
+printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing' 'Components: main non-free-firmware' \
+	"Signed-By: $debian_keyring" >"$apt_dir/sources/debian.sources"
+update_lists deb.debian.org_debian_dists_testing_InRelease
+codename=$(sed -n 's/^Codename: //p' "$apt_dir/lists/deb.debian.org_debian_dists_testing_InRelease")
+[[ $codename =~ ^[a-z]+$ ]] || fail "Debian's package lists for testing do not name its codename."
+gnome=$(LINUX_TOOLBOX_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
+	fail "Unable to work out GNOME's packages without the apps the toolbox leaves out."
+printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \
+	"Signed-By: $apt_dir/keys/mozilla.gpg" '' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' \
+	'Components: main' "Signed-By: $apt_dir/keys/github-cli.gpg" >"$apt_dir/sources/toolbox.sources"
+printf '%s\n' 'Package: *' 'Pin: origin packages.mozilla.org' 'Pin-Priority: 1000' >"$apt_dir/preferences/mozilla.pref"
+update_lists packages.mozilla.org_apt_dists_mozilla_InRelease cli.github.com_packages_dists_stable_InRelease
+# Each set of packages as apt would install it on an empty system: their addresses, then the packages, which apt
+# checks against the signed lists.
+: >"$work/addresses"
+# With a folder kept between builds, a set's packages come from there where the folder has them as the signed
+# lists have them: each list gives a package's file, by its path in the repository, with its SHA-256, and a
+# package's address ends in that path. apt takes a package that is in its cache as downloaded, so it then
+# downloads only the others, and those go to the folder for the next build.
+fetch_set() {
+	local address file path sum kept=0 all=0
+	apt-get --print-uris -qq -y install "$@" >"$work/set" 2>"$work/apt.log" ||
+		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
+	cat "$work/set" >>"$work/addresses"
+	: >"$work/new"
+	if [[ -n $cache ]]; then
+		# A list's last package may end with the list, and not with an empty line.
+		[[ -e $work/sums ]] || awk 'function end() {if (path != "" && sum != "") print path, sum; path = sum = ""}
+			FNR == 1 || /^$/ {end()} /^Filename:/ {path = $2} /^SHA256:/ {sum = $2} END {end()}' \
+			"$apt_dir"/lists/*_Packages | LC_ALL=C sort -u >"$work/sums"
+		while read -r address file _; do
+			address=${address//\'/}
+			path=$(printf '%b' "${address//%/\\x}")
+			printf '%s %s\n' "pool/${path#*/pool/}" "$file"
+		done <"$work/set" | LC_ALL=C sort >"$work/wanted"
+		while read -r _ file sum; do
+			all=$((all + 1))
+			if [[ -n $sum && -s $cache/packages/$file && $(sha256sum <"$cache/packages/$file") == "$sum  -" ]]; then
+				cp -- "$cache/packages/$file" "$apt_dir/cache/archives/$file"
+				kept=$((kept + 1))
+			else
+				printf '%s\n' "$file" >>"$work/new"
+			fi
+		done < <(LC_ALL=C join -a 1 "$work/wanted" "$work/sums")
+		printf 'build-debian-iso: %d of these %d packages are in %s\n' "$kept" "$all" "$cache/packages" >&2
+	fi
+	apt-get --download-only -qq -y -o APT::Status-Fd=3 install "$@" 3>&1 >/dev/null 2>>"$work/apt.log" | apt_progress ||
+		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
+	while read -r file; do
+		cp -- "$apt_dir/cache/archives/$file" "$cache/packages/$file"
+	done <"$work/new"
+}
+# The languages: what the installer adds for the language chosen, for every language it has, so that an install
+# in any of them needs no network. Its own list (tasksel-data, which the set below brings) names a task for a
+# language, one for that language's desktop and, for some, one for its GNOME: those, and not the tasks for the
+# desktops the image does not have, which ask for one of them (Enhances).
+language_tasks() {
+	local package
+	package=$(find "$apt_dir/cache/archives" -maxdepth 1 -name 'tasksel-data_*.deb' | sort | sed -n 1p)
+	[[ -n $package ]] || return 1
+	dpkg-deb --fsys-tarfile "$package" | tar -xO ./usr/share/tasksel/descs/debian-tasks.desc | LC_ALL=C awk '
+		BEGIN { RS = ""; FS = "\n" }
+		{
+			name = ""; language = 0; enhances = ""
+			for (i = 1; i <= NF; i++) {
+				if ($i ~ /^Task: /) name = substr($i, 7)
+				if ($i ~ /^Section: l10n/) language = 1
+				if ($i ~ /^Enhances: /) enhances = substr($i, 11)
+			}
+			if (language) { languages[name] = 1; asks[name] = enhances }
+		}
+		END {
+			for (name in languages) {
+				keep = 1
+				count = split(asks[name], other, /, */)
+				for (i = 1; i <= count; i++)
+					if (other[i] != "" && other[i] != "desktop" && other[i] != "gnome-desktop" && !(other[i] in languages)) keep = 0
+				if (keep) print "task-" name
+			}
+		}' | sort
+}
+# Left out of them, for the image to stay a file a GitHub release takes: the extra weights of the Noto fonts (the
+# regular and bold ones stay), GIMP's manual (one language's task recommends it; GIMP is not installed) and
+# LibreOffice's help in other languages than English (its Help menu opens the help on the web). A task only
+# recommends these: one that came to depend on one would stop the build here.
+printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' 'Pin-Priority: 500' '' \
+	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
+	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
+stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
+# shellcheck disable=SC2206 # one word per package
+system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${toolbox_packages[@]}")
+fetch_set "${system_packages[@]}"
+# The languages go in with the system's own set and not apart, so that apt gives them what that set already has
+# in place of another package that would do; the set above stays whole, whatever the two together leave out.
+# Firefox's language packs are Mozilla's, one for each language of the Firefox on the image: its repository still
+# lists packs of older versions, for languages it no longer has.
+languages=$(language_tasks) && [[ -n $languages ]] ||
+	fail "Unable to read the installer's languages from tasksel-data, among the packages downloaded."
+firefox_version=$(LC_ALL=C apt-cache policy firefox 2>/dev/null | sed -n 's/^ *Candidate: //p')
+[[ -n $firefox_version && $firefox_version != '(none)' ]] || fail "Mozilla's package lists have no Firefox."
+# The version as a pattern that reads each of its signs as itself.
+# shellcheck disable=SC2001 # a sign at a time, which the shell's own replacing cannot name
+firefox_version=$(sed 's/[^A-Za-z0-9]/[&]/g' <<<"$firefox_version")
+stage "Downloading the packages of every language, about 0.5 GB"
+# shellcheck disable=SC2086 # one word per task
+fetch_set "${system_packages[@]}" $languages "?and(?name(^firefox-l10n-),?version(^$firefox_version\$))"
+fetch_set "${bios_packages[@]}"
+# gnome and gnome-core alone, without what they ask for: debian-late.sh reads its list of GNOME's packages from
+# them, and the install pins the two out. Without them in the index, the GNOME task installs no GNOME. The pin
+# that kept them out of the sets above goes first.
+rm -f "$apt_dir/preferences/installer.pref"
+if ! (cd "$apt_dir/cache/archives" && apt-get download --print-uris -qq gnome gnome-core >>"$work/addresses" &&
+	apt-get download -qq gnome gnome-core >/dev/null) 2>"$work/apt.log"; then
+	fail "Unable to download gnome and gnome-core: $(tail -n 3 "$work/apt.log")"
+fi
+stage 'Indexing the packages'
+# The folder kept between builds has this build's packages and no others: an older version of one is of no use
+# to the next build.
+if [[ -n $cache ]]; then
+	awk '{print $2}' "$work/addresses" | sort -u >"$work/used"
+	while read -r file; do
+		rm -f -- "$cache/packages/$file"
+	done < <(find "$cache/packages" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort | comm -23 - "$work/used")
+fi
+# Debian's packages go to the pool at the path they have on the mirror, the others to /linux-toolbox/apt under
+# the name apt gives them in its cache.
+disc=$work/disc
+mkdir -p "$disc/pool" "$disc/linux-toolbox/apt/lists" "$disc/linux-toolbox/apt/archives"
+sort -u "$work/addresses" | while read -r address file _; do
+	address=${address//\'/}
+	case $address in
+	http://deb.debian.org/debian/pool/*)
+		path=${address#http://deb.debian.org/debian/}
+		path=$(printf '%b' "${path//%/\\x}")
+		mkdir -p "$disc/${path%/*}"
+		mv -- "$apt_dir/cache/archives/$file" "$disc/$path"
+		;;
+	*) mv -- "$apt_dir/cache/archives/$file" "$disc/linux-toolbox/apt/archives/" ;;
+	esac
+done
+cp "$apt_dir"/lists/packages.mozilla.org_* "$apt_dir"/lists/cli.github.com_* "$disc/linux-toolbox/apt/lists/"
+# The index: the pool's packages under the image's own label; the installer's own components (udebs), whose index
+# the stable release's folder had, beside them.
+stable=$(sed -n 's#^[0-9a-f]\{32\}  \./dists/\([a-z]*\)/Release$#\1#p' "$work/iso/md5sum.txt")
+[[ $stable =~ ^[a-z]+$ ]] || fail "$netinst_name does not have one release's folder in /dists."
+index=$disc/dists/$codename/main
+mkdir -p "$index/binary-amd64"
+xorriso -osirrox on -indev "$netinst" -extract "/dists/$stable/main/debian-installer" "$index/debian-installer" \
+	2>"$work/xorriso.log" || fail "Unable to read the installer's components from $netinst: $(tail -n 3 "$work/xorriso.log")"
+chmod -R u+w "$index"
+# Each package's priority and section are Debian's, from its own lists: those in a package's file are often not
+# the archive's (whiptail's says optional, the archive's important), and the base system and the standard task
+# are chosen by priority.
+awk '/^Package:/ {name = $2} /^Priority:/ {priority = $2} /^Section:/ {section = $2}
+	/^$/ {if (name && priority && section) print name, priority, section; name = priority = section = ""}' \
+	"$apt_dir"/lists/deb.debian.org_debian_dists_testing_*_binary-amd64_Packages >"$work/override" 2>/dev/null || true
+[[ -s $work/override ]] || fail "Debian's package lists for testing do not give the packages' priorities."
+(cd "$disc" && apt-ftparchive -q packages pool "$work/override") >"$index/binary-amd64/Packages" 2>"$work/apt.log" ||
+	fail "Unable to index the packages: $(tail -n 3 "$work/apt.log")"
+gzip -9nk "$index/binary-amd64/Packages"
+(cd "$disc" && apt-ftparchive -q -o APT::FTPArchive::Release::Origin=Debian \
+	-o APT::FTPArchive::Release::Label=linux-toolbox-disc -o APT::FTPArchive::Release::Suite=testing \
+	-o APT::FTPArchive::Release::Codename="$codename" -o APT::FTPArchive::Release::Architectures=amd64 \
+	-o APT::FTPArchive::Release::Components=main release "dists/$codename") >"$work/Release" ||
+	fail "Unable to write the index's Release file."
+mv "$work/Release" "$disc/dists/$codename/Release"
+# debian-hooks.sh knows the image by this list of its packages, one "name version" a line.
+awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/linux-toolbox/pool"
+# GNOME's extensions come in a release for each GNOME Shell: the one in the pool. An extension with no release
+# for it yet is left to the install.
+shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/linux-toolbox/pool")
+[[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "The package pool has no GNOME Shell."
+shell_version=${BASH_REMATCH[1]}
+stage "Downloading GNOME's extensions for GNOME Shell $shell_version"
+for extension in "${extensions[@]}"; do
+	save "https://extensions.gnome.org/download-extension/$extension.shell-extension.zip?shell_version=$shell_version" ||
+		printf 'build-debian-iso: no release of %s for GNOME Shell %s: the install downloads it\n' "$extension" "$shell_version" >&2
+done
+
+# md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses
+# the stable release's packages and folder; then the image is written with Debian's own boot setup (BIOS, UEFI
+# and the hybrid USB layout) replayed from the netinst. /.disk/base_installable, the image's word that the base
+# system can come from it, stays: the base system now on it is testing's.
 map=()
 for file in "${changed[@]}"; do
 	sum=$(md5sum <"$work/iso$file")
 	sed -i "s#^[0-9a-f]\{32\}  \.${file//./\\.}\$#${sum%  -}  .$file#" "$work/iso/md5sum.txt"
 	map+=(-map "$work/iso$file" "$file")
 done
-map+=(-map "$work/iso/md5sum.txt" /md5sum.txt)
+grep -q '  \./\.disk/base_installable$' "$work/iso/md5sum.txt" ||
+	fail "$netinst_name no longer has /.disk/base_installable, which tells its installer where the base system is."
+mapfile -t stale < <(sed -n -E 's#^[0-9a-f]{32}  \.(/pool/(main|contrib)/.*\.deb)$#\1#p' "$work/iso/md5sum.txt")
+sed -i -E "\\#  \\./pool/(main|contrib)/.*\\.deb\$#d; \\#  \\./dists/$stable/#d" "$work/iso/md5sum.txt"
+mv "$work/downloads" "$disc/linux-toolbox/downloads"
+(cd "$disc" && find . -type f -exec md5sum {} +) >>"$work/iso/md5sum.txt"
+map+=(-map "$disc/pool" /pool -map "$disc/dists/$codename" "/dists/$codename" -map "$disc/linux-toolbox" /linux-toolbox
+	-map "$work/iso/md5sum.txt" /md5sum.txt)
+stage "Writing $output"
 rm -f -- "$output"
-xorriso -indev "$netinst" -outdev "$output" "${map[@]}" -boot_image any replay 2>"$work/xorriso.log" ||
+xorriso -indev "$netinst" -outdev "$output" -rm_r "/dists/$stable" /dists/stable -- -rm "${stale[@]}" -- "${map[@]}" \
+	-boot_image any replay 2>"$work/xorriso.log" ||
 	fail "Unable to write $output: $(tail -n 3 "$work/xorriso.log")"
-printf 'build-debian-iso: %s, from %s\n' "$output" "$(<"$work/info")"
+size=$(stat -c %s "$output")
+((size <= release_file_limit)) ||
+	fail "$output is $size bytes: a GitHub release takes files of $release_file_limit bytes at most."
+printf 'build-debian-iso: %s, from %s, with %s packages of Debian testing (%s)\n' "$output" "$(<"$work/info")" \
+	"$(wc -l <"$disc/linux-toolbox/pool")" "$codename"
+
+# What takes the image's room, for choosing what to leave out: its parts, and its largest packages, each with up
+# to three of the image's packages that depend on it or recommend it (the image's own index says which). A
+# package with none is one the install asks for by name, or by its priority. Sizes are in MiB, as the limit is,
+# and written the one way whatever the language of the machine that builds.
+folder_size() {
+	du -sb -- "$1" | cut -f1
+}
+sizes() {
+	# sed and not head for the first 30: head stops reading, which ends sort, and with it the build.
+	local pool_size makers_size downloads_size largest
+	pool_size=$(folder_size "$disc/pool")
+	makers_size=$(folder_size "$disc/linux-toolbox/apt")
+	downloads_size=$(folder_size "$disc/linux-toolbox/downloads")
+	printf '%s %s\n' "$size" "The image, of the $((release_file_limit / 1048576)) MiB a GitHub release takes" \
+		"$pool_size" "Debian testing's packages" "$makers_size" "Mozilla's and GitHub's packages, with their lists" \
+		"$downloads_size" "The toolbox's downloads" \
+		"$((size - pool_size - makers_size - downloads_size))" "Debian's installer, its components and the firmware" |
+		LC_ALL=C awk '{size = $1; sub(/^-?[0-9]+ /, ""); printf "%8.1f MiB  %s\n", size / 1048576, $0}'
+	largest=$(find "$disc/pool" "$disc/linux-toolbox/apt/archives" -name '*.deb' -printf '%s %f\n' | sort -rn | sed -n '1,30p')
+	printf '\nThe %s largest packages, and the packages on the image that ask for each:\n' "$(wc -l <<<"$largest")"
+	LC_ALL=C awk '
+		FNR == NR { sub(/_.*/, "", $2); wanted[$2] = 1; order[++count] = $2; bytes[$2] = $1; next }
+		/^Package:/ { package = $2 }
+		/^(Pre-Depends|Depends|Recommends):/ {
+			sub(/^[^:]*: /, "")
+			gsub(/\([^)]*\)|\[[^]]*\]|:any/, "")
+			parts = split($0, asked, /[,|]/)
+			for (i = 1; i <= parts; i++) {
+				name = asked[i]
+				gsub(/ /, "", name)
+				if (!wanted[name] || seen[name, package]++) continue
+				if (++askers[name] <= 3) by[name] = by[name] (by[name] ? ", " : "") package
+			}
+		}
+		END {
+			for (i = 1; i <= count; i++) {
+				name = order[i]
+				more = askers[name] > 3 ? " and " askers[name] - 3 " more" : ""
+				printf "%8.1f MiB  %s%s\n", bytes[name] / 1048576, name, by[name] ? "  (" by[name] more ")" : ""
+			}
+		}' - "$index/binary-amd64/Packages" <<<"$largest"
+}
+sizes | tee "${output%.iso}.sizes.txt"

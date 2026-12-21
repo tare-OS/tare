@@ -1,0 +1,59 @@
+name: Image
+
+# The Debian installer image of a branch, built and started in a virtual machine, without a release: run it by
+# hand on a branch before merging a change to the image. The pictures of what the image shows, the report of what
+# takes its room, and the image itself are the run's artifacts.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and start the installer image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As the release builds it; the token is for GitHub's list of each shell tool's latest release.
+      - name: Build the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xorriso cpio jq apt-utils debian-archive-keyring \
+            qemu-system-x86 ovmf netpbm
+          mkdir dist
+          bash bundle >dist/install.sh
+          installers/build-debian-iso.sh dist/install.sh dist/linux-toolbox-debian-testing-amd64.iso
+      # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
+      - name: Start the image with UEFI and with a BIOS
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          installers/boot-test.sh dist/linux-toolbox-debian-testing-amd64.iso dist/boot-test
+      - name: Keep the pictures and the size report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boot-test
+          path: |
+            dist/boot-test/*.png
+            dist/linux-toolbox-debian-testing-amd64.sizes.txt
+          if-no-files-found: warn
+      - name: Keep the image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: dist/linux-toolbox-debian-testing-amd64.iso
+          retention-days: 3
+          compression-level: 0

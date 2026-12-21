@@ -1,0 +1,1592 @@
+# shellcheck shell=bash
+# Linux Toolbox: the tests of the Debian installer image. The test file at the top of the repository reads this
+# file and runs its tests; test_dir, pass and the tags are its own.
+: "${test_dir:?run these with: bash test}"
+
+# debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
+# stand-ins, and its folders are in the test folder.
+test_debian_hooks() {
+	local root="$test_dir/debian-hooks" code run command cdrom
+	rm -rf "$root"
+	mkdir -p "$root/bin" "$root/image" "$root/target/tmp" "$root/target/var/log/linux-toolbox"
+	cat >"$root/bin/mock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
+case ${0##*/} in
+chroot)
+	if [[ ${*: -1} == packages ]]; then
+		[[ -n ${MOCK_LIST:-} ]] && echo "$MOCK_LIST"
+	else
+		[[ ! -e $1/tmp/linux-toolbox-downloads/index.txt ]] || echo 'chroot: has the downloads' >>"$MOCK_LOG"
+		[[ ! -e $1/tmp/linux-toolbox-boot.png ]] || echo 'chroot: has the boot mark' >>"$MOCK_LOG"
+		[[ ! -e $1/etc/apt/apt.conf.d/00linux-toolbox-disc ]] || echo "chroot: $(<"$1/etc/apt/apt.conf.d/00linux-toolbox-disc")" >>"$MOCK_LOG"
+		[[ ! -e $1/etc/apt/sources.list ]] || sed 's/^/chroot sources: /' "$1/etc/apt/sources.list" >>"$MOCK_LOG"
+		# No way to answer the installer: no input, and descriptor 3 closed.
+		[[ /dev/stdin -ef /dev/null ]] || echo 'chroot: has input' >>"$MOCK_LOG"
+		if { : >&3; } 2>/dev/null; then
+			echo 'chroot: descriptor 3 is open' >>"$MOCK_LOG"
+		fi
+		# The toolbox's log, as install.sh writes it: two steps, with its colours.
+		printf ' \033[90m[\033[1m INFO \033[90m]\033[0m %s\n' 'Package repositories' '5/16 Starship prompt' \
+			'Installing 1/2 of it...' >"$1/var/log/linux-toolbox/system.log"
+		"$MOCK_SLEEP" 0.3
+		printf ' \033[90m[\033[1m INFO \033[90m]\033[0m %s\n' '6/16 Firefox' >>"$1/var/log/linux-toolbox/system.log"
+		"$MOCK_SLEEP" 0.3
+		exit "${MOCK_CODE:-0}"
+	fi
+	;;
+debconf-get)
+	case $1 in
+	debian-installer/country) echo PT ;;
+	mirror/http/hostname) echo deb.debian.org ;;
+	mirror/http/directory) echo /debian ;;
+	mirror/suite) echo testing ;;
+	esac
+	;;
+wget) exit "${MOCK_WGET_CODE:-0}" ;;
+log-output) shift 2 && exec "$@" ;;
+sleep) "$MOCK_SLEEP" 0.05 ;;
+esac
+EOF
+	chmod +x "$root/bin/mock"
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip; do
+		ln -s mock "$root/bin/$command"
+	done
+	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
+	# to fill in either.
+	# shellcheck disable=SC2016 # the stand-ins expand their own arguments
+	printf '%s\n' 'db_x_loadtemplatefile() { echo "db_x_loadtemplatefile $*" >>"$MOCK_LOG"; return "${MOCK_LOAD_CODE:-0}"; }' \
+		'db_subst() { echo "db_subst $*" >>"$MOCK_LOG"; case $1 in linux-toolbox/*) return "${MOCK_LOAD_CODE:-0}" ;; esac; }' \
+		'db_progress() { echo "db_progress $*" >>"$MOCK_LOG"; return "${MOCK_PROGRESS_CODE:-0}"; }' \
+		'db_set() { echo "db_set $*" >>"$MOCK_LOG"; }' 'db_fset() { echo "db_fset $*" >>"$MOCK_LOG"; }' \
+		'db_input() { echo "db_input $*" >>"$MOCK_LOG"; }' \
+		'db_go() { echo db_go >>"$MOCK_LOG"; return "${MOCK_GO_CODE:-0}"; }' \
+		'db_get() { RET=${MOCK_ANSWER:-}; }' >"$root/confmodule"
+	# shellcheck disable=SC2016
+	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; }' \
+		'chroot_cleanup() { echo chroot_cleanup >>"$MOCK_LOG"; }' >"$root/chroot-setup.sh"
+	# A BusyBox built to run its own tools first (busybox-static, as on GitHub's runners) takes chroot, logger and
+	# sleep from itself and not from the PATH, whatever is on it. A function comes before both, in any shell.
+	{
+		echo '#!/bin/sh'
+		for command in chroot logger wget mount umount sleep ip; do
+			printf '%s() { "%s/bin/%s" "$@"; }\n' "$command" "$root" "$command"
+		done
+		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
+			-e "s#/usr/lib/pre-pkgsel.d#$root/pre-pkgsel.d#; s#/linux-toolbox\$#$root/image#; s#/target\\([/ ]\\)#$root/target\\1#g" \
+			-e "s#^templates=/tmp/#templates=$root/#; s#^disc=/cdrom\$#disc=$root/cdrom#" \
+			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
+			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
+			installers/debian-hooks.sh
+	} >"$root/image/debian-hooks.sh"
+	echo late >"$root/image/debian-late.sh"
+	echo toolbox >"$root/image/install.sh"
+	# The stand-in for sleep is first on the PATH, so it gets the real one by its path. The scripts run inside the
+	# installer, which they can talk to.
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" DEBIAN_HAS_FRONTEND=1
+		DEBCONF_REDIR=1)
+	# Early: the installer gets a hook that asks for the packages before it installs the software, under a name
+	# that reads well after its "Running", and our texts for its progress bars: one under the hook's name, which
+	# is where it looks for that hook's text, and one for the end, with a part to fill in.
+	: >"$root/log"
+	# shellcheck disable=SC2086 # the shell and its argument
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" early
+	[[ $(ls "$root/pre-pkgsel.d") == 10desktop-packages && -x $root/pre-pkgsel.d/10desktop-packages ]]
+	[[ $(<"$root/pre-pkgsel.d/10desktop-packages") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh packages" ]]
+	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" ]]
+	# And a front for its network step, which asks our question and then runs the installer's own, with the
+	# arguments it was given.
+	[[ -x $root/front-netcfg ]]
+	# shellcheck disable=SC2016 # the front expands its own arguments
+	[[ $(<"$root/front-netcfg") == $'#!/bin/sh\n'"sh $root/image/debian-hooks.sh connect "'"$@" || true'$'\nexec /bin/netcfg "$@"' ]]
+	# shellcheck disable=SC2016 # the installer fills TEXT in
+	diff -u <(printf '%s\n' 'Template: pkgsel/progress/desktop-packages' 'Type: text' \
+		"Description: Choosing the desktop's packages..." '' 'Template: linux-toolbox/progress/setup' 'Type: text' \
+		'Description: ${TEXT}...') "$root/linux-toolbox.templates"
+	# An installer that does not take them, or none to talk to, leaves the hook in place, and says so in its log.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_LOAD_CODE=1 $1 "$root/image/debian-hooks.sh" early
+	grep -q '^logger -t linux-toolbox The installer did not take the texts' "$root/log"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" DEBIAN_HAS_FRONTEND= $1 "$root/image/debian-hooks.sh" early
+	# shellcheck disable=SC2086
+	"${run[@]}" DEBCONF_REDIR= $1 "$root/image/debian-hooks.sh" early
+	if grep -q '^db_' "$root/log"; then
+		return 1
+	fi
+	[[ -x $root/pre-pkgsel.d/10desktop-packages ]]
+	: >"$root/log"
+	# Packages: the list debian-late.sh gives in the new system goes to the installer; without one, nothing does.
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_LIST='nautilus gnome-shell' $1 "$root/image/debian-hooks.sh" packages
+	[[ $(<"$root/target/tmp/debian-late.sh") == late ]]
+	grep -Fqx "chroot $root/target sh /tmp/debian-late.sh packages" "$root/log"
+	grep -Fqx 'debconf-set pkgsel/include nautilus gnome-shell' "$root/log"
+	grep -Fqx 'logger -t linux-toolbox GNOME without the apps left out: 2 packages' "$root/log"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	if grep -q '^debconf-set' "$root/log"; then
+		return 1
+	fi
+	grep -q '^logger -t linux-toolbox No package list' "$root/log"
+	[[ ! -e $root/target/etc/apt/preferences.d/linux-toolbox-disc.pref ]]
+	# Network: Debian's own images are left alone, and keep the mirror the answers turn on. The toolbox's image,
+	# with a package pool, installs from the disc alone: the mirror is turned off, and the security and release
+	# updates with it, without a look at the network.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	# But for the texts, which the installer is given again.
+	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" ]]
+	# Connect, in front of the network step: with Debian's own image, which needs the network, nothing is asked.
+	mkdir -p "$root/cards/lo" "$root/cards/wlan0/device" "$root/cards/wlan0/wireless"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ ! -s $root/log ]]
+	mkdir -p "$root/cdrom/.disk" "$root/cdrom/linux-toolbox"
+	touch "$root/cdrom/.disk/base_installable" "$root/cdrom/linux-toolbox/pool"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	diff -u <(printf '%s\n' "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox" \
+		'debconf-set apt-setup/use_mirror false' 'debconf-set apt-setup/services-select ' \
+		"logger -t linux-toolbox Everything comes from the disc: Debian's mirror is not used during the install") \
+		"$root/log"
+	if grep -q '^wget' "$root/log"; then
+		return 1
+	fi
+	# From the toolbox's image, with Wi-Fi and no cable: the question, new each time, and its answer. Without a
+	# network, the installer's network step is told to set none up; with one, to go on as ever.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_ANSWER='Go on without a network' $1 "$root/image/debian-hooks.sh" connect
+	diff -u <(printf '%s\n' "db_x_loadtemplatefile $root/linux-toolbox.templates.network linux-toolbox" \
+		'db_set linux-toolbox/network Set up a network' 'db_fset linux-toolbox/network seen false' \
+		'db_input critical linux-toolbox/network' db_go 'db_set netcfg/enable false' \
+		'logger -t linux-toolbox No network is set up: the answer to the question before the network step') "$root/log"
+	diff -u <(printf '%s\n' 'Template: linux-toolbox/network' 'Type: select' \
+		'Choices: Set up a network, Go on without a network' 'Default: Set up a network' \
+		'Description: Set up a network now?' ' No network cable is connected to this computer.' ' .' \
+		' The install does not need a network: everything it installs is on the installer image. A Wi-Fi' \
+		' network set up now is kept for the new system, which can also be given one later, in its settings.') \
+		"$root/linux-toolbox.templates.network"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_ANSWER='Set up a network' $1 "$root/image/debian-hooks.sh" connect
+	[[ $(tail -n 1 "$root/log") == 'db_set netcfg/enable true' ]]
+	# Going back from the question leaves the network step as it was.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_GO_CODE=30 MOCK_ANSWER='Go on without a network' $1 "$root/image/debian-hooks.sh" connect
+	[[ $(tail -n 1 "$root/log") == db_go ]]
+	# A cable with no link is asked about too, once its card is on and has had a moment; with a link, the
+	# network step sets the network up by itself, and nothing is asked.
+	mkdir -p "$root/cards/eth0/device"
+	echo 0 >"$root/cards/eth0/carrier"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ $(head -n 1 "$root/log") == 'ip link set eth0 up' ]]
+	grep -Fqx 'db_input critical linux-toolbox/network' "$root/log"
+	echo 1 >"$root/cards/eth0/carrier"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ $(<"$root/log") == 'ip link set eth0 up' ]]
+	# Nothing is asked with no card at all, of the step's other uses, or with no installer to talk to.
+	rm -r "$root/cards/eth0" "$root/cards/wlan0"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	mkdir -p "$root/cards/wlan0/device" "$root/cards/wlan0/phy80211"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect write_loopback
+	# shellcheck disable=SC2086
+	"${run[@]}" DEBIAN_HAS_FRONTEND= $1 "$root/image/debian-hooks.sh" connect
+	[[ ! -s $root/log ]]
+	rm -r "$root/cards"
+	# Packages, from the image: the disc's packages come before the mirror's while the installer installs.
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	diff -u <(printf '%s\n' 'Package: *' 'Pin: release l=linux-toolbox-disc' 'Pin-Priority: 990') \
+		"$root/target/etc/apt/preferences.d/linux-toolbox-disc.pref"
+	rm -r "$root/cdrom" "$root/target/etc"
+	# Late: debian-late.sh runs in the new system with the country chosen and no way to answer the installer, under
+	# a text of our own below the progress bar, which the installer is given first, and which then names each step
+	# of the toolbox's log, once. Its exit code is the hook's.
+	: >"$root/log"
+	rm "$root/target/tmp/debian-late.sh"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_CODE=3 $1 "$root/image/debian-hooks.sh" late || code=$?
+	((code == 3))
+	[[ $(<"$root/target/tmp/debian-late.sh") == late && $(<"$root/target/tmp/linux-toolbox-install.sh") == toolbox ]]
+	diff -u <(printf '%s\n' 'debconf-get debian-installer/country' chroot_setup) <(head -n 2 "$root/log")
+	grep -Fqx "chroot $root/target env DEBIAN_FRONTEND=noninteractive LINUX_TOOLBOX_COUNTRY=PT sh /tmp/debian-late.sh" "$root/log"
+	if grep -q '^chroot: ' "$root/log"; then
+		return 1
+	fi
+	diff -u <(
+		echo "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox"
+		for text in '' ': Starship prompt (5 of 16)' ': Firefox (6 of 16)'; do
+			printf '%s\n' "db_subst linux-toolbox/progress/setup TEXT Setting up the desktop$text" \
+				'db_progress INFO linux-toolbox/progress/setup'
+		done
+	) <(grep '^db_' "$root/log")
+	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# An installer that does not take our text shows its own, with the part it leaves to fill in.
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_LOAD_CODE=1 $1 "$root/image/debian-hooks.sh" late
+	diff -u <(
+		echo "db_x_loadtemplatefile $root/linux-toolbox.templates linux-toolbox"
+		for text in '' ': Starship prompt (5 of 16)' ': Firefox (6 of 16)'; do
+			printf '%s\n' "db_subst linux-toolbox/progress/setup TEXT Setting up the desktop$text" \
+				"db_subst finish-install/progress/fallback SCRIPT the desktop setup$text" \
+				'db_progress INFO finish-install/progress/fallback'
+		done
+	) <(grep '^db_' "$root/log")
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	# A text that cannot be shown at all does not stop the install: the script still runs, and its code counts.
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_PROGRESS_CODE=1 MOCK_CODE=4 $1 "$root/image/debian-hooks.sh" late || code=$?
+	((code == 4))
+	diff -u <(printf '%s\n' 'db_subst linux-toolbox/progress/setup TEXT Setting up the desktop' \
+		'db_progress INFO linux-toolbox/progress/setup' \
+		'db_subst finish-install/progress/fallback SCRIPT the desktop setup' \
+		'db_progress INFO finish-install/progress/fallback') <(grep '^db_' "$root/log" | sed -n 2,5p)
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# The bar. So far the installer's last stage was not one we know, with no part of ours in it, and its bar was
+	# left alone. Where our part is one of its four, the second, the bar is ours while the toolbox runs: from
+	# nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's own
+	# title. Then the installer has its bar again, of four steps with one done.
+	mkdir "$root/finish-install.d"
+	touch "$root/finish-install.d/"{01first,07preseed,94save-logs,95umount}
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	diff -u <(printf '%s\n' 'db_progress START 0 100 finish-install/progress/title' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress SET 28' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress SET 34' \
+		'db_progress INFO linux-toolbox/progress/setup' 'db_progress START 0 4 finish-install/progress/title' \
+		'db_progress SET 1') <(grep '^db_progress' "$root/log")
+	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# An installer that does not start our bar keeps its own, and nothing is given back.
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_PROGRESS_CODE=1 $1 "$root/image/debian-hooks.sh" late
+	[[ $(grep -c '^db_progress START' "$root/log") == 1 ]]
+	if grep -q '^db_progress SET' "$root/log"; then
+		return 1
+	fi
+	# Nor is a stage without our part in it touched.
+	rm "$root/finish-install.d/07preseed"
+	: >"$root/log"
+	rm "$root/target/var/log/linux-toolbox/system.log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	if grep -Eq '^db_progress (START|SET)' "$root/log"; then
+		return 1
+	fi
+	rm -r "$root/finish-install.d"
+	# The installer image has the toolbox's downloads on the disc: the new system has them while the script
+	# runs, and not after.
+	if grep -q downloads "$root/log"; then
+		return 1
+	fi
+	mkdir -p "$root/cdrom/linux-toolbox/downloads"
+	echo index >"$root/cdrom/linux-toolbox/downloads/index.txt"
+	# And Tare's mark for the boot screen, which is beside the scripts in the image alone.
+	if grep -q 'boot mark' "$root/log"; then
+		return 1
+	fi
+	echo mark >"$root/image/tare-boot.png"
+	# So are Mozilla's and GitHub's lists and packages, put where apt keeps its own.
+	mkdir -p "$root/cdrom/linux-toolbox/apt/lists" "$root/cdrom/linux-toolbox/apt/archives" \
+		"$root/target/var/lib/apt/lists" "$root/target/var/cache/apt/archives"
+	echo list >"$root/cdrom/linux-toolbox/apt/lists/packages.mozilla.org_apt_dists_mozilla_InRelease"
+	echo deb >"$root/cdrom/linux-toolbox/apt/archives/firefox_1_amd64.deb"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	grep -Fqx 'chroot: has the downloads' "$root/log"
+	[[ ! -e $root/target/tmp/linux-toolbox-downloads && -e $root/cdrom/linux-toolbox/downloads/index.txt ]]
+	grep -Fqx 'chroot: has the boot mark' "$root/log"
+	[[ ! -e $root/target/tmp/linux-toolbox-boot.png ]]
+	[[ $(<"$root/target/var/lib/apt/lists/packages.mozilla.org_apt_dists_mozilla_InRelease") == list ]]
+	[[ $(<"$root/target/var/cache/apt/archives/firefox_1_amd64.deb") == deb ]]
+	# With the image's package pool, the disc is where apt in the new system reads it while the toolbox runs, and
+	# apt does not mount it itself; then it is unmounted, and apt's settings are as they were.
+	mkdir -p "$root/target/etc/apt/apt.conf.d"
+	touch "$root/cdrom/linux-toolbox/pool"
+	# apt-cdrom kept the disc's index but not its Release, which is not signed: the Release goes beside it, and the
+	# disc's line is trusted only while the toolbox runs.
+	cdrom='Debian%20GNU_Linux%2013%20-%20NETINST_dists_forky'
+	mkdir -p "$root/cdrom/dists/forky"
+	echo 'Label: linux-toolbox-disc' >"$root/cdrom/dists/forky/Release"
+	echo index >"$root/target/var/lib/apt/lists/${cdrom}_main_binary-amd64_Packages"
+	printf '%s\n' '# comment' 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' >"$root/target/etc/apt/sources.list"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	diff -u <(printf '%s\n' "mount -o bind $root/cdrom $root/target/media/cdrom" 'chroot: APT::CDROM::NoMount "true";' \
+		"umount $root/target/media/cdrom") <(grep -E '^(mount|umount|chroot:)' "$root/log" | grep -Ev 'downloads|boot mark')
+	[[ ! -e $root/target/etc/apt/apt.conf.d/00linux-toolbox-disc ]]
+	[[ $(<"$root/target/var/lib/apt/lists/${cdrom}_Release") == 'Label: linux-toolbox-disc' ]]
+	grep -Fqx 'chroot sources: deb [trusted=yes] cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' "$root/log"
+	diff -u <(printf '%s\n' '# comment' 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main') "$root/target/etc/apt/sources.list"
+	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list"
+}
+
+# The answers for the Debian installer, and the scripts they run in it and at its end.
+test_debian_install() {
+	local root="$test_dir/debian-install" output boot_line early file country items code themes
+	mkdir -p "$root/bin"
+	# This machine's debconf checks the answers, but for the one that marks a question of the installer as seen:
+	# it does not have that question.
+	if command -v debconf-set-selections >/dev/null; then
+		debconf-set-selections -c <(grep -v '^d-i localechooser/preferred-locale seen ' installers/debian-preseed.cfg)
+	fi
+	# The installer image has the toolbox's three files in /linux-toolbox; otherwise the installer fetches them
+	# there from beside the answers. Either way debian-hooks.sh early runs then, and debian-hooks.sh late at the end.
+	early=$(sed -n 's#^d-i preseed/early_command string ##p' installers/debian-preseed.cfg)
+	early=${early//\/linux-toolbox/$root/image}
+	mkdir -p "$root/image" "$root/late-bin"
+	# shellcheck disable=SC2016 # the stand-ins expand their own arguments
+	printf '%s\n' '#!/bin/sh' 'echo "preseed_fetch $1" >>"$MOCK_LOG"' \
+		'echo "echo \"$1 \$*\" >>\"\$MOCK_LOG\"" >"$2"' >"$root/late-bin/preseed_fetch"
+	chmod +x "$root/late-bin/preseed_fetch"
+	for file in debian-hooks.sh debian-late.sh install.sh; do
+		# shellcheck disable=SC2016
+		echo 'echo "image $*" >>"$MOCK_LOG"' >"$root/image/$file"
+	done
+	PATH="$root/late-bin:$PATH" MOCK_LOG="$root/log" sh -c "$early"
+	[[ $(<"$root/log") == 'image early' ]]
+	rm -r "$root/image" "$root/log"
+	PATH="$root/late-bin:$PATH" MOCK_LOG="$root/log" sh -c "$early"
+	diff -u <(printf '%s\n' 'preseed_fetch debian-hooks.sh' 'preseed_fetch debian-late.sh' 'preseed_fetch install.sh' \
+		'debian-hooks.sh early') "$root/log"
+	rm -r "$root/image" "$root/log"
+	grep -Fqx 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' installers/debian-preseed.cfg
+	# Once the network is set up, before partitioning: the toolbox's image turns the mirror off. With Debian's own
+	# image and no network at all, the install goes on without the mirror and does not ask.
+	grep -Fqx 'd-i partman/early_command string sh /linux-toolbox/debian-hooks.sh network' installers/debian-preseed.cfg
+	grep -Fqx 'd-i apt-setup/no_mirror boolean true' installers/debian-preseed.cfg
+	# The language, the country, the keyboard and the time zone are asked: the answers name none of them, and
+	# hide the question about a language with no locale for the country.
+	if grep -Eq '^d-i (debian-installer/(language|country|locale)|keyboard-configuration/|time/zone) ' installers/debian-preseed.cfg; then
+		return 1
+	fi
+	grep -Fqx 'd-i localechooser/preferred-locale seen true' installers/debian-preseed.cfg
+	test_debian_hooks sh
+	! command -v busybox >/dev/null || test_debian_hooks 'busybox sh'
+	# Read from the image before the network starts, the answers say the domain too.
+	grep -Fqx 'd-i netcfg/get_domain string lan' installers/debian-preseed.cfg
+	# The README gives the same boot line as the answers.
+	boot_line=$(sed -n 's/^#   \(auto=true .*\)/\1/p' installers/debian-preseed.cfg)
+	[[ $boot_line == *'/releases/latest/download/debian-preseed.cfg' ]]
+	grep -Fqx "$boot_line" README.md
+	# gnome-core brings an app left out, one kept, one not installed, a choice among browsers and a virtual
+	# package. Only the installed ones it keeps are marked, with the emoji font; the installed apps left out go.
+	cat >"$root/bin/mock" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
+case ${0##*/} in
+apt-cache)
+	case $* in
+	'showpkg x-terminal-emulator') printf '%s\n' 'Package: x-terminal-emulator' 'Reverse Provides: ' 'alacritty 1 (= )' \
+		'ptyxis 1 (= )' 'xterm 1 (= )' '' && exit ;;
+	'showpkg x-www-browser') printf '%s\n' 'Reverse Provides: ' 'firefox-esr 1 (= )' 'chromium 1 (= )' && exit ;;
+	'showpkg gnome-www-browser') printf '%s\n' 'Reverse Provides: ' 'epiphany-browser 1 (= )' 'chromium 1 (= )' && exit ;;
+	esac
+	[[ $* != 'depends gnome gnome-core' ]] || printf '%s\n' gnome '  Depends: gnome-core' '  Depends: evolution' \
+		'  Depends: file-roller' '  Depends: gnome-tweaks' '  Depends: nautilus' '  Recommends: wsdd'
+	printf '%s\n' gnome-core '  Depends: gnome-shell' '  Depends: orca' '  Depends: gnome-weather' \
+		'  Depends: gnome-connections' '  Depends: nautilus' '  Suggests: gnome-boxes' ' |Recommends: firefox-esr' \
+		' |Recommends: firefox' '  Recommends: <gnome-www-browser>' '    firefox-esr'
+	;;
+apt-get) [[ -z ${MOCK_APT_FAIL:-} ]] ;;
+dpkg-query) [[ " $MOCK_INSTALLED " != *" ${!#} "* ]] || echo 'ii ' ;;
+locale) printf '%s\n' C ${MOCK_LOCALES:-} ;;
+dpkg) echo amd64 ;;
+# Serves a key for each maker but the one MOCK_NO_KEY names; gpg reads the fingerprint MOCK_FINGERPRINT.
+apt-helper) [[ $2 != *"${MOCK_NO_KEY:-none}"* ]] && echo "key from $2" >"$3" ;;
+gpg) echo "fpr:::::::::${MOCK_FINGERPRINT:-BC528686B50D79E339D3721CEB3E94ADBE1229CF}:" ;;
+debconf-set-selections) cat >>"$MOCK_LOG" ;;
+esac
+EOF
+	chmod +x "$root/bin/mock"
+	mkdir -p "$root/fs/usr/lib/apt"
+	ln -s ../../../../bin/mock "$root/fs/usr/lib/apt/apt-helper"
+	for command in apt-cache dpkg-query apt-mark apt-get update-locale locale locale-gen systemctl plymouth dpkg gpg \
+		debconf-set-selections dconf; do
+		ln -s mock "$root/bin/$command"
+	done
+	# Its system paths move into the test folder. install.sh is a stand-in that records the part and the items it
+	# was given.
+	mkdir -p "$root/fs/tmp" "$root/fs/etc/systemd/system"
+	# shellcheck disable=SC2016
+	printf '%s\n' 'echo "install.sh $LINUX_TOOLBOX_PART $LINUX_TOOLBOX_ENVIRONMENT $LINUX_TOOLBOX_ITEMS${LINUX_TOOLBOX_DOWNLOADS:+ with $LINUX_TOOLBOX_DOWNLOADS}" >>"$MOCK_LOG"' \
+		'[ "${MOCK_FAIL:-}" != "$LINUX_TOOLBOX_PART" ]' >"$root/fs/tmp/linux-toolbox-install.sh"
+	mkdir -p "$root/fs/etc/apt/preferences.d" "$root/fs/etc/apt/sources.list.d" "$root/fs/etc/default" "$root/fs/usr/share/i18n"
+	echo 'LANG="en_US.UTF-8"' >"$root/fs/etc/default/locale"
+	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
+		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
+	late_script() {
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/share/keyrings/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/plymouth/|/sys/firmware/)#$root/fs\\1#g" \
+			installers/debian-late.sh >"$root/late.sh"
+		cp "$root/toolbox-stand-in" "$root/fs/tmp/linux-toolbox-install.sh"
+		: >"$root/log"
+	}
+	mv "$root/fs/tmp/linux-toolbox-install.sh" "$root/toolbox-stand-in"
+	# Asked by the installer before it installs the software: what gnome and gnome-core ask for, each once, without
+	# the two, the apps left out (Firefox ESR among them, and so the whole choice of browsers: the toolbox installs
+	# Mozilla's Firefox), a virtual package and a suggestion, then the two that only those apps bring. The apps are
+	# pinned out while apt tries the list and the installer installs it, and so is every other terminal and
+	# graphical browser, each once: none comes with a package that recommends any.
+	late_script
+	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" sh "$root/late.sh" packages)
+	[[ $output == 'file-roller nautilus wsdd gnome-shell gnome-connections fonts-noto-color-emoji geoclue-2.0' ]]
+	grep -Fqx "apt-get -s -q -y install task-desktop task-gnome-desktop $output" "$root/log"
+	output=$(<"$root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref")
+	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
+	# A list that apt cannot install is no list, and leaves no pin: the installer then installs all of GNOME.
+	if output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_APT_FAIL=1 sh "$root/late.sh" packages); then
+		return 1
+	fi
+	[[ -z $output && ! -e $root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref && -e $root/late.sh ]]
+	# At the end the pin goes. English in Portugal: the formats are Portugal's, and its locale is made when it is
+	# missing.
+	echo pin >"$root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr fonts-noto-color-emoji' \
+		LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	[[ ! -e $root/fs/etc/apt/preferences.d/linux-toolbox-installer.pref ]]
+	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"
+	grep -Fqx 'apt-get purge -y orca firefox-esr' "$root/log"
+	grep -Fqx 'apt-get autoremove --purge -y' "$root/log"
+	[[ $(<"$root/fs/etc/locale.gen") == 'pt_PT.UTF-8 UTF-8' ]]
+	grep -Fqx 'locale-gen ' "$root/log"
+	grep -Fqx "update-locale LC_NUMERIC=pt_PT.UTF-8 LC_TIME=pt_PT.UTF-8 LC_MONETARY=pt_PT.UTF-8 LC_PAPER=pt_PT.UTF-8 $(
+	)LC_MEASUREMENT=pt_PT.UTF-8 LC_NAME=pt_PT.UTF-8 LC_ADDRESS=pt_PT.UTF-8 LC_TELEPHONE=pt_PT.UTF-8" "$root/log"
+	# The toolbox's image part runs as root here, with the image's own list of items: the system's packages and
+	# files, and the desktop's settings as the defaults of every user, so nothing waits for a login.
+	items='packages shell prompt firefox libreoffice software gnome extensions look boot'
+	grep -Fqx "install.sh image desktop $items" "$root/log"
+	# With the image's downloads beside it (debian-hooks.sh puts them there), the toolbox is told where they are.
+	late_script
+	mkdir "$root/fs/tmp/linux-toolbox-downloads"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	grep -Fqx "install.sh image desktop $items with $root/fs/tmp/linux-toolbox-downloads" "$root/log"
+	rmdir "$root/fs/tmp/linux-toolbox-downloads"
+	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
+	# the release the system is, with its security and release updates, after the toolbox, and the pin that put
+	# the disc first goes. With a mirror there already, the sources stay as they are.
+	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
+	echo 'deb cdrom:[Debian]/ forky main' >"$root/fs/etc/apt/sources.list"
+	echo pin >"$root/fs/etc/apt/preferences.d/linux-toolbox-disc.pref"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	diff -u <(printf '%s\n' 'deb cdrom:[Debian]/ forky main' '' 'deb http://deb.debian.org/debian forky main non-free-firmware' \
+		'deb http://security.debian.org/debian-security forky-security main non-free-firmware' \
+		'deb http://deb.debian.org/debian forky-updates main non-free-firmware') "$root/fs/etc/apt/sources.list"
+	[[ ! -e $root/fs/etc/apt/preferences.d/linux-toolbox-disc.pref ]]
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh"
+	[[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
+	# The toolbox's exit code is the script's, and the sources are written all the same.
+	rm "$root/fs/etc/apt/sources.list"
+	late_script
+	code=0
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=image LINUX_TOOLBOX_COUNTRY=PT sh "$root/late.sh" || code=$?
+	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
+	rm "$root/fs/etc/apt/sources.list" "$root/fs/etc/os-release"
+	# NumLock is on for every user, as a default beside the toolbox's own in the system's settings, and at the
+	# login screen, in the folder GDM makes its settings from. Without GDM, nothing is written for it.
+	[[ $(tail -n +2 "$root/fs/etc/dconf/db/linux_toolbox.d/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
+	# Power, beside it: the screen blanks after 15 minutes, and nothing suspends while plugged in.
+	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$root/fs/etc/dconf/db/linux_toolbox.d/20-power")
+	diff -u <(printf '%s\n' user-db:user system-db:linux_toolbox) "$root/fs/etc/dconf/profile/user"
+	grep -Fqx "dconf update $root/fs/etc/dconf/db" "$root/log"
+	[[ ! -e $root/fs/usr/share/gdm ]]
+	mkdir -p "$root/fs/usr/share/gdm/dconf"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh"
+	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$root/fs/usr/share/gdm/dconf/95-linux-toolbox")
+	[[ $(wc -l <"$root/fs/etc/dconf/profile/user") == 2 ]]
+	# VS Code and Claude Desktop are offered, not installed: each maker's key (Microsoft's checked against its
+	# fingerprint) and apt source, as the toolbox's own items write them, and an entry in Software's catalogue.
+	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from https://packages.microsoft.com/keys/microsoft.asc' ]]
+	[[ $(<"$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc") == 'key from https://downloads.claude.ai/claude-desktop/key.asc' ]]
+	[[ $(stat -c %a "$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 644 ]]
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://packages.microsoft.com/repos/code' 'Suites: stable' 'Components: main' \
+		'Architectures: amd64' "Signed-By: $root/fs/etc/apt/keyrings/packages.microsoft.asc") "$root/fs/etc/apt/sources.list.d/vscode.sources"
+	[[ $(<"$root/fs/etc/apt/sources.list.d/claude-desktop.list") == "deb [arch=amd64 signed-by=$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" ]]
+	grep -Fqx 'code code/add-microsoft-repo boolean false' "$root/log"
+	if grep -Eq '^apt-get .*install.* (code|claude-desktop)( |$)' "$root/log"; then
+		return 1
+	fi
+	# Each its own catalogue, whose origin, the repository's address, is the source Software names, with the
+	# package's icon where Software looks for that origin's icons.
+	catalogs="$root/fs/var/lib/swcatalog"
+	catalog="$catalogs/xml/downloads.claude.ai.xml"
+	[[ $(ls "$catalogs/xml") == $'downloads.claude.ai.xml\npackages.microsoft.com.xml' ]]
+	grep -Fq '<components version="1.0" origin="packages.microsoft.com">' "$catalogs/xml/packages.microsoft.com.xml"
+	grep -Fq '<pkgname>code</pkgname>' "$catalogs/xml/packages.microsoft.com.xml"
+	grep -Fq '<components version="1.0" origin="downloads.claude.ai">' "$catalog"
+	grep -Fq '<pkgname>claude-desktop</pkgname>' "$catalog"
+	for icon in packages.microsoft.com/128x128/com.microsoft.VSCode.png downloads.claude.ai/128x128/com.anthropic.Claude.png; do
+		[[ $(head -c 8 "$catalogs/icons/$icon" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]]
+	done
+	if command -v appstreamcli >/dev/null; then
+		appstreamcli validate --no-net "$catalogs"/xml/*.xml >/dev/null
+	fi
+	# A key that is not Microsoft's leaves VS Code out, with nothing of it written, and Claude Desktop is offered;
+	# with no key at all, neither is, there is no catalogue, and the install goes on to the toolbox.
+	rm -rf "$root/fs/etc/apt/keyrings" "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
+	late_script
+	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_FINGERPRINT=0000 sh "$root/late.sh" 2>&1 >/dev/null)
+	[[ $output == 'debian-late: vscode is not offered in Software: its key, source or catalogue could not be written' ]]
+	[[ ! -e $root/fs/etc/apt/keyrings/packages.microsoft.asc && ! -e $root/fs/etc/apt/sources.list.d/vscode.sources ]]
+	[[ -s $root/fs/etc/apt/sources.list.d/claude-desktop.list && $(ls "$catalogs/xml") == downloads.claude.ai.xml ]]
+	[[ ! -e $catalogs/icons/packages.microsoft.com ]]
+	rm -rf "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
+	[[ ! -e $catalog && ! -e $root/fs/etc/apt/sources.list.d/claude-desktop.list ]]
+	grep -Fqx "install.sh image desktop $items" "$root/log"
+	# From the installer image, a key among its downloads (under the SHA-256 of its address) needs no network.
+	rm -rf "$root/fs/etc/apt/sources.list.d"/*
+	mkdir -p "$root/fs/tmp/linux-toolbox-downloads"
+	echo 'key from the image' >"$root/fs/tmp/linux-toolbox-downloads/$(printf '%s' https://downloads.claude.ai/claude-desktop/key.asc | sha256sum | cut -d' ' -f1)"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
+	[[ -s $root/fs/etc/apt/sources.list.d/claude-desktop.list && $(grep -c '<component ' "$catalog") == 1 ]]
+	[[ $(<"$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc") == 'key from the image' ]]
+	rm -rf "$root/fs/tmp/linux-toolbox-downloads" "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
+	rm -rf "$root/fs/var/lib/linux-toolbox"
+	[[ ! -e $root/fs/tmp/linux-toolbox-install.sh && -s $root/fs/usr/local/share/linux-toolbox/install.sh ]]
+	[[ ! -e $root/fs/etc/xdg && ! -e $root/fs/usr/local/libexec/linux-toolbox/first-login ]]
+	# Nothing is left for the first start: no service, and no script of one.
+	[[ ! -e $root/fs/etc/systemd/system/linux-toolbox-first-boot.service && ! -e $root/fs/usr/local/libexec/linux-toolbox ]]
+	if grep -q '^systemctl enable' "$root/log"; then
+		return 1
+	fi
+	# It deletes itself from the new system.
+	[[ ! -e $root/late.sh ]]
+	# A country with several languages gives its main one, and one named by another language's code its own; a
+	# locale that is there is not made again. The language's own country, or no country, leaves the formats alone.
+	for country in BE:nl_BE.UTF-8 ES:es_ES.UTF-8 IN:hi_IN US: :; do
+		late_script
+		PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_LOCALES='nl_BE.utf8 es_ES.utf8 hi_IN' \
+			LINUX_TOOLBOX_COUNTRY="${country%%:*}" sh "$root/late.sh"
+		if [[ -n ${country#*:} ]]; then
+			grep -q "^update-locale LC_NUMERIC=${country#*:} .* LC_TELEPHONE=${country#*:}\$" "$root/log"
+		elif grep -q '^update-locale' "$root/log"; then
+			return 1
+		fi
+		if grep -q '^locale-gen' "$root/log"; then
+			return 1
+		fi
+	done
+	# From the installer image, whose mark debian-hooks.sh left in /tmp: a boot screen of Tare's own, Plymouth's
+	# spinner with its pictures and the mark as its watermark, in the middle of the screen where the firmware has
+	# no logo. The toolbox's boot step sets it. No mark, as from Debian's own image, makes no theme.
+	themes="$root/fs/usr/share/plymouth/themes"
+	[[ ! -e $themes ]]
+	mkdir -p "$themes/spinner"
+	echo throbber >"$themes/spinner/throbber-0001.png"
+	echo lock >"$themes/spinner/lock.png"
+	echo "Plymouth's own" >"$themes/spinner/spinner.plymouth"
+	late_script
+	echo mark >"$root/fs/tmp/linux-toolbox-boot.png"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
+	[[ $(echo "$themes"/tare/*) == "$themes/tare/lock.png $themes/tare/tare.plymouth $themes/tare/throbber-0001.png $themes/tare/watermark.png" ]]
+	[[ $(<"$themes/tare/watermark.png") == mark && $(<"$themes/tare/throbber-0001.png") == throbber ]]
+	[[ ! -e $root/fs/tmp/linux-toolbox-boot.png ]]
+	grep -Fqx 'ModuleName=two-step' "$themes/tare/tare.plymouth"
+	grep -Fqx "ImageDir=$themes/tare" "$themes/tare/tare.plymouth"
+	grep -Fqx 'WatermarkVerticalAlignment=.45' "$themes/tare/tare.plymouth"
+	[[ $(grep -c '^UseFirmwareBackground=false$' "$themes/tare/tare.plymouth") == 3 ]]
+	# plymouth-set-default-theme reads a theme's module from a line that starts with ModuleName=, and Debian's
+	# initramfs hook its pictures' folder from the one line with ImageDir.
+	[[ $(grep -c 'ImageDir' "$themes/tare/tare.plymouth") == 1 ]]
+	# With the maker's logo in the firmware, that is in the middle and the mark at the foot of the screen.
+	mkdir -p "$root/fs/sys/firmware/acpi/bgrt"
+	touch "$root/fs/sys/firmware/acpi/bgrt/image"
+	late_script
+	echo mark >"$root/fs/tmp/linux-toolbox-boot.png"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
+	grep -Fqx 'WatermarkVerticalAlignment=.96' "$themes/tare/tare.plymouth"
+	[[ $(grep -c '^UseFirmwareBackground=true$' "$themes/tare/tare.plymouth") == 3 ]]
+	# Without Plymouth's spinner there is nothing to make it of: the install goes on, with the toolbox's own theme.
+	rm -r "$themes"
+	late_script
+	echo mark >"$root/fs/tmp/linux-toolbox-boot.png"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
+	grep -q '^apt-get install -y -q plymouth plymouth-themes$' "$root/log"
+	grep -Fqx "install.sh image desktop $items" "$root/log"
+	[[ ! -e $themes/tare && ! -e $root/fs/tmp/linux-toolbox-boot.png ]]
+	rm -rf "$root/fs/sys"
+	unset -f late_script
+	pass 'Debian install: answers, installer hooks, GNOME apps left out and kept, formats, toolbox image part, boot screen'
+}
+
+# The installer image: Debian's netinst, checked against its signed checksums, with the answers and the three
+# scripts in both initrds, the menus naming the toolbox, and md5sum.txt up to date. curl serves a fake
+# cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
+test_debian_iso() {
+	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name assets out subtitle
+	iso="$root/netinst"
+	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
+	cat >"$root/bin/mock" <<'EOF'
+#!/usr/bin/env bash
+case ${0##*/} in
+curl) cp "$MOCK_CD/${!###*/}" "${@: -2:1}" 2>/dev/null ;;
+gpg)
+	case $* in
+	*--import*) ;;
+	# The key with the fingerprint asked for, unless MOCK_NO_KEY names it.
+	*--export*) [[ ${!#} == "${MOCK_NO_KEY:-none}" ]] || echo "key ${!#}" ;;
+	*) cat ;;
+	esac
+	;;
+# apt with the settings APT_CONFIG names: lists, addresses and packages for Debian testing (forky), Mozilla and
+# GitHub, and every call in the log.
+apt-get | apt-cache)
+	printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
+	lists=$(sed -n 's/^Dir::State::Lists "\(.*\)";$/\1/p' "$APT_CONFIG")
+	archives=$(sed -n 's/^Dir::Cache "\(.*\)";$/\1/p' "$APT_CONFIG")/archives
+	case $* in
+	update*)
+		echo 'Codename: forky' >"$lists/deb.debian.org_debian_dists_testing_InRelease"
+		# Each list gives a package's file with the checksum of what the download below gives.
+		sum() {
+			sha256sum | cut -d' ' -f1
+		}
+		printf '%s\n' 'Package: grub-pc' 'Priority: optional' 'Section: admin' \
+			'Filename: pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' "SHA256: $(echo package | sum)" '' \
+			'Package: gnome-shell' 'Version: 51.0-4+b1' 'Priority: standard' 'Section: gnome' \
+			'Filename: pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb' \
+			"SHA256: $(echo 'package gnome-shell_51.0-4+b1_amd64.deb' | sum)" '' 'Package: libreoffice-core' \
+			'Filename: pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' \
+			"SHA256: $(echo 'package libreoffice-core_4%3a26.8-1_amd64.deb' | sum)" '' \
+			>"$lists/deb.debian.org_debian_dists_testing_main_binary-amd64_Packages"
+		for list in packages.mozilla.org_apt_dists_mozilla_InRelease packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages \
+			cli.github.com_packages_dists_stable_InRelease; do
+			[[ $list == *"${MOCK_NO_LIST:-none}"* ]] || echo list >"$lists/$list"
+		done
+		[[ ! -e $lists/packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages ]] ||
+			printf '%s\n' 'Package: firefox' 'Filename: pool/main/f/firefox/firefox_162.0_amd64.deb' \
+				"SHA256: $(echo 'package firefox_162.0_amd64.deb' | sum)" \
+				>"$lists/packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages"
+		printf '%s\n' 'Package: gh' 'Filename: pool/main/g/gh/gh_2.1_amd64.deb' "SHA256: $(echo 'package gh_2.1_amd64.deb' | sum)" \
+			>"$lists/cli.github.com_packages_dists_stable_main_binary-amd64_Packages"
+		;;
+	# Into the folder it runs in.
+	'download --print-uris -qq gnome gnome-core')
+		printf '%s\n' "'http://deb.debian.org/debian/pool/main/m/meta-gnome3/gnome_51+1_amd64.deb' gnome_1%3a51+1_amd64.deb 10 SHA256:0" \
+			"'http://deb.debian.org/debian/pool/main/m/meta-gnome3/gnome-core_51+1_amd64.deb' gnome-core_1%3a51+1_amd64.deb 10 SHA256:0"
+		;;
+	'download -qq gnome gnome-core')
+		# The installer's pin keeps the two out, as in the install: apt finds no version to take.
+		[[ $PWD == "$archives" && ! -e $(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/installer.pref ]] || exit 100
+		echo package >gnome_1%3a51+1_amd64.deb && echo package >gnome-core_1%3a51+1_amd64.deb
+		;;
+	*--print-uris*grub-pc*) echo "'http://deb.debian.org/debian/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' grub-pc_2.14-5_amd64.deb 10 MD5Sum:0" ;;
+	*--print-uris*)
+		# What the build leaves out of the languages is among apt's settings by now.
+		sed 's/^/languages.pref: /' "$(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/languages.pref" >>"$MOCK_LOG"
+		printf '%s\n' "'http://deb.debian.org/debian/pool/main/g/gnome-shell/gnome-shell_51.0-4%2bb1_amd64.deb' gnome-shell_51.0-4+b1_amd64.deb 10 MD5Sum:0" \
+			"'http://deb.debian.org/debian/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' libreoffice-core_4%3a26.8-1_amd64.deb 10 MD5Sum:0" \
+			"'https://packages.mozilla.org/apt/pool/main/f/firefox/firefox_162.0_amd64.deb' firefox_162.0_amd64.deb 10 MD5Sum:0" \
+			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 MD5Sum:0"
+		;;
+	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
+	# Its progress on the status descriptor it is given.
+	# A package that is there already is not downloaded again.
+	*--download-only*grub-pc*)
+		echo 'dlstatus:1:100.0000:Retrieving file 1 of 1' >&3
+		if [[ ! -e $archives/grub-pc_2.14-5_amd64.deb ]]; then
+			echo 'fetched grub-pc_2.14-5_amd64.deb' >>"$MOCK_LOG"
+			echo package >"$archives/grub-pc_2.14-5_amd64.deb"
+		fi
+		;;
+	*--download-only*)
+		for file in gnome-shell_51.0-4+b1_amd64.deb libreoffice-core_4%3a26.8-1_amd64.deb firefox_162.0_amd64.deb gh_2.1_amd64.deb; do
+			[[ ! -e $archives/$file ]] || continue
+			echo "fetched $file" >>"$MOCK_LOG"
+			echo "package $file" >"$archives/$file"
+		done
+		# The installer's list of tasks, which the build reads the languages from: in apt's cache with the rest.
+		[[ -n ${MOCK_NO_TASKS:-} ]] || echo package >"$archives/tasksel-data_3.90_all.deb"
+		;;
+	# debian-late.sh's list of GNOME's packages.
+	'depends gnome gnome-core') printf '%s\n' gnome '  Depends: gnome-core' '  Depends: nautilus' gnome-core '  Depends: gnome-shell' ;;
+	esac
+	;;
+# tasksel-data's files, as a tar archive: the installer's tasks. A language has a task, one for its desktop and,
+# some, one for its GNOME; the tasks of the desktops the image does not have ask for one of those desktops.
+dpkg-deb)
+	tasks=$(mktemp -d)
+	mkdir -p "$tasks/usr/share/tasksel/descs"
+	printf '%s\n' 'Task: desktop' 'Section: user' '' 'Task: gnome-desktop' 'Enhances: desktop' 'Section: user' '' \
+		'Task: kde-desktop' 'Enhances: desktop' 'Section: user' '' 'Task: portuguese' 'Key: ' '  task-portuguese' \
+		'Section: l10n' 'Test-lang: pt_PT' '' 'Task: portuguese-desktop' 'Enhances: portuguese, desktop' 'Section: l10n' '' \
+		'Task: portuguese-kde-desktop' 'Enhances: kde-desktop, portuguese-desktop' 'Section: l10n' '' \
+		'Task: japanese' 'Section: l10n' '' 'Task: japanese-desktop' 'Enhances: japanese, desktop' 'Section: l10n' '' \
+		'Task: japanese-gnome-desktop' 'Enhances: japanese-desktop, gnome-desktop' 'Section: l10n' \
+		>"$tasks/usr/share/tasksel/descs/debian-tasks.desc"
+	tar -C "$tasks" -c ./usr/share/tasksel/descs/debian-tasks.desc
+	rm -r "$tasks"
+	;;
+# The index of a pool: each package by its file's name; the Release file: the settings it was given.
+apt-ftparchive)
+	if [[ $* == *packages* ]]; then
+		find pool -name '*.deb' | LC_ALL=C sort | while read -r file; do
+			name=${file##*/}
+			printf 'Package: %s\nVersion: %s\nFilename: %s\n' "${name%%_*}" "$(cut -d_ -f2 <<<"$name")" "$file"
+			# The priority from the override file, as the archive has it.
+			awk -v name="${name%%_*}" '$1 == name {print "Priority: " $2}' "${!#}"
+			# What two of them ask for, as their own files say it.
+			[[ $name != gnome-core_* ]] || echo 'Depends: gnome-shell (>= 51), nautilus | nemo'
+			[[ $name != gnome_* ]] || printf '%s\n' 'Depends: gnome-core (= 1:51+1)' 'Recommends: gnome-shell, libreoffice-core:any'
+			echo
+		done
+	else
+		printf '%s\n' "$@" | sed -n 's/^APT::FTPArchive::Release::\(.*\)=\(.*\)$/\1: \2/p'
+	fi
+	;;
+gpgv)
+	[[ $MOCK_SIG != bad ]] || exit 1
+	fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
+	[[ $MOCK_SIG != other ]] || fingerprint=0000000000000000000000000000000000000000
+	echo "[GNUPG:] VALIDSIG AEE99CA70C3EC4B31C7528430C5470136BD05CFB 2026-12-14 1 0 4 0 1 8 00 $fingerprint"
+	;;
+xorriso)
+	printf '%s\n' "$*" >>"$MOCK_LOG"
+	while (($#)); do
+		case $1 in
+		-indev) indev=$2 && shift ;;
+		-outdev) outdev=$2 && shift ;;
+		-extract) cp -r "$MOCK_ISO$2" "$3" && shift 2 ;;
+		-rm | -rm_r) while [[ ${2:-} == /* ]]; do shift; done ;;
+		-map) mkdir -p "$MOCK_OUT$(dirname "$3")" && cp -r "$2" "$MOCK_OUT$3" && shift 2 ;;
+		esac
+		shift
+	done
+	[[ -z ${outdev:-} ]] || echo "image from $indev" >"$outdev"
+	;;
+esac
+EOF
+	chmod +x "$root/bin/mock"
+	for file in curl gpg gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb; do
+		ln -s mock "$root/bin/$file"
+	done
+	echo keyring >"$root/debian-archive-keyring.gpg"
+	# Each initrd has the folder of its kernel's modules, in /lib or in /usr/lib; the graphical one has the
+	# installer's gtkrc too, which names its theme and font, and Debian's banner.
+	mkdir -p "$root/etc/gtk-2.0" "$root/lib/modules/$kernel" "$root/usr/lib/modules/$kernel" "$root/usr/share/graphics"
+	echo "Debian's banner" >"$root/usr/share/graphics/logo_debian.png"
+	echo init >"$root/init"
+	printf '%s\n' 'gtk-theme-name = "Clearlooks"' 'gtk-font-name="DejaVu Sans 9"' >"$root/etc/gtk-2.0/gtkrc"
+	(cd "$root" && printf '%s\n' init lib lib/modules "lib/modules/$kernel" | cpio --quiet -o -H newc | gzip >"$iso/install.amd/initrd.gz")
+	(cd "$root" && printf '%s\n' init etc etc/gtk-2.0 etc/gtk-2.0/gtkrc usr usr/lib usr/lib/modules "usr/lib/modules/$kernel" \
+		usr/share usr/share/graphics usr/share/graphics/logo_debian.png |
+		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	# The menus, with Debian's resolution: 800 by 600 in GRUB, which the installer keeps, and in the kernel's
+	# options with a BIOS. Its high-contrast menu has no picture.
+	# After the two installs come Debian's other entries, in submenus and after them.
+	grub_menu() {
+		printf '%s\n' '  set gfxmode=800x600' '  set gfxpayload=keep' 'set theme=/boot/grub/theme/1' \
+			"menuentry --hotkey=g 'Graphical install' {" '    set background_color=black' \
+			'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/gtk/initrd.gz' '}' \
+			"menuentry --hotkey=i 'Install' {" '    set background_color=black' \
+			'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/initrd.gz' '}' \
+			"submenu --hotkey=a 'Advanced options ...' {" '    set theme=/boot/grub/theme/1-1' \
+			"    menuentry '... Expert install' {" '        linux    /install.amd/vmlinuz priority=low vga=788 --- ' '    }' '}' \
+			"menuentry --hotkey=s 'Install with speech synthesis' {" \
+			'    linux    /install.amd/vmlinuz vga=788 speakup.synth=soft --- quiet ' '}'
+	}
+	grub_menu >"$iso/boot/grub/grub.cfg"
+	subtitle='    + label {text = "Debian GNU/Linux UEFI Installer menu" font = "Sans 10"}'
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' 'desktop-image: "/isolinux/splash.png"' "$subtitle" >"$iso/boot/grub/theme/1"
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' "$subtitle" >"$iso/boot/grub/theme/dark-1"
+	printf '%s\n' 'label installgui' '	menu label ^Graphical install' \
+		'	append vga=788 initrd=/install.amd/gtk/initrd.gz --- quiet ' >"$iso/isolinux/gtk.cfg"
+	printf '%s\n' 'label install' '	menu label ^Install' '	kernel /install.amd/vmlinuz' \
+		'	append vga=788 initrd=/install.amd/initrd.gz --- quiet ' >"$iso/isolinux/txt.cfg"
+	# The menu's title starts with the character that makes the BIOS beep.
+	printf 'menu title \aDebian GNU/Linux installer menu (BIOS mode)\n' >"$iso/isolinux/menu.cfg"
+	printf '%s\n' 'include stdmenu.cfg' 'include gtk.cfg' 'include txt.cfg' 'menu begin advanced' '	include adtxt.cfg' \
+		'menu end' 'include spk.cfg' >>"$iso/isolinux/menu.cfg"
+	# The look of the menus: the background of both, the chosen entry's in GRUB, and its colours in the BIOS menu.
+	echo "Debian's background" >"$iso/isolinux/splash.png"
+	echo "Debian's highlight" >"$iso/boot/grub/theme/hl_c.png"
+	printf 'menu color sel\t\t* #ffffffff #76a1d0ff *\nmenu color hotsel\t1;7;37;40 #ffffffff #76a1d0ff *\n' >"$iso/isolinux/stdmenu.cfg"
+	echo 'Debian GNU/Linux 13.8.0 "Trixie" - Official amd64 NETINST with firmware 20261121-09:46' >"$iso/.disk/info"
+	# The stable release's folder, with the index of the installer's own components.
+	mkdir -p "$iso/dists/trixie/main/debian-installer/binary-amd64"
+	echo 'udeb index' >"$iso/dists/trixie/main/debian-installer/binary-amd64/Packages.gz"
+	# md5sum.txt lists files that change, ones that do not (the kernel's module packages among them) and the
+	# file that says the base system is on the image.
+	printf '%s  ./%s\n' d41d8cd98f00b204e9800998ecf8427e .disk/base_installable \
+		0123456789abcdef0123456789abcdef install.amd/initrd.gz 0123456789abcdef0123456789abcdef \
+		install.amd/gtk/initrd.gz 0123456789abcdef0123456789abcdef install.amd/xen/initrd.gz \
+		0123456789abcdef0123456789abcdef boot/grub/grub.cfg \
+		0123456789abcdef0123456789abcdef "pool/main/l/linux-signed-amd64/kernel-image-$kernel-di_6.12.117-1_amd64.udeb" \
+		0123456789abcdef0123456789abcdef "pool/main/l/linux-signed-amd64/nic-modules-$kernel-di_6.12.117-1_amd64.udeb" \
+		0123456789abcdef0123456789abcdef "pool/main/l/linux-signed-amd64/scsi-core-modules-$kernel-di_6.12.117-1_amd64.udeb" \
+		0123456789abcdef0123456789abcdef pool/main/b/base-files/base-files_13.8_amd64.deb \
+		0123456789abcdef0123456789abcdef pool/contrib/f/foo/foo_1_amd64.deb \
+		0123456789abcdef0123456789abcdef pool/non-free-firmware/f/firmware/firmware-misc_1_all.deb \
+		0123456789abcdef0123456789abcdef dists/trixie/Release \
+		0123456789abcdef0123456789abcdef dists/trixie/main/debian-installer/binary-amd64/Packages.gz \
+		>"$iso/md5sum.txt"
+	cp "$iso/md5sum.txt" "$root/md5sum.txt"
+	echo netinst >"$root/netinst.iso"
+	echo sig >"$root/cd/SHA256SUMS.sign"
+	# The checksums list the image by its version, among Debian Edu's and the Mac's.
+	sum=$(sha256sum <"$root/netinst.iso" | cut -d' ' -f1)
+	printf '%s  %s\n' "$sum" debian-13.8.0-amd64-netinst.iso "${sum//[0-9]/a}" debian-edu-13.8.0-amd64-netinst.iso \
+		"${sum//[0-9]/b}" debian-mac-13.8.0-amd64-netinst.iso >"$root/cd/SHA256SUMS"
+	# The toolbox's own downloads: jq and Starship with their checksums, each maker's latest release as GitHub
+	# lists it (here one list for the four, each pattern picking its file), the GNOME Shell of Debian testing, and
+	# an extension's release for it. Hide Top Bar has none.
+	assets=
+	for file in sha256sum.txt jq-linux-amd64 starship-x86_64-unknown-linux-musl.tar.gz{.sha256,} repo-signing-key.gpg \
+		githubcli-archive-keyring.gpg microsoft.asc key.asc flathub.flatpakrepo flatpark.flatpakrepo \
+		shellcheck-v1.linux.x86_64.tar.gz ripgrep-1-x86_64-unknown-linux-musl.tar.gz shfmt_v1_linux_amd64 \
+		actionlint_1_linux_amd64.tar.gz {dhruva@narkagni,appindicatorsupport@rgcjonas.gmail.com,Bluetooth-Battery-Meter@maniacx.github.com,no-overview@fthx,Vitals@CoreCoding.com}'.shell-extension.zip?shell_version=51'; do
+		echo "the file $file" >"$root/cd/$file"
+		[[ $file != *_linux_* && $file != *linux.x86* && $file != ripgrep* ]] ||
+			assets+="{\"name\":\"$file\",\"browser_download_url\":\"https://example.test/$file\",\"digest\":\"sha256:$(sha256sum <"$root/cd/$file" | cut -d' ' -f1)\"},"
+	done
+	echo "{\"assets\":[${assets%,}]}" >"$root/cd/latest"
+	echo 'echo toolbox' >"$root/install.sh"
+	build=(env PATH="$root/bin:$PATH" MOCK_CD="$root/cd" MOCK_ISO="$iso" MOCK_OUT="$root/out" MOCK_LOG="$root/log"
+		LINUX_TOOLBOX_NETINST="$root/netinst.iso" LINUX_TOOLBOX_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
+		bash installers/build-debian-iso.sh "$root/install.sh" "$root/out.iso")
+	output=$(MOCK_SIG=good "${build[@]}" 2>"$root/notices")
+	# Each stage as it starts, and the one notice.
+	diff -u <(printf 'build-debian-iso: %s\n' "Checking Debian's signed checksums of its stable images..." \
+		"Checking $root/netinst.iso against them..." "Adding the answers and Tare's look to the installer..." \
+		"Downloading the toolbox's files: shell tools, prompt, keys and Flatpak remotes..." \
+		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
+		'Downloading the packages of Debian testing for the image, about 1.2 GB...' \
+		'Downloading the packages of every language, about 0.5 GB...' 'Indexing the packages...' \
+		"Downloading GNOME's extensions for GNOME Shell 51..." \
+		'no release of hidetopbar@mathieu.bidon.ca for GNOME Shell 51: the install downloads it' \
+		"Writing $root/out.iso...") "$root/notices"
+	[[ $(head -n 1 <<<"$output") == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 5 packages of Debian testing (forky)" ]]
+	# Then what takes the image's room, which is beside the image too: its parts, and its largest packages, each
+	# with the packages on the image that depend on it or recommend it.
+	diff -u <(tail -n +2 <<<"$output") "$root/out.sizes.txt"
+	diff -u <(printf '%s\n' 'The image, of the 2048 MiB a GitHub release takes' "Debian testing's packages" \
+		"Mozilla's and GitHub's packages, with their lists" "The toolbox's downloads" \
+		"Debian's installer, its components and the firmware") <(sed -n '1,5s/^ *-\{0,1\}[0-9.]* MiB  //p' "$root/out.sizes.txt")
+	grep -Fqx 'The 7 largest packages, and the packages on the image that ask for each:' "$root/out.sizes.txt"
+	[[ $(grep -c '^ *0\.0 MiB  ' "$root/out.sizes.txt") -ge 7 ]]
+	grep -Eqx ' +0\.0 MiB  gnome-shell  \(gnome-core, gnome\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  libreoffice-core  \(gnome\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  gnome-core  \(gnome\)' "$root/out.sizes.txt"
+	grep -Eqx ' +0\.0 MiB  firefox' "$root/out.sizes.txt"
+	# The largest first.
+	[[ $(sed -n '8s/^ *[0-9.]* MiB  //p' "$root/out.sizes.txt") == 'libreoffice-core  (gnome)' ]]
+	[[ $(<"$root/out.iso") == "image from $root/netinst.iso" ]]
+	out=$root/out
+	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
+	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
+	# and the toolbox's own, and GRUB for BIOS apart, with the toolbox's pin among its settings.
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* firefox .*dconf-cli$' "$root/log"
+	# Then the same again with every language of the installer's list of tasks: each language's task, its
+	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
+	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
+	# help in other languages than English.
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*dconf-cli task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
+		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
+		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
+	grep -Fqx 'apt-get --print-uris -qq -y install grub-pc' "$root/log"
+	grep -Fqx 'apt-get --download-only -qq -y -o APT::Status-Fd=3 install grub-pc' "$root/log"
+	# gnome and gnome-core alone, for debian-late.sh's list from them.
+	grep -Fqx 'apt-get download -qq gnome gnome-core' "$root/log"
+	# Debian's packages are in the pool at their path on the mirror; Mozilla's and GitHub's beside their lists, under
+	# the names apt gives them.
+	[[ $(<"$out/pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb") == 'package gnome-shell_51.0-4+b1_amd64.deb' ]]
+	[[ $(<"$out/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb") == 'package libreoffice-core_4%3a26.8-1_amd64.deb' ]]
+	[[ -s $out/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb ]]
+	[[ -s $out/pool/main/m/meta-gnome3/gnome_51+1_amd64.deb && -s $out/pool/main/m/meta-gnome3/gnome-core_51+1_amd64.deb ]]
+	[[ -s $out/linux-toolbox/apt/archives/firefox_162.0_amd64.deb && -s $out/linux-toolbox/apt/archives/gh_2.1_amd64.deb ]]
+	[[ ! -e $out/pool/main/f || ! -e $out/pool/firefox_162.0_amd64.deb ]]
+	diff -u <(printf '%s\n' cli.github.com_packages_dists_stable_InRelease cli.github.com_packages_dists_stable_main_binary-amd64_Packages packages.mozilla.org_apt_dists_mozilla_InRelease \
+		packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages) <(ls "$out/linux-toolbox/apt/lists")
+	# Its index, for the codename of testing, under the image's own label, with the installer's components beside it.
+	grep -Fqx 'Filename: pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb' "$out/dists/forky/main/binary-amd64/Packages"
+	# Each package with the priority Debian's own lists give it.
+	grep -Fqx 'Priority: standard' <(grep -A1 -Fx 'Filename: pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb' \
+		"$out/dists/forky/main/binary-amd64/Packages")
+	[[ $(gzip -dc "$out/dists/forky/main/binary-amd64/Packages.gz") == $(<"$out/dists/forky/main/binary-amd64/Packages") ]]
+	grep -Fqx 'Label: linux-toolbox-disc' "$out/dists/forky/Release"
+	grep -Fqx 'Suite: testing' "$out/dists/forky/Release"
+	grep -Fqx 'Codename: forky' "$out/dists/forky/Release"
+	[[ $(<"$out/dists/forky/main/debian-installer/binary-amd64/Packages.gz") == 'udeb index' ]]
+	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome-core 51+1' 'gnome 51+1') "$out/linux-toolbox/pool"
+	# The stable release's packages and folder go, the installer's components and the firmware stay, and so does
+	# the file that says the base system is on the image: md5sum.txt follows.
+	grep -q -- "-outdev $root/out.iso -rm_r /dists/trixie /dists/stable -- -rm /pool/main/b/base-files/base-files_13.8_amd64.deb /pool/contrib/f/foo/foo_1_amd64.deb -- .* -boot_image any replay$" "$root/log"
+	if grep -Eq 'base-files|foo_1|dists/trixie' "$out/md5sum.txt" || grep -q -- '-rm /.disk' "$root/log"; then
+		return 1
+	fi
+	grep -q '  \./\.disk/base_installable$' "$out/md5sum.txt"
+	grep -q '  \./pool/non-free-firmware/f/firmware/firmware-misc_1_all.deb$' "$out/md5sum.txt"
+	grep -q '  \./pool/main/l/linux-signed-amd64/nic-modules-.*\.udeb$' "$out/md5sum.txt"
+	for file in pool/main/g/gnome-shell/gnome-shell_51.0-4+b1_amd64.deb dists/forky/Release linux-toolbox/pool \
+		linux-toolbox/apt/archives/firefox_162.0_amd64.deb; do
+		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
+	done
+	# The image's sources are the ones the toolbox writes, so that the lists have the names apt gives them there.
+	grep -Fqx 'URIs: https://packages.mozilla.org/apt' <(sed -n '/^sources_firefox() {/,/^}/p' desktop/install-desktop.sh)
+	grep -Fq 'https://cli.github.com/packages stable main"' common/install-dependencies.sh
+	# The toolbox's downloads are on it, each under the SHA-256 of its address, with a list of them, and md5sum.txt
+	# lists them all: the tools' files, GitHub's lists, and the extensions for the GNOME Shell of testing. What
+	# Debian said of GNOME Shell is not one of them.
+	[[ $(wc -l <"$root/out/linux-toolbox/downloads/index.txt") == 23 && $(find "$root/out/linux-toolbox/downloads" -type f | wc -l) == 24 ]]
+	[[ $(grep -c '  \./linux-toolbox/downloads/' "$root/out/md5sum.txt") == 24 ]]
+	for file in https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 https://example.test/shfmt_v1_linux_amd64 \
+		https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
+		https://api.github.com/repos/rhysd/actionlint/releases/latest \
+		'https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51'; do
+		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
+		grep -Fqx "$name  $file" "$root/out/linux-toolbox/downloads/index.txt"
+		cmp -s "$root/cd/${file##*/}" "$root/out/linux-toolbox/downloads/$name"
+		grep -Fqx "$(md5sum <"$root/out/linux-toolbox/downloads/$name" | cut -d' ' -f1)  ./linux-toolbox/downloads/$name" "$root/out/md5sum.txt"
+	done
+	# The image's lists are the scripts' own: the makers install-shell-tools.sh downloads from, and the extensions
+	# of install-desktop.sh.
+	diff -u <(sed -n 's/^\tdownload \([^ ]*\) .*/\1/p' common/install-shell-tools.sh | sort) \
+		<(sed -n "/^readonly release_tools=(/,/)\$/p" installers/build-debian-iso.sh | grep -o "'[^ ']\+ " | tr -d "' " | sort)
+	diff -u <(sed -n '/^gnome_extensions=(/,/)$/p; /^more_extensions=(/,/)$/p' desktop/install-desktop.sh | grep -o '[^ (	]*@[^ )]*' | sort -u) \
+		<(sed -n '/^readonly extensions=(/,/)$/p' installers/build-debian-iso.sh | grep -o '[^ (	]*@[^ )]*' | sort)
+	# The suite the answers name, which the disc's own packages are of.
+	grep -Fqx 'd-i mirror/suite string testing' installers/debian-preseed.cfg
+	# Each initrd keeps what it had, with the answers and the three scripts added; md5sum.txt has its new sum.
+	for file in install.amd/initrd.gz install.amd/gtk/initrd.gz; do
+		rm -rf "$root/initrd"
+		mkdir "$root/initrd"
+		# -u: as the kernel does, a file that comes twice is the later one.
+		(cd "$root/initrd" && gzip -dc "$root/out/$file" | cpio --quiet -idu)
+		[[ $(<"$root/initrd/init") == init ]]
+		cmp -s installers/debian-preseed.cfg "$root/initrd/preseed.cfg"
+		cmp -s installers/debian-hooks.sh "$root/initrd/linux-toolbox/debian-hooks.sh"
+		cmp -s installers/debian-late.sh "$root/initrd/linux-toolbox/debian-late.sh"
+		cmp -s "$root/install.sh" "$root/initrd/linux-toolbox/install.sh"
+		cmp -s installers/tare-boot.png "$root/initrd/linux-toolbox/tare-boot.png"
+		grep -Fqx "$(md5sum <"$root/out/$file" | cut -d' ' -f1)  ./$file" "$root/out/md5sum.txt"
+		# The graphical one alone has the look: Adwaita Sans, the rule that puts it in front of the installer's own
+		# font, and the dark colours after the lines its gtkrc had.
+		if [[ $file == */gtk/* ]]; then
+			cmp -s installers/AdwaitaSans-Regular.ttf "$root/initrd/usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf"
+			cmp -s installers/debian-installer-fonts.conf "$root/initrd/etc/fonts/conf.d/30-linux-toolbox.conf"
+			diff -u <(cat "$root/etc/gtk-2.0/gtkrc" installers/debian-installer-gtkrc) "$root/initrd/etc/gtk-2.0/gtkrc"
+		else
+			[[ ! -e $root/initrd/usr && ! -e $root/initrd/etc ]]
+		fi
+	done
+	# The font is the one the fontconfig rule names, and comes with its licence.
+	if command -v fc-scan >/dev/null; then
+		[[ $(fc-scan --format '%{family}' installers/AdwaitaSans-Regular.ttf) == 'Adwaita Sans'* ]]
+	fi
+	grep -Fq '<string>Adwaita Sans</string>' installers/debian-installer-fonts.conf
+	grep -Fq 'SIL OPEN FONT LICENSE Version 1.1' installers/AdwaitaSans-LICENSE
+	grep -Fqx "$(md5sum <"$root/out/boot/grub/grub.cfg" | cut -d' ' -f1)  ./boot/grub/grub.cfg" "$root/out/md5sum.txt"
+	grep -Fqx '0123456789abcdef0123456789abcdef  ./install.amd/xen/initrd.gz' "$root/out/md5sum.txt"
+	# The menu and the installer after it take full HD where the screen has it, and else the screen's own
+	# resolution; with a BIOS, the kernel gets 1024 by 768. GRUB's background is a full-HD one, cut to the screen
+	# from the corner with the mark and not stretched; the high-contrast menu keeps its plain ground.
+	# Three entries in each menu: the two installs and the rescue mode, which is the text install with
+	# rescue/enable=true. Debian's other entries are gone, the one with speech that starts by itself among them.
+	diff -u <(printf '%s\n' '  set gfxmode=1920x1080,auto' '  set gfxpayload=keep' 'set theme=/boot/grub/theme/1' \
+		"menuentry --hotkey=g 'Install Tare' {" '    set background_color=black' \
+		'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/gtk/initrd.gz' '}' \
+		"menuentry --hotkey=i 'Install Tare in text mode' {" '    set background_color=black' \
+		'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/initrd.gz' '}' \
+		"menuentry --hotkey=r 'Rescue mode' {" '    set background_color=black' \
+		'    linux    /install.amd/vmlinuz vga=788 rescue/enable=true --- quiet ' '    initrd   /install.amd/initrd.gz' '}') \
+		"$root/out/boot/grub/grub.cfg"
+	diff -u <(printf '%s\n' 'label install' '	menu label Install Tare in ^text mode' '	kernel /install.amd/vmlinuz' \
+		'	append vga=791 initrd=/install.amd/initrd.gz --- quiet ' 'label rescue' '	menu label ^Rescue mode' \
+		'	kernel /install.amd/vmlinuz' '	append vga=791 initrd=/install.amd/initrd.gz rescue/enable=true --- quiet ') \
+		"$root/out/isolinux/txt.cfg"
+	diff -u <(printf '%s\n' 'menu title Tare installer, based on Debian' 'include stdmenu.cfg' 'include gtk.cfg' \
+		'include txt.cfg') "$root/out/isolinux/menu.cfg"
+	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' 'desktop-image: "/linux-toolbox/tare-menu.png"' \
+		'desktop-image-scale-method: "crop"' 'desktop-image-h-align: "right"' 'desktop-image-v-align: "bottom"' \
+		'    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') "$root/out/boot/grub/theme/1"
+	cmp -s installers/tare-menu.png "$root/out/linux-toolbox/tare-menu.png"
+	grep -Fqx "$(md5sum <installers/tare-menu.png | cut -d' ' -f1)  ./linux-toolbox/tare-menu.png" "$root/out/md5sum.txt"
+	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') \
+		"$root/out/boot/grub/theme/dark-1"
+	grep -Fqx '	menu label ^Install Tare' "$root/out/isolinux/gtk.cfg"
+	grep -Fqx '	menu label Install Tare in ^text mode' "$root/out/isolinux/txt.cfg"
+	grep -Fqx '	append vga=791 initrd=/install.amd/gtk/initrd.gz --- quiet ' "$root/out/isolinux/gtk.cfg"
+	grep -Fqx '	append vga=791 initrd=/install.amd/initrd.gz --- quiet ' "$root/out/isolinux/txt.cfg"
+	# Tare's look: its banner in the graphical installer alone, its background and brass in both menus. The
+	# pictures are 8-bit RGB PNGs of the sizes of Debian's, which is what the installer and the menus take.
+	cmp -s installers/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian.png"
+	cmp -s installers/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian_dark.png"
+	cmp -s installers/tare-splash.png "$root/out/isolinux/splash.png"
+	cmp -s installers/tare-highlight.png "$root/out/boot/grub/theme/hl_c.png"
+	diff -u <(printf 'menu color sel\t\t* #ff1e1e1e #ffe5a50a *\nmenu color hotsel\t1;7;37;40 #ff1e1e1e #ffe5a50a *\n') \
+		"$root/out/isolinux/stdmenu.cfg"
+	[[ $(od -An -tu1 -j16 -N10 installers/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 installers/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 installers/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
+	# It stops at a tool's file that is not the one GitHub's list names.
+	echo other >"$root/cd/shfmt_v1_linux_amd64"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"shfmt_v1_linux_amd64 does not match GitHub's SHA-256 digest."* ]]; then
+		return 1
+	fi
+	echo 'the file shfmt_v1_linux_amd64' >"$root/cd/shfmt_v1_linux_amd64"
+	# It stops at a repository key that is not the one the scripts check for, and at a list apt could not get.
+	if output=$(MOCK_SIG=good MOCK_NO_KEY=7F38BBB59D064DBCB3D84D725612B36462313325 "${build[@]}" 2>&1) ||
+		[[ $output != *'does not have the fingerprint 7F38BBB59D064DBCB3D84D725612B36462313325.'* ]]; then
+		return 1
+	fi
+	# Without the installer's list of tasks among the packages, or a Firefox in Mozilla's lists, the languages
+	# cannot be worked out.
+	if output=$(MOCK_SIG=good MOCK_NO_TASKS=1 "${build[@]}" 2>&1) || [[ $output != *"Unable to read the installer's languages from tasksel-data"* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good MOCK_NO_FIREFOX=1 "${build[@]}" 2>&1) || [[ $output != *"Mozilla's package lists have no Firefox."* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good MOCK_NO_LIST=mozilla_InRelease "${build[@]}" 2>&1) ||
+		[[ $output != *'The package list packages.mozilla.org did not download'* ]]; then
+		return 1
+	fi
+	# With a folder kept between builds (LINUX_TOOLBOX_CACHE), the first build downloads the netinst image and the
+	# packages into it. The sets after the first already find theirs there.
+	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
+	cached=("${build[@]/#LINUX_TOOLBOX_NETINST=*/LINUX_TOOLBOX_CACHE=$root/cache}")
+	: >"$root/log"
+	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
+	grep -Fqx 'build-debian-iso: Downloading debian-13.8.0-amd64-netinst.iso...' "$root/notices"
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '0 of these 4' '4 of these 4' '0 of these 1') \
+		<(grep ' packages are in ' "$root/notices")
+	[[ $(grep -c '^fetched ' "$root/log") == 5 && $(<"$root/out.iso") == "image from $root/cache/debian-13.8.0-amd64-netinst.iso" ]]
+	diff -u <(printf '%s\n' firefox_162.0_amd64.deb gh_2.1_amd64.deb gnome-shell_51.0-4+b1_amd64.deb grub-pc_2.14-5_amd64.deb \
+		libreoffice-core_4%3a26.8-1_amd64.deb) <(ls "$root/cache/packages")
+	# The next build takes from the folder what still matches the signed checksums, the image and each package,
+	# downloads again the one package that does not, and drops the one it has no use for.
+	echo broken >"$root/cache/packages/gh_2.1_amd64.deb"
+	echo old >"$root/cache/packages/gh_2.0_amd64.deb"
+	rm "$root/cd/debian-13.8.0-amd64-netinst.iso" "$root/out.iso"
+	: >"$root/log"
+	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
+	grep -Fqx "build-debian-iso: Taking debian-13.8.0-amd64-netinst.iso from $root/cache..." "$root/notices"
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '3 of these 4' '4 of these 4' '1 of these 1') \
+		<(grep ' packages are in ' "$root/notices")
+	[[ $(grep '^fetched ' "$root/log") == 'fetched gh_2.1_amd64.deb' ]]
+	[[ $(<"$root/cache/packages/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' && ! -e $root/cache/packages/gh_2.0_amd64.deb ]]
+	[[ $(<"$root/out/linux-toolbox/apt/archives/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' ]]
+	# An image in the folder that is not the one the checksums list is downloaded again.
+	echo changed >"$root/cache/debian-13.8.0-amd64-netinst.iso"
+	if output=$(MOCK_SIG=good "${cached[@]}" 2>&1) || [[ $output != *'Unable to download'*'debian-13.8.0-amd64-netinst.iso'* ]]; then
+		return 1
+	fi
+	rm -r "$root/cache"
+	# It stops at a bad signature, another key, an image that is not the one the checksums list, checksums with no
+	# such image, kernel modules of another version than the installer's kernel, and a menu that changed.
+	rm "$root/out.iso"
+	if output=$(MOCK_SIG=bad "${build[@]}" 2>&1) || [[ $output != *'do not have a good signature'* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=other "${build[@]}" 2>&1) || [[ $output != *'are not signed by the key DF9B9C49'* ]]; then
+		return 1
+	fi
+	echo changed >"$root/netinst.iso"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"does not match Debian's signed checksum"* ]]; then
+		return 1
+	fi
+	echo netinst >"$root/netinst.iso"
+	cp "$root/cd/SHA256SUMS" "$root/SHA256SUMS"
+	sed -i '/  debian-13/d' "$root/cd/SHA256SUMS"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *"Debian's checksums do not list one debian-VERSION-amd64-netinst.iso."* ]]; then
+		return 1
+	fi
+	cp "$root/SHA256SUMS" "$root/cd/SHA256SUMS"
+	sed -i "s#nic-modules-$kernel-di#nic-modules-6.12.118+deb13-amd64-di#" "$iso/md5sum.txt"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"debian-13.8.0-amd64-netinst.iso does not fit together: the installer in /install.amd/initrd.gz has the kernel $kernel, and the image's kernel modules are for 6.12.117+deb13-amd64, 6.12.118+deb13-amd64."* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	cp "$root/md5sum.txt" "$iso/md5sum.txt"
+	echo "menuentry 'Graphical install' {" >"$iso/boot/grub/grub.cfg"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *"/boot/grub/grub.cfg no longer has: menuentry --hotkey=g 'Graphical install'"* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	grub_menu | sed 1d >"$iso/boot/grub/grub.cfg"
+	echo 'title-text: "Debian"' >"$iso/boot/grub/theme/1"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *'/boot/grub/theme/1 no longer has a line like: title-text: "Debian GNU/Linux '* ]]; then
+		return 1
+	fi
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' "$subtitle" >"$iso/boot/grub/theme/1"
+	# So does a menu whose resolution is no longer set where it was.
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *'/boot/grub/grub.cfg no longer has: set gfxmode=800x600'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	(cd "$root" && printf '%s\n' init usr usr/lib usr/lib/modules "usr/lib/modules/$kernel" |
+		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *'/install.amd/gtk/initrd.gz no longer has /etc/gtk-2.0/gtkrc with its theme and font.'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	unset -f grub_menu
+	pass 'Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, refusals'
+}
+
+# The boot test of the image: QEMU is a stand-in that draws what the image would show, as the pictures its monitor
+# is asked for: the menu, then the installer, each at the resolution of its firmware, with nothing in between
+# unless MOCK_BLANK says how many pictures of nothing, as a slow machine shows while the kernel starts.
+# MOCK_MENU=debian draws Debian's menu, with no brass; MOCK_INSTALLER is the installer's width.
+test_debian_boot() {
+	local root="$test_dir/debian-boot" output run firmware
+	mkdir -p "$root/bin"
+	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu %s\n' "$*" >>"$MOCK_LOG"
+# frame WIDTH HEIGHT BRASS LIGHT [DOWN]: a picture of that size, with so many pixels of brass and of white on
+# dark. The brass is at the top, as the installer's banner has it, or DOWN pixels from there, as the menu's is.
+frame() {
+	printf 'P6\n%d %d\n255\n' "$1" "$2"
+	head -c $((${5:-0} * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
+	head -c $(($3 * 3)) /dev/zero | LC_ALL=C sed 's/\x00\x00\x00/\xe5\xa5\x0a/g'
+	head -c $(($4 * 3)) /dev/zero | LC_ALL=C tr '\0' '\377'
+	head -c $((($1 * $2 - $3 - $4 - ${5:-0}) * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
+}
+uefi=
+[[ $* != *pflash* ]] || uefi=1
+started='' blank=0
+while read -r command file; do
+	echo "monitor $command" >>"$MOCK_LOG"
+	case $command in
+	sendkey) started=1 ;;
+	quit) exit 0 ;;
+	screendump)
+		if [[ -z $started ]]; then
+			brass=40000
+			[[ ${MOCK_MENU:-} != debian ]] || brass=0
+			if [[ -n $uefi ]]; then frame 1920 1080 "$brass" 8000 400000; else frame 640 480 $((brass / 8)) 1000 60000; fi
+		elif ((blank++ < ${MOCK_BLANK:-0})); then
+			frame 640 480 0 0
+		elif [[ -n $uefi ]]; then
+			frame "${MOCK_INSTALLER:-1920}" 1080 50000 30000
+		else
+			frame "${MOCK_INSTALLER:-1024}" 768 20000 10000
+		fi >"$file"
+		;;
+	esac
+done
+EOF
+	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
+	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
+	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/sleep"
+	echo image >"$root/tare.iso"
+	echo code >"$root/code.fd"
+	echo vars >"$root/vars.fd"
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=3)
+	# Both firmwares: the menu, Enter on its first entry, and the installer, each kept as a picture.
+	output=$("${run[@]}" bash installers/boot-test.sh "$root/tare.iso" "$root/out")
+	grep -Eqx 'boot-test: uefi: the menu is 1920x1080, with 1\.[0-9]% brass and [0-9]+% dark' <<<"$output"
+	grep -Eqx 'boot-test: uefi: the installer is 1920x1080, with 2\.[0-9]% brass and 9[0-9]% dark' <<<"$output"
+	grep -Eqx 'boot-test: bios: the menu is 640x480, with 1\.[0-9]% brass and [0-9]+% dark' <<<"$output"
+	grep -Eqx 'boot-test: bios: the installer is 1024x768, with 2\.[0-9]% brass and 9[0-9]% dark' <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == "boot-test: $root/tare.iso shows Tare's menu and installer with uefi bios" ]]
+	for firmware in uefi bios; do
+		[[ $(head -n 2 "$root/out/$firmware-menu.ppm" | tail -n 1) == @(1920 1080|640 480) ]]
+		[[ $(head -n 2 "$root/out/$firmware-installer.ppm" | tail -n 1) == @(1920 1080|1024 768) ]]
+	done
+	# The image is the machine's disc, the one thing it has; UEFI is OVMF's firmware, with a copy of its settings.
+	[[ $(grep -c "^qemu .* -nic none .* -cdrom $root/tare.iso -boot d -monitor stdio" "$root/log") == 2 ]]
+	[[ $(grep -c "^qemu .*if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=raw,file=" "$root/log") == 1 ]]
+	[[ $(<"$root/vars.fd") == vars && $(grep -c '^monitor sendkey$' "$root/log") == 2 && $(grep -c '^monitor quit$' "$root/log") == 2 ]]
+	# It fails on Debian's menu, which has no brass, and on an installer at Debian's 800 pixels across, and keeps
+	# the picture of what it saw.
+	rm -r "$root/out"
+	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=1 MOCK_MENU=debian bash installers/boot-test.sh "$root/tare.iso" "$root/out" bios 2>&1) ||
+		[[ $output != *"boot-test: bios: no menu after 2 seconds; the screen then, if any (640 480 0 "* ]]; then
+		return 1
+	fi
+	[[ -s $root/out/bios-menu.ppm ]]
+	if output=$("${run[@]}" LINUX_TOOLBOX_BOOT_PATIENCE=2 MOCK_INSTALLER=800 bash installers/boot-test.sh "$root/tare.iso" "$root/out" uefi 2>&1) ||
+		[[ $output != *'boot-test: uefi: no installer after 6 seconds; the screen then, if any (800 1080 '* ]]; then
+		return 1
+	fi
+	# And on a firmware it does not know, or with no image.
+	if output=$("${run[@]}" bash installers/boot-test.sh "$root/tare.iso" "$root/out" coreboot 2>&1) ||
+		[[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]}" bash installers/boot-test.sh "$root/none.iso" "$root/out" 2>&1) ||
+		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
+		return 1
+	fi
+	pass 'Debian installer image, started: menu and installer seen with UEFI and BIOS, resolution, brass, refusals'
+}
+
+# The trial install: QEMU is a stand-in that writes what the installer would to its serial port (a stage of the
+# installer, then each step of debian-hooks.sh as the test's own script in the installer names it), does what
+# its monitor is asked, and, started from the disk, answers as the new system's guest agent. MOCK_FAIL names a
+# step that fails, MOCK_STUCK one that never ends, MOCK_CRASH one the machine ends after, and MOCK_PAUSE one the
+# installer waits before; MOCK_ACTIVE is what the new system says of its login screen, and MOCK_FAILED its failed
+# units. qemu-img keeps a disk's saved machines in a file beside it, and xorriso reads and writes folders.
+test_debian_trial() {
+	local root="$test_dir/debian-trial" iso output run out base code
+	iso="$root/image"
+	mkdir -p "$root/bin" "$iso/install.amd/gtk" "$root/initrd/linux-toolbox" "$root/initrd/lib/debian-installer-startup.d"
+	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu %s\n' "$*" >>"$MOCK_LOG"
+serial='' agent='' disk='' boot='' loadvm=''
+while (($#)); do
+	case $1 in
+	-serial) serial=${2#file:} ;;
+	-chardev) agent=${2##*path=} ;;
+	-drive) [[ $2 != if=virtio,* ]] || disk=${2##*file=} ;;
+	-boot) boot=1 ;;
+	-loadvm) loadvm=$2 ;;
+	esac
+	shift
+done
+line() {
+	printf '%s\r\n' "$1" >>"$serial"
+}
+# The installer's steps from the one given, to the end of the install, which ends the machine.
+steps() {
+	local step code go=''
+	for step in early connect network packages late; do
+		[[ $step != "$1" ]] || go=1
+		[[ -n $go ]] || continue
+		if [[ $step == "${MOCK_PAUSE:-}" && $step != "$loadvm" ]]; then
+			line "install-test: waiting before $step"
+			return 0
+		fi
+		line "install-test: $step"
+		[[ $step != "${MOCK_STUCK:-}" ]] || return 0
+		code=0
+		[[ $step != "${MOCK_FAIL:-}" ]] || code=1
+		line "install-test: $step ended $code"
+		# The installer shows an error and waits.
+		((code == 0)) || return 0
+		[[ $step != "${MOCK_CRASH:-}" ]] || break
+	done
+	kill $$
+}
+helper=
+trap '[[ -z $helper ]] || kill "$helper" 2>/dev/null; exit 0' TERM
+if [[ -n $boot ]]; then
+	(
+		exec 3<>"$agent.in" 4<>"$agent.out"
+		pid=0 commands=()
+		while IFS= read -r question <&3; do
+			case $(jq -r .execute <<<"$question") in
+			guest-sync) [[ -n ${MOCK_NO_AGENT:-} ]] || jq -c '{return: .arguments.id}' <<<"$question" >&4 ;;
+			guest-exec)
+				commands[++pid]=$(jq -r '.arguments.arg[1]' <<<"$question")
+				echo "{\"return\":{\"pid\":$pid}}" >&4
+				;;
+			guest-exec-status)
+				command=${commands[$(jq -r .arguments.pid <<<"$question")]}
+				echo "guest $command" >>"$MOCK_LOG"
+				code=0 said=''
+				case $command in
+				*list-jobs*) said='gdm.service start running' ;;
+				*is-active*) code=${MOCK_ACTIVE:-0} ;;
+				*hostname*) said=${MOCK_HOST:-tare-test} ;;
+				*PRETTY_NAME*) said='Debian GNU/Linux forky/sid' ;;
+				*system.log*) said="the toolbox's log" ;;
+				*--failed*) said=${MOCK_FAILED:-} ;;
+				esac
+				jq -cn --arg said "$(printf '%s\n' "$said" | base64 -w0)" --argjson code "$code" \
+					'{return: {exited: true, exitcode: $code, "out-data": $said}}' >&4
+				;;
+			esac
+		done
+	) &
+	helper=$!
+elif [[ -n $loadvm ]]; then
+	: >"$serial"
+else
+	: >"$serial"
+	line "Dec 21 18:51:30 main-menu[2278]: INFO: Menu item 'netcfg' selected"
+	steps early &
+fi
+while read -r command first rest; do
+	echo "monitor $command${first:+ $first}${rest:+ $rest}" >>"$MOCK_LOG"
+	case $command in
+	screendump) printf 'P6\n2 2\n255\n%s' 'aaabbbcccddd' >"$first" ;;
+	savevm) echo "1 $first 0 B 2026-12-21 18:00:00 00:01:00.000 --" >>"$disk.saved" ;;
+	# The disc of files is in: the installer takes it and goes on, and the disc comes out.
+	change) line "install-test: going on with $loadvm" ;;
+	eject) steps "$loadvm" & ;;
+	quit)
+		[[ -z $helper ]] || kill "$helper"
+		exit 0
+		;;
+	esac
+done
+EOF
+	cat >"$root/bin/qemu-img" <<'EOF'
+#!/usr/bin/env bash
+printf 'qemu-img %s\n' "$*" >>"$MOCK_LOG"
+case $1 in
+create) echo disk >"${@: -2:1}" && rm -f "${@: -2:1}.saved" ;;
+convert) cp "${@: -2:1}" "${!#}" ;;
+snapshot)
+	printf '%s\n' 'Snapshot list:' 'ID      TAG               VM_SIZE                DATE        VM_CLOCK     ICOUNT'
+	cat "${!#}.saved" 2>/dev/null
+	;;
+esac
+EOF
+	cat >"$root/bin/xorriso" <<'EOF'
+#!/usr/bin/env bash
+printf 'xorriso %s\n' "$*" >>"$MOCK_LOG"
+if [[ $1 == -as ]]; then
+	while (($# > 1)); do
+		[[ $1 != -o ]] || disc=$2
+		shift
+	done
+	rm -rf "$disc.files"
+	cp -r "$1" "$disc.files"
+	echo disc >"$disc"
+	exit 0
+fi
+while (($#)); do
+	case $1 in
+	-indev) [[ -d $2 ]] || exit 1 ;;
+	-extract) cp "$MOCK_ISO$2" "$3" && shift 2 ;;
+	esac
+	shift
+done
+EOF
+	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
+	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
+	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/qemu-img" "$root/bin/xorriso" "$root/bin/sleep"
+	# The image: its kernel, and a graphical installer with the answers, debian-hooks.sh and the folder of what
+	# it reads as it starts.
+	echo kernel >"$iso/install.amd/vmlinuz"
+	echo 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' >"$root/initrd/preseed.cfg"
+	echo "echo the image's hooks" >"$root/initrd/linux-toolbox/debian-hooks.sh"
+	(cd "$root/initrd" && printf '%s\n' preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh lib lib/debian-installer-startup.d |
+		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	base=$(stat -c %s "$iso/install.amd/gtk/initrd.gz")
+	echo code >"$root/code.fd"
+	echo vars >"$root/vars.fd"
+	out=$root/out
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+	# What the test added to the installer, unpacked: the archive after the installer's own.
+	added() {
+		rm -rf "$root/added"
+		mkdir "$root/added"
+		tail -c +$((base + 1)) "$out/initrd.gz" | gzip -dc | (cd "$root/added" && cpio --quiet -id)
+	}
+
+	# With a BIOS, from the image as it is: the install is followed to its end, and the new system started.
+	output=$("${run[@]}")
+	diff -u <(printf 'install-test: bios: %s\n' 'taking the kernel and the installer out of the image...' \
+		"installing with X, the image's answers and scripts and the test's own answers..." \
+		"the installer's netcfg, after 0:00" 'debian-hooks.sh early, after 0:00' 'debian-hooks.sh connect, after 0:00' \
+		'debian-hooks.sh network, after 0:00' 'debian-hooks.sh packages, after 0:00' 'debian-hooks.sh late, after 0:00' \
+		'installed, after 0:00' 'starting the new system from the disk...' \
+		'Debian GNU/Linux forky/sid starts to its login screen after N seconds, with no unit that failed' &&
+		echo "install-test: $iso installs Tare with bios in 0:00; the disk is $out/disk.qcow2") \
+		<(sed -e 's/with \(kvm\|tcg\),/with X,/' -e 's/after [0-9] seconds/after N seconds/' -e 's/0:0[0-9]/0:00/' <<<"$output")
+	# The machine starts the image's kernel and its installer with the test's files after it, has the image as
+	# its disc, a disk that is written without waiting, and no network card; then it starts from that disk, and
+	# what it writes there is thrown away.
+	grep -q "^qemu .* -drive if=virtio,format=qcow2,cache=unsafe,file=$out/disk.qcow2 -drive if=none,id=image,media=cdrom,readonly=on,format=raw,file=$iso .* -nic none -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log\$" "$root/log"
+	grep -q "^qemu .*file=$out/disk.qcow2 .* -nic none -boot c -snapshot\$" "$root/log"
+	[[ $(grep -c '^qemu ' "$root/log") == 2 && $(<"$out/vmlinuz") == kernel ]] && ! grep -q pflash "$root/log"
+	grep -Fqx "qemu-img create -q -f qcow2 $out/disk.qcow2 24G" "$root/log"
+	# In the installer: the image's answers with the test's after them, the test's script where debian-hooks.sh
+	# was and the image's own beside it, no step to wait before, and the log on the serial port.
+	added
+	[[ $(head -n 1 "$root/added/preseed.cfg") == 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' ]]
+	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
+	grep -Fqx 'd-i partman-auto/disk string /dev/vda' "$root/added/preseed.cfg"
+	grep -Fqx 'd-i debian-installer/locale string en_US.UTF-8' "$root/added/preseed.cfg"
+	# With no network card, the answer of "Go on without a network".
+	grep -Fqx 'd-i netcfg/enable boolean false' "$root/added/preseed.cfg"
+	[[ $(<"$root/added/install-test/debian-hooks.sh") == "echo the image's hooks" && -z $(<"$root/added/install-test/pause") ]]
+	[[ -x $root/added/linux-toolbox/debian-hooks.sh && ! -e $root/added/linux-toolbox/debian-late.sh ]]
+	grep -Fq 'tail -f /var/log/syslog >/dev/ttyS0' "$root/added/lib/debian-installer-startup.d/S99install-test"
+	# The new system was asked for its login screen, its user and name, the toolbox's log and its failed units.
+	grep -Fqx 'guest systemctl is-active --quiet graphical.target display-manager.service' "$root/log"
+	grep -Fqx 'guest id -u tare >/dev/null && hostname' "$root/log"
+	[[ $(<"$out/bios-toolbox.log") == "the toolbox's log" && -s $out/bios-first-boot.ppm && ! -e $out/bios-install.ppm ]]
+	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
+
+	# The test's script in the installer, in the installer's place: it names a step as it starts and ends, on the
+	# serial port, and gives the step's exit code back; the network step's other uses go by unnamed. Before the
+	# step it is told to wait before, it waits for the test's disc, and takes the scripts and the next step from it.
+	mkdir -p "$root/guest/install-test" "$root/guest/linux-toolbox" "$root/guest/disc" "$root/guest/bin"
+	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s#/linux-toolbox/#$root/guest/linux-toolbox/#g" \
+		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' \
+		"$root/added/linux-toolbox/debian-hooks.sh" >"$root/guest/steps"
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' 'echo "hooks $*" >>"$MOCK_SERIAL"' '[ "$1" != network ]' >"$root/guest/install-test/debian-hooks.sh"
+	# mount gives the disc's folder once it is in, which is from the second time it is asked.
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'case ${0##*/} in' 'umount) rm -rf "$1" ;;' \
+		'mount) [ -e "$MOCK_GUEST/asked" ] || { : >"$MOCK_GUEST/asked"; exit 1; }; rmdir "$6"; cp -r "$MOCK_GUEST/disc" "$6" ;;' \
+		'esac' >"$root/guest/bin/mount"
+	cp "$root/guest/bin/mount" "$root/guest/bin/umount"
+	chmod +x "$root/guest/bin/mount" "$root/guest/bin/umount"
+	: >"$root/guest/sr0"
+	echo late >"$root/guest/install-test/pause"
+	echo packages >"$root/guest/disc/install-test"
+	echo 'echo the hooks of the tree' >"$root/guest/disc/debian-hooks.sh"
+	echo "the tree's late" >"$root/guest/disc/debian-late.sh"
+	run=(env PATH="$root/guest/bin:$root/bin:$PATH" MOCK_SERIAL="$root/guest/serial" MOCK_GUEST="$root/guest" sh "$root/guest/steps")
+	"${run[@]}" early
+	code=0
+	"${run[@]}" network || code=$?
+	"${run[@]}" connect write_loopback
+	diff -u <(printf '%s\n' 'install-test: early' 'hooks early' 'install-test: early ended 0' 'install-test: network' \
+		'hooks network' 'install-test: network ended 1' 'hooks connect write_loopback') "$root/guest/serial"
+	[[ $code == 1 ]]
+	: >"$root/guest/serial"
+	output=$("${run[@]}" late)
+	diff -u <(printf 'install-test: %s\n' 'waiting before late' 'going on with late' late 'late ended 0') "$root/guest/serial"
+	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
+	[[ $(<"$root/guest/linux-toolbox/debian-late.sh") == "the tree's late" && ! -e $root/guest/linux-toolbox/install.sh ]]
+	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" LINUX_TOOLBOX_OVMF_CODE="$root/code.fd"
+		LINUX_TOOLBOX_OVMF_VARS="$root/vars.fd" LINUX_TOOLBOX_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
+
+	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
+	# the installer the tree's answers and scripts, with the install.sh that bash bundle makes.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_NIC=1 LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}" uefi)
+	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
+	grep -Fq "the tree's answers and scripts" <<<"$output"
+	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
+	grep -Fqx "qemu-img convert -f raw -O qcow2 $root/vars.fd $out/vars.qcow2" "$root/log"
+	[[ $(<"$out/vars.qcow2") == vars && $(<"$root/vars.fd") == vars ]]
+	added
+	diff -u <(sed '/^### install-test.sh/,$d' "$root/added/preseed.cfg") <(cat installers/debian-preseed.cfg && echo)
+	! grep -q netcfg/enable "$root/added/preseed.cfg"
+	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
+	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
+	cmp -s installers/debian-late.sh "$root/added/linux-toolbox/debian-late.sh"
+	cmp -s installers/tare-boot.png "$root/added/linux-toolbox/tare-boot.png"
+	cmp -s <(bash bundle) "$root/added/linux-toolbox/install.sh"
+
+	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
+	# and the test ends without starting the new system.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:7}")
+	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: LINUX_TOOLBOX_TEST_FROM=late goes on from there" ]]
+	added
+	[[ $(<"$root/added/install-test/pause") == late && $(grep -c '^qemu ' "$root/log") == 1 ]]
+	diff -u <(printf 'monitor %s\n' stop 'savevm late' quit) <(grep '^monitor [^s]\|^monitor s[^c]' "$root/log")
+	# And started from there: the saved machine, the disc of files with no further step to wait before, and on
+	# to the end and the new system. With the tree's files the disc has the tree's scripts.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late LINUX_TOOLBOX_TEST_FILES=tree "${run[@]:7}")
+	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
+		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
+	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
+	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
+	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
+	grep -Fqx 'monitor eject files' "$root/log"
+	[[ -z $(<"$out/files.iso.files/install-test") ]] && ! grep -q '^qemu-img create' "$root/log"
+	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
+	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
+	cmp -s <(bash bundle) "$out/files.iso.files/install.sh"
+	# Not from a step that was not saved, nor with another firmware than the one saved with.
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=network "${run[@]:7}" 2>&1) ||
+		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with LINUX_TOOLBOX_TEST_SAVE=network first."* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_FROM=late "${run[@]:7}" uefi 2>&1) ||
+		[[ $output != *"$out has no machine saved from $iso with uefi"* ]]; then
+		return 1
+	fi
+
+	# It fails on a step of debian-hooks.sh that fails, on an installer with nothing new for too long, and on a
+	# machine that ends before the install does; the screen as it was is kept.
+	if output=$("${run[@]:0:7}" MOCK_FAIL=network "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: debian-hooks.sh network failed with 1 after 0:0"?": see $out/bios-install.log. The screen then is $out/bios-install.ppm."* ]]; then
+		return 1
+	fi
+	[[ -s $out/bios-install.ppm && ! -e $out/bios-first-boot.ppm && ! -e $out/bios-toolbox.log ]]
+	if output=$("${run[@]:0:7}" MOCK_STUCK=packages "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: nothing new in the installer's log or on its screen for 3 seconds, after 0:0"?": it asks what the answers do not have, or it has stopped."* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_CRASH=packages "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the machine ended after 0:0'?' before the install did: '* ]]; then
+		return 1
+	fi
+	# And on a new system that does not come up to its login screen, that is not the one asked for, or that has
+	# units that failed.
+	if output=$("${run[@]:0:7}" MOCK_ACTIVE=3 "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the new system did not reach its login screen in 3 seconds. Its jobs and failed units: gdm.service start running'* ]]; then
+		return 1
+	fi
+	[[ -s $out/bios-first-boot.ppm ]]
+	if output=$("${run[@]:0:7}" MOCK_NO_AGENT=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: the new system's guest agent did not answer in 3 seconds"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_HOST=debian "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: the new system is not the one the answers ask for: no user tare on tare-test (debian).'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:7}" 2>&1) ||
+		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
+		return 1
+	fi
+	# And on what it is given: a firmware or a step it does not know, no image, or an image that is not Tare's.
+	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" LINUX_TOOLBOX_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
+		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
+		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
+		return 1
+	fi
+	(cd "$root/initrd" && printf '%s\n' lib lib/debian-installer-startup.d | cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	if output=$("${run[@]}" 2>&1) || [[ $output != *"$iso is not Tare's image: its installer has no answers and no debian-hooks.sh."* ]]; then
+		return 1
+	fi
+	unset -f added
+	pass 'Debian installer image, installed: answers and steps in the installer, tree files, saved machine, new system, refusals'
+}
