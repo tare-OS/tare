@@ -51,6 +51,28 @@ fail() {
 	exit 1
 }
 
+# Each stage says what it does as it starts. On a terminal, the two large downloads also show how far they are:
+# curl's bar for the netinst image, and one line for the packages, from apt's own status lines.
+live=
+if [[ -t 2 ]]; then
+	live=1
+fi
+stage() {
+	printf 'build-debian-iso: %s...\n' "$1" >&2
+}
+# apt's status lines (dlstatus:FILE:PERCENT:TEXT) as one line that updates in place; read to the end either way.
+apt_progress() {
+	local kind _ percent text
+	while IFS=: read -r kind _ percent text; do
+		if [[ -n $live && $kind == dlstatus ]]; then
+			printf '\r  %3d%%  %s\033[K' "${percent%.*}" "$text" >&2
+		fi
+	done
+	if [[ -n $live ]]; then
+		printf '\r\033[K' >&2
+	fi
+}
+
 (($# == 2)) || fail "usage: $0 INSTALL_SH OUTPUT_ISO"
 install_sh=$1 output=$2
 [[ -s $install_sh ]] || fail "$install_sh is missing or empty."
@@ -62,11 +84,16 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 download() {
-	curl -fsSL --proto '=https' --retry 3 -o "$2" "$netinst_url/$1" || fail "Unable to download $netinst_url/$1."
+	local show=-s
+	if [[ -n $live && $1 == *.iso ]]; then
+		show=--progress-bar
+	fi
+	curl -fSL "$show" --proto '=https' --retry 3 -o "$2" "$netinst_url/$1" || fail "Unable to download $netinst_url/$1."
 }
 
 # Debian's checksums, with a good signature by its stable images' key: VALIDSIG ends with the fingerprint of
 # the signing key's primary key.
+stage "Checking Debian's signed checksums of its stable images"
 download SHA256SUMS "$work/SHA256SUMS"
 download SHA256SUMS.sign "$work/SHA256SUMS.sign"
 gpg --batch --quiet --dearmor <"$here/debian-cd-key.asc" >"$work/key.gpg"
@@ -80,10 +107,16 @@ read -r sum netinst_name <<<"$listed"
 [[ $sum =~ ^[0-9a-f]{64}$ && $listed != *$'\n'* ]] ||
 	fail "Debian's checksums do not list one debian-VERSION-amd64-netinst.iso."
 netinst=${LINUX_TOOLBOX_NETINST:-$work/$netinst_name}
-[[ -n ${LINUX_TOOLBOX_NETINST:-} ]] || download "$netinst_name" "$netinst"
+if [[ -n ${LINUX_TOOLBOX_NETINST:-} ]]; then
+	stage "Checking $netinst against them"
+else
+	stage "Downloading $netinst_name"
+	download "$netinst_name" "$netinst"
+fi
 [[ $(sha256sum <"$netinst") == "$sum  -" ]] ||
 	fail "$netinst does not match Debian's signed checksum of $netinst_name, its current stable image."
 
+stage "Adding the answers and Tare's look to the installer"
 # The files that change, taken out of the image. md5sum.txt lists the image's files for its integrity check.
 changed=(/install.amd/initrd.gz /install.amd/gtk/initrd.gz /boot/grub/grub.cfg /boot/grub/theme/1 /boot/grub/theme/dark-1
 	/boot/grub/theme/hl_c.png /isolinux/gtk.cfg /isolinux/txt.cfg /isolinux/menu.cfg /isolinux/stdmenu.cfg
@@ -177,6 +210,7 @@ replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 # repositories and the files of the Flatpak remotes are here too: the scripts check each key's fingerprint, as
 # they do a key they download, so one that is replaced since stops the install the same way.
 # GH_TOKEN, when set, goes to api.github.com alone: without a login it allows 60 requests an hour per IP.
+stage "Downloading the toolbox's files: shell tools, prompt, keys and Flatpak remotes"
 mkdir "$work/downloads"
 save() {
 	local name config=''
@@ -262,6 +296,7 @@ update_lists() {
 		[[ -s $apt_dir/lists/$list ]] || fail "The package list ${list%%_*} did not download: $(tail -n 3 "$work/apt.log")"
 	done
 }
+stage "Reading the package lists of Debian testing, Mozilla and GitHub"
 printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing' 'Components: main non-free-firmware' \
 	"Signed-By: $debian_keyring" >"$apt_dir/sources/debian.sources"
 update_lists deb.debian.org_debian_dists_testing_InRelease
@@ -279,10 +314,12 @@ update_lists packages.mozilla.org_apt_dists_mozilla_InRelease cli.github.com_pac
 : >"$work/addresses"
 fetch_set() {
 	if ! apt-get --print-uris -qq -y install "$@" >>"$work/addresses" 2>"$work/apt.log" ||
-		! apt-get --download-only -qq -y install "$@" >/dev/null 2>>"$work/apt.log"; then
+		! apt-get --download-only -qq -y -o APT::Status-Fd=3 install "$@" 3>&1 >/dev/null 2>>"$work/apt.log" |
+		apt_progress; then
 		fail "Unable to download the packages: $(tail -n 3 "$work/apt.log")"
 	fi
 }
+stage "Downloading the packages of Debian testing for the image, about 1.5 GB"
 # shellcheck disable=SC2086 # one word per package
 fetch_set '?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop \
 	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${toolbox_packages[@]}"
@@ -295,6 +332,7 @@ if ! (cd "$apt_dir/cache/archives" && apt-get download --print-uris -qq gnome gn
 	apt-get download -qq gnome gnome-core >/dev/null) 2>"$work/apt.log"; then
 	fail "Unable to download gnome and gnome-core: $(tail -n 3 "$work/apt.log")"
 fi
+stage 'Indexing the packages'
 # Debian's packages go to the pool at the path they have on the mirror, the others to /linux-toolbox/apt under
 # the name apt gives them in its cache.
 disc=$work/disc
@@ -344,6 +382,7 @@ awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/
 shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/linux-toolbox/pool")
 [[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "The package pool has no GNOME Shell."
 shell_version=${BASH_REMATCH[1]}
+stage "Downloading GNOME's extensions for GNOME Shell $shell_version"
 for extension in "${extensions[@]}"; do
 	save "https://extensions.gnome.org/download-extension/$extension.shell-extension.zip?shell_version=$shell_version" ||
 		printf 'build-debian-iso: no release of %s for GNOME Shell %s: the install downloads it\n' "$extension" "$shell_version" >&2
@@ -367,6 +406,7 @@ mv "$work/downloads" "$disc/linux-toolbox/downloads"
 (cd "$disc" && find . -type f -exec md5sum {} +) >>"$work/iso/md5sum.txt"
 map+=(-map "$disc/pool" /pool -map "$disc/dists/$codename" "/dists/$codename" -map "$disc/linux-toolbox" /linux-toolbox
 	-map "$work/iso/md5sum.txt" /md5sum.txt)
+stage "Writing $output"
 rm -f -- "$output"
 xorriso -indev "$netinst" -outdev "$output" -rm_r "/dists/$stable" /dists/stable -- -rm "${stale[@]}" -- "${map[@]}" \
 	-boot_image any replay 2>"$work/xorriso.log" ||
