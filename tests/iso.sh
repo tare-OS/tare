@@ -644,7 +644,7 @@ EOF
 # scripts in both initrds, the menus naming the toolbox, and md5sum.txt up to date. curl serves a fake
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
-	local root="$test_dir/debian-iso" iso build output file kernel=6.12.117+deb13-amd64 sum name assets out
+	local root="$test_dir/debian-iso" iso build output file kernel=6.12.117+deb13-amd64 sum name assets out subtitle
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -772,8 +772,9 @@ EOF
 			'    linux    /install.amd/vmlinuz vga=788 speakup.synth=soft --- quiet ' '}'
 	}
 	grub_menu >"$iso/boot/grub/grub.cfg"
-	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' 'desktop-image: "/isolinux/splash.png"' >"$iso/boot/grub/theme/1"
-	echo 'title-text: "Debian GNU/Linux 13.8.0"' >"$iso/boot/grub/theme/dark-1"
+	subtitle='    + label {text = "Debian GNU/Linux UEFI Installer menu" font = "Sans 10"}'
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' 'desktop-image: "/isolinux/splash.png"' "$subtitle" >"$iso/boot/grub/theme/1"
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' "$subtitle" >"$iso/boot/grub/theme/dark-1"
 	printf '%s\n' 'label installgui' '	menu label ^Graphical install' \
 		'	append vga=788 initrd=/install.amd/gtk/initrd.gz --- quiet ' >"$iso/isolinux/gtk.cfg"
 	printf '%s\n' 'label install' '	menu label ^Install' '	kernel /install.amd/vmlinuz' \
@@ -974,11 +975,12 @@ EOF
 	diff -u <(printf '%s\n' 'menu title Tare installer, based on Debian' 'include stdmenu.cfg' 'include gtk.cfg' \
 		'include txt.cfg') "$root/out/isolinux/menu.cfg"
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' 'desktop-image: "/linux-toolbox/tare-menu.png"' \
-		'desktop-image-scale-method: "crop"' 'desktop-image-h-align: "right"' 'desktop-image-v-align: "bottom"') \
-		"$root/out/boot/grub/theme/1"
+		'desktop-image-scale-method: "crop"' 'desktop-image-h-align: "right"' 'desktop-image-v-align: "bottom"' \
+		'    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') "$root/out/boot/grub/theme/1"
 	cmp -s installers/tare-menu.png "$root/out/linux-toolbox/tare-menu.png"
 	grep -Fqx "$(md5sum <installers/tare-menu.png | cut -d' ' -f1)  ./linux-toolbox/tare-menu.png" "$root/out/md5sum.txt"
-	[[ $(<"$root/out/boot/grub/theme/dark-1") == 'title-text: "Tare, based on Debian testing"' ]]
+	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') \
+		"$root/out/boot/grub/theme/dark-1"
 	grep -Fqx '	menu label ^Install Tare' "$root/out/isolinux/gtk.cfg"
 	grep -Fqx '	menu label Install Tare in ^text mode' "$root/out/isolinux/txt.cfg"
 	grep -Fqx '	append vga=791 initrd=/install.amd/gtk/initrd.gz --- quiet ' "$root/out/isolinux/gtk.cfg"
@@ -1048,7 +1050,7 @@ EOF
 		[[ $output != *'/boot/grub/theme/1 no longer has a line like: title-text: "Debian GNU/Linux '* ]]; then
 		return 1
 	fi
-	echo 'title-text: "Debian GNU/Linux 13.8.0"' >"$iso/boot/grub/theme/1"
+	printf '%s\n' 'title-text: "Debian GNU/Linux 13.8.0"' "$subtitle" >"$iso/boot/grub/theme/1"
 	# So does a menu whose resolution is no longer set where it was.
 	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
 		[[ $output != *'/boot/grub/grub.cfg no longer has: set gfxmode=800x600'* ]]; then
@@ -1067,20 +1069,23 @@ EOF
 }
 
 # The boot test of the image: QEMU is a stand-in that draws what the image would show, as the pictures its monitor
-# is asked for: the menu, nothing while the kernel starts, then the installer, each at the resolution of its
-# firmware. MOCK_MENU=debian draws Debian's menu, with no brass; MOCK_INSTALLER is the installer's width.
+# is asked for: the menu, then the installer, each at the resolution of its firmware, with nothing in between
+# unless MOCK_BLANK says how many pictures of nothing, as a slow machine shows while the kernel starts.
+# MOCK_MENU=debian draws Debian's menu, with no brass; MOCK_INSTALLER is the installer's width.
 test_debian_boot() {
 	local root="$test_dir/debian-boot" output run firmware
 	mkdir -p "$root/bin"
 	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
 #!/usr/bin/env bash
 printf 'qemu %s\n' "$*" >>"$MOCK_LOG"
-# frame WIDTH HEIGHT BRASS LIGHT: a picture of that size, with so many pixels of brass and of white on dark.
+# frame WIDTH HEIGHT BRASS LIGHT [DOWN]: a picture of that size, with so many pixels of brass and of white on
+# dark. The brass is at the top, as the installer's banner has it, or DOWN pixels from there, as the menu's is.
 frame() {
 	printf 'P6\n%d %d\n255\n' "$1" "$2"
+	head -c $((${5:-0} * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
 	head -c $(($3 * 3)) /dev/zero | LC_ALL=C sed 's/\x00\x00\x00/\xe5\xa5\x0a/g'
 	head -c $(($4 * 3)) /dev/zero | LC_ALL=C tr '\0' '\377'
-	head -c $((($1 * $2 - $3 - $4) * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
+	head -c $((($1 * $2 - $3 - $4 - ${5:-0}) * 3)) /dev/zero | LC_ALL=C tr '\0' '\030'
 }
 uefi=
 [[ $* != *pflash* ]] || uefi=1
@@ -1094,8 +1099,8 @@ while read -r command file; do
 		if [[ -z $started ]]; then
 			brass=40000
 			[[ ${MOCK_MENU:-} != debian ]] || brass=0
-			if [[ -n $uefi ]]; then frame 1920 1080 "$brass" 8000; else frame 640 480 $((brass / 8)) 1000; fi
-		elif ((blank++ < 3)); then
+			if [[ -n $uefi ]]; then frame 1920 1080 "$brass" 8000 400000; else frame 640 480 $((brass / 8)) 1000 60000; fi
+		elif ((blank++ < ${MOCK_BLANK:-0})); then
 			frame 640 480 0 0
 		elif [[ -n $uefi ]]; then
 			frame "${MOCK_INSTALLER:-1920}" 1080 50000 30000
@@ -1124,7 +1129,6 @@ EOF
 	for firmware in uefi bios; do
 		[[ $(head -n 2 "$root/out/$firmware-menu.ppm" | tail -n 1) == @(1920 1080|640 480) ]]
 		[[ $(head -n 2 "$root/out/$firmware-installer.ppm" | tail -n 1) == @(1920 1080|1024 768) ]]
-		[[ ! -e $root/out/$firmware-start.ppm ]]
 	done
 	# The image is the machine's disc, the one thing it has; UEFI is OVMF's firmware, with a copy of its settings.
 	[[ $(grep -c "^qemu .* -nic none .* -cdrom $root/tare.iso -boot d -monitor stdio" "$root/log") == 2 ]]

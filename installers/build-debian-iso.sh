@@ -3,8 +3,8 @@
 # netinst image of Debian's stable release, whose installer is released as one tested piece, with
 # debian-preseed.cfg as the installer's own answers (preseed.cfg in both of its initrds, read before the network
 # starts), debian-hooks.sh, debian-late.sh and install.sh beside it in /linux-toolbox, and boot menus that name
-# the toolbox. The image no longer says that it can install the base system itself, so the installer takes all of
-# the new system from the mirror, in the suite the answers name: testing. The graphical installer gets GNOME's
+# the toolbox. In place of the stable release's packages the image has those of the new system (the package
+# pool, below), so the installer takes all of it from the image, with no mirror. The graphical installer gets GNOME's
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
 # tare-*.png files beside this script, drawn from tare-logo.svg). The menu and the installer take the screen's
@@ -195,6 +195,10 @@ replace /boot/grub/grub.cfg "menuentry --hotkey=g 'Graphical install'" "menuentr
 replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Tare in text mode'"
 retitle /boot/grub/theme/1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
 retitle /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
+# The line under that title, which the BIOS menu has as its title.
+for theme in 1 dark-1; do
+	replace "/boot/grub/theme/$theme" 'text = "Debian GNU/Linux UEFI Installer menu"' 'text = "Installer menu (UEFI mode)"'
+done
 replace /isolinux/gtk.cfg 'menu label ^Graphical install' "menu label ^$title"
 replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Tare in ^text mode'
 retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Tare installer, based on Debian'
@@ -292,9 +296,9 @@ done
 # The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror
 # has them while the image is built, in /pool beside the installer's own, with an index of their own in
 # /dists/CODENAME under the label linux-toolbox-disc. The installer takes its base system from there
-# (/.disk/base_installable), and apt the rest: debian-hooks.sh puts the disc before the mirror while it
-# installs, so that the mirror gives only what the disc does not have (drivers for other hardware, other
-# languages) and nothing is upgraded meanwhile; with no network, everything comes from the disc. apt downloads
+# (/.disk/base_installable), and apt the rest: debian-hooks.sh turns Debian's mirror off while it installs, so
+# that everything comes from the disc, with a network and without one, and nothing is upgraded meanwhile. What
+# the disc does not have (another language's dictionaries and translations) waits for the new system. apt downloads
 # the packages and checks them against Debian's signed index; the image's own index is not signed, which the
 # installer allows of a disc, and the image as a whole has its SHA-256 beside it. Firefox and gh, from Mozilla's
 # and GitHub's repositories, go to /linux-toolbox/apt with those repositories' lists, which debian-hooks.sh

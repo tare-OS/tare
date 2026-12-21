@@ -61,8 +61,10 @@ find_ovmf() {
 }
 
 # What a picture shows, from one pixel in four: its width and height, and how many of 100,000 pixels are Tare's
-# brass (#e5a50a, give or take what a screen of 65,536 colours makes of it), dark, and light. QEMU writes a PPM:
-# three lines of text, then three bytes a pixel. A picture that is not whole gives nothing.
+# brass (#e5a50a, give or take what a screen of 65,536 colours makes of it), dark, and light, and how many are
+# brass in the strip at its top, a fortieth and a half of its height, where the installer has the mark of its
+# banner and the menu has nothing. QEMU writes a PPM: three lines of text, then three bytes a pixel. A picture
+# that is not whole gives nothing.
 header=0 width=0 height=0
 whole() {
 	[[ -s $1 ]] || return 1
@@ -74,11 +76,17 @@ look() {
 	whole "$1" || return 1
 	od -An -v -tu1 -w12 -j "$header" "$1" | LC_ALL=C awk -v width="$width" -v height="$height" '
 		{
-			if ($1 > 205 && $2 > 140 && $2 < 190 && $3 < 45) brass++
+			if ($1 > 205 && $2 > 140 && $2 < 190 && $3 < 45) {
+				brass++
+				if ((NR - 1) * 160 < width * height * 3) mark++
+			}
 			if ($1 < 64 && $2 < 64 && $3 < 64) dark++
 			else if ($1 > 200 && $2 > 200 && $3 > 200) light++
 		}
-		END { if (NR) printf "%d %d %d %d %d\n", width, height, 100000 * brass / NR, 100000 * dark / NR, 100000 * light / NR }'
+		END {
+			if (NR) printf "%d %d %d %d %d %d\n", width, height, 100000 * brass / NR, 100000 * dark / NR,
+				100000 * light / NR, 100000 * mark / NR
+		}'
 }
 
 # The machine's screen, as a picture, asked of QEMU's monitor.
@@ -92,17 +100,17 @@ shoot() {
 }
 
 # wait_for NAME SECONDS CHECK: a picture every few seconds until CHECK says yes of what it shows (look, in
-# width, height, brass, dark and light), then one more, a moment later, for the screen to be drawn whole, which
+# width, height, brass, dark, light and mark), then one more, a moment later, for the screen to be drawn whole, which
 # must say yes too. That one is the picture kept.
 wait_for() {
-	local name=$1 seconds=$((($2 * patience + 99) / 100)) check=$3 start=$SECONDS seen='' width height brass dark light
+	local name=$1 seconds=$((($2 * patience + 99) / 100)) check=$3 start=$SECONDS seen='' width height brass dark light mark
 	while ((SECONDS - start < seconds)); do
 		kill -0 "$qemu_pid" 2>/dev/null || fail "$firmware: QEMU stopped: $(tail -n 3 "$work/qemu.log")"
 		shoot "$work/frame.ppm"
-		if seen=$(look "$work/frame.ppm") && read -r width height brass dark light <<<"$seen" && "$check"; then
+		if seen=$(look "$work/frame.ppm") && read -r width height brass dark light mark <<<"$seen" && "$check"; then
 			sleep 3
 			shoot "$out/$firmware-$name.ppm"
-			if seen=$(look "$out/$firmware-$name.ppm") && read -r width height brass dark light <<<"$seen" && "$check"; then
+			if seen=$(look "$out/$firmware-$name.ppm") && read -r width height brass dark light mark <<<"$seen" && "$check"; then
 				printf 'boot-test: %s: the %s is %sx%s, with %s.%s%% brass and %s%% dark\n' "$firmware" "$name" "$width" \
 					"$height" "$((brass / 1000))" "$(((brass % 1000) / 100))" "$((dark / 1000))"
 				return 0
@@ -111,7 +119,7 @@ wait_for() {
 		sleep 2
 	done
 	[[ ! -s $work/frame.ppm ]] || cp "$work/frame.ppm" "$out/$firmware-$name.ppm"
-	fail "$firmware: no $name after $seconds seconds; the screen then, if any (${seen:-nothing}: width, height, and brass, dark and light of 100,000), is $out/$firmware-$name.ppm."
+	fail "$firmware: no $name after $seconds seconds; the screen then, if any (${seen:-nothing}: width, height, and brass, dark, light and the banner's brass of 100,000), is $out/$firmware-$name.ppm."
 }
 
 # The menu: at least as wide as the image asks for, mostly Tare's dark ground, with the chosen entry in brass
@@ -119,14 +127,11 @@ wait_for() {
 is_menu() {
 	((width >= menu_width && dark > 50000 && brass > 300 && light > 50))
 }
-# Between the two the screen has no brass on it: the kernel starts with no messages.
-is_gone() {
-	((brass == 0))
-}
 # The installer: at least as wide as the image asks for, on the dark ground (Debian's is light), with the brass
-# of the banner's mark and of the list's chosen line, and light text.
+# of the banner's mark at its top, which the menu does not have, and light text. That mark is what tells the two
+# apart: with a fast machine the installer is there seconds after the menu, with nothing to see in between.
 is_installer() {
-	((width >= installer_width && dark > 50000 && brass > 20 && light > 300))
+	((width >= installer_width && dark > 50000 && mark > 5 && light > 300))
 }
 
 for firmware; do
@@ -152,8 +157,6 @@ for firmware; do
 	exec {monitor}>&"${VM[1]}"
 	wait_for menu 120 is_menu
 	printf 'sendkey ret\n' >&"$monitor"
-	wait_for start 60 is_gone
-	rm -f "$out/$firmware-start.ppm"
 	wait_for installer 300 is_installer
 	printf 'quit\n' >&"$monitor"
 	wait "$qemu_pid" 2>/dev/null || true
