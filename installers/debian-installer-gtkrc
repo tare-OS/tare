@@ -27,31 +27,33 @@ style "linux-toolbox-dark"
 	{
 		radius			= 5.0
 		colorize_scrollbar	= FALSE
-		focus_color		= "#78aeed"
+		focus_color		= "#f5c211"
 	}
 
+	# The accent is Tare's brass, #e5a50a, as in its mark (tare-logo.svg). White does not show on it, so what is
+	# selected has dark text; a selection in a list without the focus has a darker brass, and keeps white.
 	fg[NORMAL]		= "#ffffff"
 	fg[PRELIGHT]		= "#ffffff"
-	fg[SELECTED]		= "#ffffff"
+	fg[SELECTED]		= "#1e1e1e"
 	fg[ACTIVE]		= "#ffffff"
 	fg[INSENSITIVE]		= "#7d7d7d"
 
 	bg[NORMAL]		= "#242424"
 	bg[PRELIGHT]		= "#3a3a3a"
-	bg[SELECTED]		= "#3584e4"
+	bg[SELECTED]		= "#e5a50a"
 	bg[INSENSITIVE]		= "#242424"
 	bg[ACTIVE]		= "#303030"
 
 	base[NORMAL]		= "#1e1e1e"
-	base[PRELIGHT]		= "#3584e4"
-	base[ACTIVE]		= "#1c5fb0"
-	base[SELECTED]		= "#3584e4"
+	base[PRELIGHT]		= "#e5a50a"
+	base[ACTIVE]		= "#8a6406"
+	base[SELECTED]		= "#e5a50a"
 	base[INSENSITIVE]	= "#2a2a2a"
 
 	text[NORMAL]		= "#ffffff"
-	text[PRELIGHT]		= "#ffffff"
+	text[PRELIGHT]		= "#1e1e1e"
 	text[ACTIVE]		= "#ffffff"
-	text[SELECTED]		= "#ffffff"
+	text[SELECTED]		= "#1e1e1e"
 	text[INSENSITIVE]	= "#7d7d7d"
 }
 

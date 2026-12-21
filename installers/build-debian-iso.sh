@@ -5,8 +5,10 @@
 # starts), debian-hooks.sh, debian-late.sh and install.sh beside it in /linux-toolbox, and boot menus that name
 # the toolbox. The image no longer says that it can install the base system itself, so the installer takes all of
 # the new system from the mirror, in the suite the answers name: testing. The graphical installer gets GNOME's
-# font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE) and
-# dark colours. Debian's signed boot loader and kernel stay as they are, so Secure Boot still starts it.
+# font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
+# dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
+# tare-*.png files beside this script, drawn from tare-logo.svg). Debian's signed boot loader and kernel stay as
+# they are, so Secure Boot still starts it.
 # The toolbox's own small downloads (shell tools, prompt, GNOME's extensions) are on the image as well, in
 # /linux-toolbox/downloads, for the install to take in place of the network.
 #
@@ -21,7 +23,7 @@ readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
 # The Debian CD signing key, which signs the stable release's images, as https://www.debian.org/CD/verify lists
 # it; the key itself is debian-cd-key.asc, beside this script.
 readonly cd_key_fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
-readonly title='Install Linux Toolbox'
+readonly title='Install Tare'
 # What the image carries of the toolbox's own downloads. The shell tools, as install-shell-tools.sh asks GitHub
 # for them: the maker's repository, and the pattern of the one file of its latest release, for amd64.
 readonly release_tools=('koalaman/shellcheck \.linux\.x86_64\.tar\.gz$'
@@ -71,7 +73,8 @@ netinst=${LINUX_TOOLBOX_NETINST:-$work/$netinst_name}
 
 # The files that change, taken out of the image. md5sum.txt lists the image's files for its integrity check.
 changed=(/install.amd/initrd.gz /install.amd/gtk/initrd.gz /boot/grub/grub.cfg /boot/grub/theme/1 /boot/grub/theme/dark-1
-	/isolinux/gtk.cfg /isolinux/txt.cfg /isolinux/menu.cfg)
+	/boot/grub/theme/hl_c.png /isolinux/gtk.cfg /isolinux/txt.cfg /isolinux/menu.cfg /isolinux/stdmenu.cfg
+	/isolinux/splash.png)
 extract=()
 for file in "${changed[@]}" /md5sum.txt; do
 	mkdir -p "$work/iso${file%/*}"
@@ -94,11 +97,16 @@ cp "$install_sh" "$work/payload/linux-toolbox/install.sh"
 files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
 # DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
+# Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme.
 look=(etc/fonts/conf.d/30-linux-toolbox.conf usr/share/fonts/truetype/adwaita
-	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc)
+	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc
+	usr/share/graphics/logo_debian.png usr/share/graphics/logo_debian_dark.png)
 mkdir -p "$work/payload/etc/fonts/conf.d" "$work/payload/etc/gtk-2.0" "$work/payload/usr/share/fonts/truetype/adwaita"
 cp "$here/debian-installer-fonts.conf" "$work/payload/etc/fonts/conf.d/30-linux-toolbox.conf"
 cp "$here/AdwaitaSans-Regular.ttf" "$work/payload/usr/share/fonts/truetype/adwaita/"
+mkdir -p "$work/payload/usr/share/graphics"
+cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian.png"
+cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian_dark.png"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
 	kernel=$(cpio --quiet -t <"$work/initrd" | sed -n 's#^\(usr/\)\{0,1\}lib/modules/\([^/]*\)$#\2#p' | sort -u)
@@ -110,13 +118,15 @@ for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 		[[ $gtkrc == *gtk-theme-name* && $gtkrc == *gtk-font-name* ]] ||
 			fail "$initrd no longer has /etc/gtk-2.0/gtkrc with its theme and font."
 		printf '%s\n' "$gtkrc" "$(<"$here/debian-installer-gtkrc")" >"$work/payload/etc/gtk-2.0/gtkrc"
+		grep -Fqx usr/share/graphics/logo_debian.png < <(cpio --quiet -t <"$work/initrd") ||
+			fail "$initrd no longer has its banner, /usr/share/graphics/logo_debian.png."
 		added+=("${look[@]}")
 	fi
 	(cd "$work/payload" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
 	gzip -9nc "$work/initrd" >"$work/iso$initrd"
 done
 
-# The boot menus name the toolbox. Each text must be there as it is in Debian's image, or the build stops.
+# The boot menus name Tare. Each text must be there as it is in Debian's image, or the build stops.
 replace() {
 	local file=$work/iso$1 text
 	text=$(<"$file")
@@ -130,12 +140,20 @@ retitle() {
 	sed -E -i "s#^($2)\$#$3#" "$work/iso$1"
 }
 replace /boot/grub/grub.cfg "menuentry --hotkey=g 'Graphical install'" "menuentry --hotkey=g '$title'"
-replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Linux Toolbox in text mode'"
-retitle /boot/grub/theme/1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Linux Toolbox, based on Debian testing"'
-retitle /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Linux Toolbox, based on Debian testing"'
+replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Tare in text mode'"
+retitle /boot/grub/theme/1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
+retitle /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
 replace /isolinux/gtk.cfg 'menu label ^Graphical install' "menu label ^$title"
-replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Linux Toolbox in ^text mode'
-retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Linux Toolbox installer, based on Debian'
+replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Tare in ^text mode'
+retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Tare installer, based on Debian'
+# Their look: Tare's background, which both menus show (GRUB's theme and grub.cfg name the BIOS menu's file),
+# and brass with dark text for the chosen entry, in place of Debian's blue with white. Colours are #AARRGGBB.
+for file in /isolinux/splash.png /boot/grub/theme/hl_c.png; do
+	[[ -s $work/iso$file ]] || fail "$netinst_name no longer has $file."
+done
+cp "$here/tare-splash.png" "$work/iso/isolinux/splash.png"
+cp "$here/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
+replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 
 # The toolbox's own downloads, made now and put on the image in /linux-toolbox/downloads, so that an install
 # takes them from there and not from the network: the shell tools, the prompt and GNOME's extensions, some 20 MB.
