@@ -1,0 +1,42 @@
+
+# Linux Toolbox: dark colours for the graphical installer, over the colours of Debian's theme. Debian's own dark
+# theme (theme=dark) is its high-contrast one, with large print and the MATE desktop, so it is not used here.
+# build-debian-iso.sh adds these lines to /etc/gtk-2.0/gtkrc of the installer.
+style "linux-toolbox-dark"
+{
+	fg[NORMAL]		= "#ffffff"
+	fg[PRELIGHT]		= "#ffffff"
+	fg[SELECTED]		= "#ffffff"
+	fg[ACTIVE]		= "#ffffff"
+	fg[INSENSITIVE]		= "#7d7d7d"
+
+	bg[NORMAL]		= "#242424"
+	bg[PRELIGHT]		= "#3a3a3a"
+	bg[SELECTED]		= "#3584e4"
+	bg[INSENSITIVE]		= "#242424"
+	bg[ACTIVE]		= "#303030"
+
+	base[NORMAL]		= "#1e1e1e"
+	base[PRELIGHT]		= "#3584e4"
+	base[ACTIVE]		= "#1c5fb0"
+	base[SELECTED]		= "#3584e4"
+	base[INSENSITIVE]	= "#2a2a2a"
+
+	text[NORMAL]		= "#ffffff"
+	text[PRELIGHT]		= "#ffffff"
+	text[ACTIVE]		= "#ffffff"
+	text[SELECTED]		= "#ffffff"
+	text[INSENSITIVE]	= "#7d7d7d"
+}
+
+style "linux-toolbox-dark-button" = "linux-toolbox-dark"
+{
+	bg[NORMAL]		= "#383838"
+	bg[PRELIGHT]		= "#474747"
+	bg[ACTIVE]		= "#2c2c2c"
+	bg[INSENSITIVE]		= "#2c2c2c"
+}
+
+widget_class "*" style "linux-toolbox-dark"
+widget_class "*<GtkButton>" style "linux-toolbox-dark-button"
+widget_class "*<GtkButton>.*" style "linux-toolbox-dark-button"

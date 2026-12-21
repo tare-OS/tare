@@ -7,14 +7,13 @@ set -eu
 toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 pin=/etc/apt/preferences.d/linux-toolbox-installer.pref
-first_login=/usr/local/libexec/linux-toolbox/first-login
 first_boot=/usr/local/libexec/linux-toolbox/first-boot
 
 # The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, and small utilities. Connections stays. Tecla, the on-screen keyboard,
-# stays too: GNOME Shell depends on it.
+# documents, the Orca screen reader, small utilities, and Firefox ESR, in whose place the toolbox installs
+# Mozilla's Firefox. Connections stays. Tecla, the on-screen keyboard, stays too: GNOME Shell depends on it.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
-leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour"
+leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour firefox-esr"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
@@ -143,64 +142,57 @@ if [ -n "$formats" ]; then
 		LC_MEASUREMENT="$formats" LC_NAME="$formats" LC_ADDRESS="$formats" LC_TELEPHONE="$formats"
 fi
 
-# The toolbox: its system part now, as root, and once more at the first start, for what cannot run inside the
-# installer; its user part at each user's first login, as that user, with the same install.sh. Git setup asks
-# questions, so it waits for a run of install.sh by hand.
+# The toolbox, from the release's install.sh: its image part now, as root, and once more at the first start, for
+# what cannot run inside the installer. The image part is the system part of the items below, with their settings
+# (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login to do. The other
+# items, and Git setup, wait for a run of install.sh by hand.
+items='packages shell prompt firefox vscode libreoffice software-next software gnome extensions look boot'
 install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
 rm -f /tmp/linux-toolbox-install.sh
-mkdir -p "${first_login%/*}"
-cat >"$first_login" <<EOF
-#!/bin/sh
-# Linux Toolbox: the user part of the setup, once, at your first login after the automated Debian install
-# (written by debian-late.sh). /etc/xdg/autostart/linux-toolbox-first-login.desktop starts it.
-state=\${XDG_STATE_HOME:-\$HOME/.local/state}/linux-toolbox
-[ ! -e "\$state/first-login-done" ] || exit 0
-mkdir -p "\$state"
-notify() {
-	gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \\
-		--method org.freedesktop.Notifications.Notify 'Linux Toolbox' 0 '' "\$1" "\$2" '[]' '{}' 0 >/dev/null 2>&1 || true
-}
-[ ! -e /var/log/linux-toolbox/first-boot.failed ] ||
-	notify 'System setup did not finish' 'See /var/log/linux-toolbox/first-boot.log, then run install.sh again.'
-notify 'Finishing the setup' 'Your settings, extensions and tools are being set up. This takes a few minutes.'
-if LINUX_TOOLBOX_PART=user LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_SCOPE=full \\
-	bash $toolbox >"\$state/first-login.log" 2>&1 </dev/null; then
-	touch "\$state/first-login-done"
-	notify 'Setup finished' 'Log out and back in to start the GNOME extensions. To sign in to GitHub, run install.sh with Git setup ticked.'
-else
-	notify 'Setup did not finish' "See \$state/first-login.log. It tries again at your next login."
-fi
-EOF
-chmod 755 "$first_login"
-cat >/etc/xdg/autostart/linux-toolbox-first-login.desktop <<EOF
-[Desktop Entry]
-Type=Application
-Name=Linux Toolbox first-login setup
-Exec=$first_login
-OnlyShowIn=GNOME;
-NoDisplay=true
-X-GNOME-Autostart-Delay=5
-EOF
-# The system part once more at the first start, before the login screen: inside the installer, Linux does not let
-# Flatpak set up the sandbox that Software Next needs. Steps that are done already pass quickly.
+mkdir -p "${first_boot%/*}"
+# At the first start, before the login screen: inside the installer, Linux does not let Flatpak set up the
+# sandbox that Software Next needs. Steps that are done already pass quickly.
 cat >"$first_boot" <<EOF
 #!/bin/sh
-# Linux Toolbox: the system part of the setup once more, at the first start after the automated Debian install
+# Linux Toolbox: the image part of the setup once more, at the first start after the automated Debian install
 # (written by debian-late.sh), for what cannot run inside the installer. linux-toolbox-first-boot.service starts
-# it, once, before the login screen; a failure is left for the first login to report.
-systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
-plymouth display-message --text='Finishing the setup...' 2>/dev/null || true
-if LINUX_TOOLBOX_PART=system LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_SCOPE=full \\
-	bash $toolbox >/var/log/linux-toolbox/first-boot.log 2>&1 </dev/null; then
-	rm -f /var/log/linux-toolbox/first-boot.failed
+# it before the login screen, and the boot screen names each step. A run that fails is tried again at the next
+# start, three times in all.
+log=/var/log/linux-toolbox/first-boot.log
+tries=/var/lib/linux-toolbox/first-boot-tries
+mkdir -p "\${tries%/*}"
+count=\$((\$(cat "\$tries" 2>/dev/null || echo 0) + 1))
+echo "\$count" >"\$tries"
+: >"\$log"
+say() {
+	plymouth display-message --text="\$1" 2>/dev/null || true
+}
+say 'Finishing the setup...'
+(
+	shown=
+	while sleep 2; do
+		step=\$(sed -n 's/^.*INFO[^]]*\\][^ ]* \\([0-9][0-9]*\\)\\/\\([0-9][0-9]*\\) \\(.*\\)\$/Finishing the setup: \\3 (\\1 of \\2)/p' "\$log" | tail -n 1)
+		if [ -n "\$step" ] && [ "\$step" != "\$shown" ]; then
+			say "\$step"
+			shown=\$step
+		fi
+	done
+) &
+watcher=\$!
+if LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS='$items' \\
+	bash $toolbox >>"\$log" 2>&1 </dev/null; then
+	rm -f /var/log/linux-toolbox/first-boot.failed "\$tries"
+	systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
 else
 	touch /var/log/linux-toolbox/first-boot.failed
+	[ "\$count" -lt 3 ] || systemctl disable linux-toolbox-first-boot.service 2>/dev/null || true
 fi
+kill "\$watcher" 2>/dev/null || true
 EOF
 chmod 755 "$first_boot"
 cat >/etc/systemd/system/linux-toolbox-first-boot.service <<EOF
 [Unit]
-Description=Linux Toolbox: finish the system setup after the automated install
+Description=Linux Toolbox: finish the setup after the automated install
 Wants=network-online.target
 After=network-online.target
 Before=display-manager.service
@@ -217,7 +209,7 @@ WantedBy=multi-user.target
 EOF
 systemctl enable linux-toolbox-first-boot.service
 mkdir -p /var/log/linux-toolbox
-LINUX_TOOLBOX_PART=system LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_SCOPE=full \
+HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
 	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null
 
 rm -f -- "$0"

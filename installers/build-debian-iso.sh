@@ -2,8 +2,9 @@
 # Linux Toolbox: build the installer image for Debian testing with the toolbox's answers inside it. It is
 # Debian's weekly netinst image with debian-preseed.cfg as the installer's own answers (preseed.cfg in both of
 # its initrds, read before the network starts), debian-hooks.sh, debian-late.sh and install.sh beside it in
-# /linux-toolbox, and boot menus that name the toolbox. Debian's signed boot loader and kernel stay as they are, so Secure Boot
-# still starts it.
+# /linux-toolbox, and boot menus that name the toolbox. The graphical installer gets GNOME's font (Adwaita Sans,
+# AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE) and dark colours.
+# Debian's signed boot loader and kernel stay as they are, so Secure Boot still starts it.
 #
 # Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
 #   INSTALL_SH  the release's install.sh, from bash bundle
@@ -71,11 +72,25 @@ mkdir -p "$work/payload/linux-toolbox"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
 cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/linux-toolbox/"
 cp "$install_sh" "$work/payload/linux-toolbox/install.sh"
+files=(preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh linux-toolbox/debian-late.sh linux-toolbox/install.sh)
+# For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
+# DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
+look=(etc/fonts/conf.d/30-linux-toolbox.conf usr/share/fonts/truetype/adwaita
+	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc)
+mkdir -p "$work/payload/etc/fonts/conf.d" "$work/payload/etc/gtk-2.0" "$work/payload/usr/share/fonts/truetype/adwaita"
+cp "$here/debian-installer-fonts.conf" "$work/payload/etc/fonts/conf.d/30-linux-toolbox.conf"
+cp "$here/AdwaitaSans-Regular.ttf" "$work/payload/usr/share/fonts/truetype/adwaita/"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
-	(cd "$work/payload" && printf '%s\n' preseed.cfg linux-toolbox linux-toolbox/debian-hooks.sh \
-		linux-toolbox/debian-late.sh linux-toolbox/install.sh |
-		cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
+	added=("${files[@]}")
+	if [[ $initrd == */gtk/* ]]; then
+		gtkrc=$(cpio --quiet -i --to-stdout etc/gtk-2.0/gtkrc <"$work/initrd")
+		[[ $gtkrc == *gtk-theme-name* && $gtkrc == *gtk-font-name* ]] ||
+			fail "$initrd no longer has /etc/gtk-2.0/gtkrc with its theme and font."
+		printf '%s\n' "$gtkrc" "$(<"$here/debian-installer-gtkrc")" >"$work/payload/etc/gtk-2.0/gtkrc"
+		added+=("${look[@]}")
+	fi
+	(cd "$work/payload" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
 	gzip -9nc "$work/initrd" >"$work/iso$initrd"
 done
 
