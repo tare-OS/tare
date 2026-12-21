@@ -5,13 +5,13 @@
 #   early     as the installer starts (preseed/early_command): has the installer run "packages" below
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps the
 #             toolbox leaves out
-#   late      at the end (preseed/late_command): debian-late.sh in the new system, each step of the toolbox
-#             named under the installer's progress bar
+#   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
+#             desktop..." under the installer's progress bar
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/linux-toolbox
 hook=/usr/lib/pre-pkgsel.d/10linux-toolbox
-system_log=/target/var/log/linux-toolbox/system.log
+templates=/tmp/linux-toolbox.templates
 
 log() {
 	logger -t linux-toolbox "$1"
@@ -36,21 +36,22 @@ packages() {
 	fi
 }
 
-# The text under the progress bar of the installer's last stage. Its "Running ${SCRIPT}..." text is the only
-# one there with a part to fill in; starting a bar of our own would end the installer's.
+# The text under the progress bar of the installer's last stage: a text of our own, which the installer has to
+# be given first. Starting a bar of our own would end the installer's, so only its text changes. Without our
+# text, the installer's "Running ${SCRIPT}..." is the only one there with a part to fill in. The install goes
+# on whatever happens here.
 progress() {
-	db_subst finish-install/progress/fallback SCRIPT "$1" || true
+	printf '%s\n' 'Template: linux-toolbox/progress/setup' 'Type: text' \
+		'Description: Setting up the desktop...' >"$templates" || true
+	if debconf-loadtemplate linux-toolbox "$templates" && db_progress INFO linux-toolbox/progress/setup; then
+		return 0
+	fi
+	db_subst finish-install/progress/fallback SCRIPT 'the desktop setup' || true
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/16 Firefox"), reworded.
-current_step() {
-	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/Linux Toolbox: \3 (\1 of \2)/p' \
-		"$system_log" 2>/dev/null | tail -n 1
-}
-
-# What in-target does, with the script in the background and this shell alone talking to the installer: the
-# script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines.
+# What in-target does: the script gets no way to answer the installer (no input, and descriptor 3 closed), so
+# this shell alone talks to it. The script's exit code is this one's.
 late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
@@ -63,21 +64,10 @@ late() {
 		log 'Unable to prepare the new system: debian-late.sh did not run'
 		exit 1
 	fi
-	progress 'Linux Toolbox'
-	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
-		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
-	pid=$!
-	shown=
-	while kill -0 "$pid" 2>/dev/null; do
-		step=$(current_step)
-		if [ -n "$step" ] && [ "$step" != "$shown" ]; then
-			progress "$step"
-			shown=$step
-		fi
-		sleep 2
-	done
+	progress
 	code=0
-	wait "$pid" || code=$?
+	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
+		LINUX_TOOLBOX_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- || code=$?
 	chroot_cleanup
 	exit "$code"
 }
