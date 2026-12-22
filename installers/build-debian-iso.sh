@@ -11,8 +11,8 @@
 # own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
 # boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
 # starts it. The menus have three entries: the install, the install in text mode and the rescue mode.
-# The desktop setup's own small downloads (keys, GNOME's extensions) are on the image as well, in /tare/downloads, for
-# the install to take in place of the network.
+# The desktop setup's own small downloads (keys, GNOME's extensions, Tare's icons) are on the image as well, in
+# /tare/downloads, for the install to take in place of the network.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
@@ -260,10 +260,10 @@ replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
 # The setup's own downloads, made now and put on the image in /tare/downloads, so that an install
 # takes them from there and not from the network: the signing keys of the package repositories, the files of the
-# Flatpak remotes and GNOME's extensions. Each file is named by the SHA-256 of its address, which is how install.sh
-# looks for it; index.txt lists them. An address that is not here is downloaded by the install as ever. The scripts
+# Flatpak remotes, Tare's icons and GNOME's extensions. Each file is named by the SHA-256 of its address, which is how
+# install.sh looks for it; index.txt lists them. An address that is not here is downloaded by the install as ever. The scripts
 # check each key's fingerprint, as they do that of a key they download.
-stage "Downloading the setup's files: keys and Flatpak remotes"
+stage "Downloading the setup's files: keys, Flatpak remotes and Tare's icons"
 mkdir "$work/downloads"
 save() {
 	local name
@@ -277,6 +277,15 @@ for url in https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.git
 	https://dl.flatpark.org/flatpark.flatpakrepo; do
 	save "$url" || fail "Unable to download $url."
 done
+# Tare's icons, the release that install.sh names, with the checksum it will ask for.
+icons_address='' icons_sha256=''
+# shellcheck disable=SC1090 # the three lines of install.sh
+source <(grep -E '^icons_(version|sha256|address)=' "$here/install.sh")
+[[ -n $icons_address && -n $icons_sha256 ]] || fail "install.sh no longer names the release of Tare's icons."
+save "$icons_address" || fail "Unable to download $icons_address."
+sum=$(printf '%s' "$icons_address" | sha256sum)
+[[ $(sha256sum <"$work/downloads/${sum%% *}") == "$icons_sha256  -" ]] ||
+	fail "${icons_address##*/} does not have the SHA-256 checksum in install.sh."
 
 ### The package pool
 # The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror

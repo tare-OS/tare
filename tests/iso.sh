@@ -687,7 +687,7 @@ EOF
 # scripts in both initrds, the menus naming the setup, and md5sum.txt up to date. curl serves a fake
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
-	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle
+	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle icons
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -907,14 +907,22 @@ EOF
 		{dhruva@narkagni,appindicatorsupport@rgcjonas.gmail.com,Bluetooth-Battery-Meter@maniacx.github.com,no-overview@fthx}'.shell-extension.zip?shell_version=51'; do
 		echo "the file $file" >"$root/cd/$file"
 	done
+	# And the release of Tare's icons that install.sh names: the build is of a copy of this tree, whose install.sh
+	# has the checksum of the stand-in for it.
+	icons=tare-theme-$(sed -n 's/^icons_version=//p' installers/install.sh).tar.gz
+	echo "Tare's icons" >"$root/cd/$icons"
+	mkdir "$root/tree"
+	cp -R installers logos "$root/tree/"
+	sum=$(sha256sum <"$root/cd/$icons")
+	sed -i "s/^icons_sha256=.*/icons_sha256=${sum%% *}/" "$root/tree/installers/install.sh"
 	build=(env PATH="$root/bin:$PATH" MOCK_CD="$root/cd" MOCK_ISO="$iso" MOCK_OUT="$root/out" MOCK_LOG="$root/log"
 		TARE_NETINST="$root/netinst.iso" TARE_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
-		bash installers/build-debian-iso.sh "$root/out.iso")
+		bash "$root/tree/installers/build-debian-iso.sh" "$root/out.iso")
 	output=$(MOCK_SIG=good "${build[@]}" 2>"$root/notices")
 	# Each stage as it starts, and the one notice.
 	diff -u <(printf 'build-debian-iso: %s\n' "Checking Debian's signed checksums of its stable images..." \
 		"Checking $root/netinst.iso against them..." "Adding the answers and Tare's look to the installer..." \
-		"Downloading the setup's files: keys and Flatpak remotes..." \
+		"Downloading the setup's files: keys, Flatpak remotes and Tare's icons..." \
 		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
 		'Downloading the packages of Debian testing for the image, about 1.2 GB...' \
 		'Downloading the packages of every language, about 0.5 GB...' 'Indexing the packages...' \
@@ -998,12 +1006,14 @@ https://extensions.gnome.org/download-extension/Bluetooth-Battery-Meter@maniacx.
 https://extensions.gnome.org/download-extension/appindicatorsupport@rgcjonas.gmail.com.shell-extension.zip?shell_version=51
 https://extensions.gnome.org/download-extension/dhruva@narkagni.shell-extension.zip?shell_version=51
 https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51
+https://github.com/tare-OS/tare-theme/releases/download/v1.1.0/tare-theme-1.1.0.tar.gz
 https://packages.microsoft.com/keys/microsoft.asc
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 10 ]]
-	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 10 ]]
+	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 11 ]]
+	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 11 ]]
 	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
+		"https://github.com/tare-OS/tare-theme/releases/download/v1.1.0/$icons" \
 		'https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51'; do
 		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
 		grep -Fqx "$name  $file" "$root/out/tare/downloads/index.txt"
@@ -1022,7 +1032,7 @@ EOF
 		cmp -s installers/debian-preseed.cfg "$root/initrd/preseed.cfg"
 		cmp -s installers/debian-hooks.sh "$root/initrd/tare/debian-hooks.sh"
 		cmp -s installers/debian-late.sh "$root/initrd/tare/debian-late.sh"
-		cmp -s installers/install.sh "$root/initrd/tare/install.sh"
+		cmp -s "$root/tree/installers/install.sh" "$root/initrd/tare/install.sh"
 		cmp -s logos/tare-boot.png "$root/initrd/tare/tare-boot.png"
 		grep -Fqx "$(md5sum <"$root/out/$file" | cut -d' ' -f1)  ./$file" "$root/out/md5sum.txt"
 		# The graphical one alone has the look: Adwaita Sans, the rule that puts it in front of the installer's own
@@ -1101,6 +1111,17 @@ EOF
 		[[ $output != *'The package list packages.mozilla.org did not download'* ]]; then
 		return 1
 	fi
+	# So it does without Tare's icons, or with an archive that is not the one install.sh has the checksum of: the
+	# install would have to download them, or would refuse them.
+	mv "$root/cd/$icons" "$root/icons"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"Unable to download https://github.com/tare-OS/tare-theme/"* ]]; then
+		return 1
+	fi
+	echo changed >"$root/cd/$icons"
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"$icons does not have the SHA-256 checksum in install.sh."* ]]; then
+		return 1
+	fi
+	mv "$root/icons" "$root/cd/$icons"
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"

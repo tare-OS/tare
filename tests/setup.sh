@@ -5,8 +5,9 @@
 
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
+# $1/install.sh is the setup, with the checksum of a small stand-in for the release of Tare's icons, $1/icons.tar.gz.
 setup_system() {
-	local root=$1 command
+	local root=$1 command theme sum
 	mkdir -p "$root/bin" "$root/fs/etc/default" "$root/fs/usr/share/applications" "$root/fs/home/ana" \
 		"$root/fs/home/rui/.config/gtk-4.0" "$root/fs/var/lib/daemon" "$root/fs/usr/lib/x86_64-linux-gnu"
 	: >"$root/log"
@@ -20,6 +21,28 @@ setup_system() {
 		'ana:x:1000:1000:Ana:/home/ana:/bin/bash' 'rui:x:1001:1001:Rui:/home/rui:/bin/bash' \
 		'gone:x:1002:1002::/home/gone:/bin/bash' >"$root/fs/etc/passwd"
 	echo '/* mine */' >"$root/fs/home/rui/.config/gtk-4.0/gtk.css"
+	mkdir -p "$root/fs/usr/share/icons/Adwaita/scalable/places"
+	echo blue >"$root/fs/usr/share/icons/Adwaita/scalable/places/folder.svg"
+	for theme in Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate}; do
+		mkdir -p "$root/icons/$theme/scalable/apps"
+		printf '%s\n' '[Icon Theme]' "Name=$theme" "X-Tare-Version=$(sed -n 's/^icons_version=//p' installers/install.sh)" \
+			>"$root/icons/$theme/index.theme"
+		echo "$theme" >"$root/icons/$theme/scalable/apps/app.svg"
+		ln -s app.svg "$root/icons/$theme/scalable/apps/other-name.svg"
+	done
+	echo 'the shades' >"$root/icons/shades"
+	# Its script for the folders: folders ADWAITA THEMES, with the shades beside it.
+	cat >"$root/icons/folders" <<'EOF'
+#!/usr/bin/env bash
+set -e
+[[ -s $1/scalable/places/folder.svg && -s $(dirname "$0")/shades ]]
+mkdir -p "$2/Tare-teal/scalable/places"
+echo "teal, not $(<"$1/scalable/places/folder.svg")" >"$2/Tare-teal/scalable/places/folder.svg"
+EOF
+	tar -C "$root/icons" -czf "$root/icons.tar.gz" .
+	rm -r "$root/icons"
+	sum=$(sha256sum <"$root/icons.tar.gz")
+	sed "s/^icons_sha256=.*/icons_sha256=${sum%% *}/" installers/install.sh >"$root/install.sh"
 	# While MOCK_BAD_KEY names a key, no download holds it. Mozilla's Firefox is there once its source is.
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
@@ -102,7 +125,10 @@ curl)
 	done
 	[[ -z ${MOCK_NO_ADDRESS:-} || $url != *"$MOCK_NO_ADDRESS"* ]] || exit 22
 	echo "$url" >>"$MOCK/addresses"
-	echo "from $url" >"$out"
+	case $url in
+	*/tare-theme/*) cp "$MOCK/${MOCK_ICONS_FILE:-icons.tar.gz}" "$out" ;;
+	*) echo "from $url" >"$out" ;;
+	esac
 	;;
 gnome-shell) echo 'GNOME Shell 51.2' ;;
 # Unpacked as root, an extension's files are root's alone.
@@ -112,7 +138,7 @@ gnome-extensions)
 	mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$name"
 	echo '{}' >"$XDG_DATA_HOME/gnome-shell/extensions/$name/metadata.json"
 	;;
-# Debian's dock, cut to a few launchers, and for the theme service the style, the theme and the accent.
+# Debian's dock, cut to a few launchers, and for the theme service the style, the theme, the accent and the icons.
 gsettings)
 	case $* in
 	'get org.gnome.shell favorite-apps')
@@ -121,6 +147,7 @@ gsettings)
 	'get org.gnome.desktop.interface color-scheme') echo "'${MOCK_STYLE:-default}'" ;;
 	'get org.gnome.desktop.interface gtk-theme') echo "'Adwaita'" ;;
 	'get org.gnome.desktop.interface accent-color') echo "'${MOCK_ACCENT:-blue}'" ;;
+	'get org.gnome.desktop.interface icon-theme') echo "'${MOCK_ICONS:-Adwaita}'" ;;
 	'monitor org.gnome.desktop.interface') printf '%s\n' "gtk-theme: 'Adwaita'" ${MOCK_CHANGES:+"$MOCK_CHANGES"} ;;
 	esac
 	;;
@@ -164,7 +191,7 @@ EOF
 test_setup() {
 	local root="$test_dir/setup" run output before
 	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	output=$("${run[@]}" 2>&1)
 	diff -u <(printf ' [ INFO ] %s\n' '1/8 System packages' '2/8 Shell and prompt' '3/8 Firefox' '4/8 LibreOffice' \
 		'5/8 GNOME Software' '6/8 GNOME extensions' '7/8 GNOME look' '8/8 Boot screen') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
@@ -185,9 +212,10 @@ https://extensions.gnome.org/download-extension/appindicatorsupport@rgcjonas.gma
 https://extensions.gnome.org/download-extension/dhruva@narkagni.shell-extension.zip?shell_version=51
 https://extensions.gnome.org/download-extension/hidetopbar@mathieu.bidon.ca.shell-extension.zip?shell_version=51
 https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51
+https://github.com/tare-OS/tare-theme/releases/download/v1.1.0/tare-theme-1.1.0.tar.gz
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	# Every file but those of the packages, which are in /usr/share.
+	# Every file but those in /usr/share, which are the packages' and Tare's icons (test_setup_tare_icons).
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/apt.conf.d/60tare-png-catalog-icons
 ./etc/apt/keyrings/github-cli.gpg
@@ -220,6 +248,8 @@ EOF
 ./usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg
 ./usr/local/share/tare/gtk3-accent-dark.css
 ./usr/local/share/tare/gtk3-accent.css
+./usr/local/share/tare/icons/folders
+./usr/local/share/tare/icons/shades
 EOF
 
 	# Every source is there before apt updates its lists, once: an update takes away the lists of a source that is
@@ -247,6 +277,11 @@ button-layout='appmenu:minimize,maximize,close'
 
 [org/gnome/desktop/wm/keybindings]
 show-desktop=['<Super>d']
+
+[org/gnome/desktop/interface]
+accent-color='yellow'
+icon-theme='Tare-yellow'
+cursor-theme='Tare'
 EOF
 	output=$(<"$root/fs/etc/dconf/db/tare.d/30-extensions")
 	[[ $output == *$'[org/gnome/shell]\nenabled-extensions=[\'dhruva@narkagni\', \'appindicatorsupport@rgcjonas.gmail.com\', \'Bluetooth-Battery-Meter@maniacx.github.com\', \'hidetopbar@mathieu.bidon.ca\', \'no-overview@fthx\']\n'* ]]
@@ -298,7 +333,7 @@ EOF
 test_setup_failures() {
 	local root="$test_dir/setup-failures" run output
 	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	# Without root it does nothing. (As root, it would run for real.)
 	if ((EUID != 0)); then
 		if output=$(env -u TARE_ROOT bash installers/install.sh 2>&1); then return 1; fi
@@ -342,20 +377,25 @@ test_setup_failures() {
 # The downloads that the installer image has, each under the SHA-256 of its address, are taken from there, with no
 # network at all.
 test_setup_downloads() {
-	local root="$test_dir/setup-downloads" run address
+	local root="$test_dir/setup-downloads" run address saved
 	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	"${run[@]}" >/dev/null
 	mv "$root/addresses" "$test_dir/setup-addresses"
 	rm -r "$root"
 	setup_system "$root"
 	mkdir "$root/downloads"
 	while read -r address; do
-		echo "from $address" >"$root/downloads/$(printf '%s' "$address" | sha256sum | cut -d' ' -f1)"
+		saved=$root/downloads/$(printf '%s' "$address" | sha256sum | cut -d' ' -f1)
+		case $address in
+		*/tare-theme/*) cp "$root/icons.tar.gz" "$saved" ;;
+		*) echo "from $address" >"$saved" ;;
+		esac
 	done <"$test_dir/setup-addresses"
 	TARE_DOWNLOADS="$root/downloads" "${run[@]}" >/dev/null
 	[[ ! -e $root/addresses ]]
 	[[ -s $root/fs/usr/local/share/gnome-shell/extensions/no-overview@fthx/metadata.json ]]
+	[[ -s $root/fs/usr/share/icons/Tare-yellow/index.theme ]]
 	pass "the setup: the installer image's downloads in place of the network"
 }
 
@@ -363,9 +403,9 @@ test_setup_downloads() {
 test_setup_shell() {
 	local root="$test_dir/setup-shell" output
 	setup_system "$root"
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh >/dev/null
+	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
 	# /etc/bash.bashrc keeps what it has and gets one line, once however often the setup runs.
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh >/dev/null
+	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
 	diff -u <(printf '%s\n' '# Debian' '' "# Tare: history and prompt for every user, whose own settings in ~/.bashrc win" \
 		'if [ -r /etc/tare/bashrc ]; then . /etc/tare/bashrc; fi') "$root/fs/etc/bash.bashrc"
 	# In a shell you type in: the history, with history -a once however often the file is read, and Starship with
@@ -399,11 +439,12 @@ test_setup_shell() {
 	pass 'the setup: history, prompt and boot options'
 }
 
-# GTK 3 apps in GNOME's style and accent colour: the rules from GTK 3's Adwaita, and the service that uses them.
+# GTK 3 apps in GNOME's style and accent colour: the rules from GTK 3's Adwaita, and the service that uses them and
+# keeps Tare's icons on the accent.
 test_setup_theme() {
 	local root="$test_dir/setup-theme" run theme output accent
 	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	"${run[@]}" >/dev/null
 	accent=$root/fs/usr/local/share/tare
 	grep -Fqx "gresource extract $root/fs/usr/lib/x86_64-linux-gnu/libgtk-3.so.0 /org/gtk/libgtk/theme/Adwaita/gtk-contained.css" "$root/log"
@@ -427,7 +468,8 @@ test_setup_theme() {
 	# the dark ones in dark style. Back on blue, the colour goes and the line stays. A change of the accent or
 	# the style is taken, and one of another setting is not.
 	grep -Fq /usr/local/share/tare "$root/fs/usr/local/libexec/tare/gtk3-theme-auto"
-	sed "s#/usr/local/share/tare#$accent#" "$root/fs/usr/local/libexec/tare/gtk3-theme-auto" >"$root/theme-auto"
+	sed "s#/usr/local/share/tare#$accent#; s# /usr/local/share/icons# $root/fs/usr/local/share/icons#; s# /usr/share/icons# $root/fs/usr/share/icons#" \
+		"$root/fs/usr/local/libexec/tare/gtk3-theme-auto" >"$root/theme-auto"
 	theme=(env -u XDG_CONFIG_HOME MOCK="$root" PATH="$root/bin:$PATH" HOME="$root/user" sh "$root/theme-auto")
 	"${theme[@]}"
 	[[ ! -e $root/user ]]
@@ -447,6 +489,29 @@ test_setup_theme() {
 	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
 	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
 	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
+	# Tare's icons follow the accent, at the start and at a change, from the system's folders or the user's own. The
+	# setup has put a theme for each accent there: three are taken away, and two of them put elsewhere.
+	rm -r "$root/fs/usr/share/icons/Tare-"{blue,teal,green}
+	mkdir -p "$root/fs/usr/local/share/icons/Tare-blue" "$root/user/.local/share/icons/Tare-teal"
+	touch "$root/fs/usr/local/share/icons/Tare-blue/index.theme" "$root/user/.local/share/icons/Tare-teal/index.theme"
+	for output in blue red teal; do
+		: >"$root/log"
+		MOCK_ICONS=Tare-yellow MOCK_ACCENT=$output "${theme[@]}"
+		[[ $(grep '^gsettings set .* icon-theme ' "$root/log") == "gsettings set org.gnome.desktop.interface icon-theme Tare-$output" ]]
+	done
+	: >"$root/log"
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	[[ $(grep -c '^gsettings set org.gnome.desktop.interface icon-theme Tare-blue$' "$root/log") == 2 ]]
+	# Nothing is set where the icons are right already, where they are the user's own choice (Adwaita, or a theme
+	# with a name like Tare's), or where the accent has no theme of Tare's here.
+	: >"$root/log"
+	MOCK_ICONS=Tare-teal MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Adwaita MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Papirus MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Tare-draft MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=green "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface icon-theme$' "$root/log") == 5 ]]
+	if grep -q '^gsettings set .* icon-theme ' "$root/log"; then return 1; fi
 	# Where GTK 3's Adwaita cannot be read, the setup says so and goes on, and GTK 3 apps keep their blue.
 	rm -r "$accent" "$root/user"
 	output=$(MOCK_NO_ADWAITA=1 "${run[@]}")
@@ -454,7 +519,63 @@ test_setup_theme() {
 	[[ ! -e $accent/gtk3-accent.css && $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	MOCK_ACCENT=orange "${theme[@]}"
 	[[ ! -e $root/user ]]
-	pass "the setup: GTK 3 apps in GNOME's style and accent colour"
+	pass "the setup: GTK 3 apps in GNOME's style and accent colour, and Tare's icons in the accent"
+}
+
+# Tare's icons: a release of tare-OS/tare-theme, checked against the checksum the setup has, in /usr/share/icons, with
+# the folders in each accent made from the Adwaita of the computer.
+test_setup_tare_icons() {
+	local root="$test_dir/setup-tare-icons" run output icons tools theme
+	setup_system "$root"
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
+	icons=$root/fs/usr/share/icons
+	tools=$root/fs/usr/local/share/tare/icons
+	# An archive that is not the one Tare knows: none of it is used, GNOME keeps its own icons and pointer, and the
+	# rest of the look is there.
+	echo 'something else' >"$root/other"
+	if output=$(MOCK_ICONS_FILE=other "${run[@]}" 2>&1); then return 1; fi
+	grep -Fq "is not the release of Tare's icons that the setup knows" <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: GNOME look' ]]
+	[[ $(ls "$icons") == Adwaita && ! -e $tools ]]
+	grep -Fqx "accent-color='yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	if grep -Eq '^(icon|cursor)-theme=' "$root/fs/etc/dconf/db/tare.d/40-look"; then return 1; fi
+	[[ -x $root/fs/usr/local/libexec/tare/gtk3-theme-auto ]]
+	# Nor when it cannot be downloaded.
+	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: GNOME look' && $(ls "$icons") == Adwaita ]]
+	# The next run has it: nine themes and the pointer, each whole, which every user can read.
+	"${run[@]}" >/dev/null
+	diff -u <(printf '%s\n' Adwaita Tare Tare-{blue,green,orange,pink,purple,red,slate,teal,yellow}) <(LC_ALL=C ls "$icons")
+	for theme in Tare Tare-blue Tare-yellow; do
+		[[ $(<"$icons/$theme/scalable/apps/other-name.svg") == "$theme" ]]
+	done
+	[[ $(stat -c %a "$icons/Tare-blue") == 755 && $(stat -c %a "$icons/Tare-blue/index.theme") == 644 ]]
+	[[ $(<"$icons/Tare-teal/scalable/places/folder.svg") == 'teal, not blue' ]]
+	grep -Fqx "icon-theme='Tare-yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	grep -Fqx "cursor-theme='Tare'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	# Run again after an update of Adwaita, it makes the folders again, with nothing to download.
+	rm "$root/addresses"
+	echo 'another blue' >"$icons/Adwaita/scalable/places/folder.svg"
+	"${run[@]}" >/dev/null
+	[[ ! -e $root/addresses && $(<"$icons/Tare-teal/scalable/places/folder.svg") == 'teal, not another blue' ]]
+	# A theme that is gone, or one of another release with a file this one does not have, is put right.
+	rm -r "$icons/Tare-red"
+	sed -i 's/^X-Tare-Version=.*/X-Tare-Version=0.9.0/' "$icons/Tare-blue/index.theme"
+	touch "$icons/Tare-blue/old.svg"
+	"${run[@]}" >/dev/null
+	[[ $(<"$root/addresses") == */tare-theme/* && -s $icons/Tare-red/index.theme && ! -e $icons/Tare-blue/old.svg ]]
+	if grep -rq '=0\.9\.0$' "$icons"; then return 1; fi
+	# While a newer release cannot be downloaded, the icons that are there stay in use.
+	sed -i 's/^X-Tare-Version=.*/X-Tare-Version=0.9.0/' "$icons"/Tare*/index.theme
+	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
+	grep -Fqx "icon-theme='Tare-yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	[[ -s $icons/Tare-yellow/index.theme ]]
+	# With no folder of Adwaita's to read, the setup says so and goes on: folders stay blue.
+	rm -r "$icons/Adwaita"
+	output=$("${run[@]}" 2>&1)
+	grep -Fq "Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour" <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' && ! -e $icons/Tare-teal/scalable/places ]]
+	pass "the setup: Tare's icons and pointer, checked, with folders in each accent colour"
 }
 
 # The fixes to Dhruva: each goes into the release it fits, once, and one that does not fit is left out and named.
@@ -462,7 +583,7 @@ test_setup_dhruva() {
 	local root="$test_dir/setup-dhruva" dhruva run output
 	setup_system "$root"
 	dhruva=$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	# Dhruva as extensions.gnome.org ships it, cut to the lines that the fixes find there.
 	mkdir -p "$dhruva"
 	sed -n "/<<'DHRUVA_FIXES'\$/,/^DHRUVA_FIXES\$/p" installers/install.sh | sed '1d;$d' | awk -v dir="$dhruva" '
@@ -490,7 +611,7 @@ test_setup_dhruva() {
 test_setup_icons() {
 	local root="$test_dir/setup-icons" icons
 	setup_system "$root"
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh >/dev/null
+	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
 	grep -Fq 'if [ -x /usr/local/libexec/tare/png-catalog-icons ]; then /usr/local/libexec/tare/png-catalog-icons || true; fi' \
 		"$root/fs/etc/apt/apt.conf.d/60tare-png-catalog-icons"
 	icons=$root/icons/debian/64x64
@@ -518,7 +639,7 @@ test_setup_overview() {
 	local root="$test_dir/setup-overview" file run output
 	setup_system "$root"
 	file=$root/fs/usr/local/share/gnome-shell/extensions/no-overview@fthx/extension.js
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	mkdir -p "${file%/*}"
 	# As extensions.gnome.org ships it.
 	cat >"$file" <<'EOF'

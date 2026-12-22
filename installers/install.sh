@@ -7,9 +7,9 @@
 #
 # It sets Tare up for every user of the computer, as the system's defaults, which each user's own settings win over:
 # the tools of a terminal with their prompt, Mozilla's Firefox, LibreOffice, GNOME Software with Flatpak, five
-# extensions of GNOME, its look and the boot screen. Every package comes from Debian, but for Firefox and the
-# GitHub CLI, which come from their makers' own apt repositories: apt updates all of them. A step that fails does
-# not stop the others: the setup then ends with an error that names it.
+# extensions of GNOME, its look with Tare's icons, and the boot screen. Every package comes from Debian, but for
+# Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt updates all of them. A step that
+# fails does not stop the others: the setup then ends with an error that names it.
 #
 # TARE_DOWNLOADS=DIR  a folder of downloads made beforehand, each in a file named by the SHA-256 of its address, as
 #   the installer image has one (build-debian-iso.sh): what is there is not downloaded.
@@ -656,10 +656,18 @@ OVERVIEW_FIXES
 )
 
 # ---------- Step 7: GNOME look ----------
-# The dock's apps, the window buttons, Super+D, and GTK 3 apps in GNOME's light or dark style and accent colour.
+# The dock's apps, the window buttons, Super+D, the yellow accent, Tare's icons and pointer, and GTK 3 apps in GNOME's
+# light or dark style. The icons and GTK 3 apps follow the accent.
 step_look() {
-	local dock
+	local dock icons='' failed=
 	apt_install gnome-themes-extra
+	install_icons || failed=1
+	# Also those of an earlier release, while a newer one could not be had.
+	if [[ -e $root$icons_dir/Tare-yellow/index.theme && -e $root$icons_dir/Tare/index.theme ]]; then
+		icons="
+icon-theme='Tare-yellow'
+cursor-theme='Tare'"
+	fi
 	dock=$(dock_apps)
 	publish_settings 40-look "[org/gnome/shell]
 favorite-apps=[$dock]
@@ -668,14 +676,57 @@ favorite-apps=[$dock]
 button-layout='appmenu:minimize,maximize,close'
 
 [org/gnome/desktop/wm/keybindings]
-show-desktop=['<Super>d']"
+show-desktop=['<Super>d']
+
+[org/gnome/desktop/interface]
+accent-color='yellow'$icons"
 	write_window_buttons
 	write_accent_rules
 	# A service of every user's session, but for the login screen's, which is one of a system account.
 	write_file /usr/local/libexec/tare/gtk3-theme-auto "$theme_program" 755
 	write_file /etc/systemd/user/gtk3-theme-auto.service "$theme_service"
 	systemctl ${root:+--root="$root"} --global enable gtk3-theme-auto.service
-	ok "Dock, window buttons, Super+D and GTK 3 apps in GNOME's style"
+	[[ -z $failed ]] || fail "Tare's icons $icons_version are not installed"
+	ok "Dock, window buttons, Super+D, Tare's icons and GTK 3 apps in GNOME's style"
+}
+
+# Tare's icons and pointer: a release of tare-OS/tare-theme, whose archive is the one with this checksum. The installer
+# image has the archive (build-debian-iso.sh, which reads these three lines). A newer release is a new version and
+# its checksum here.
+icons_version=1.1.0
+icons_sha256=7d4214f0d837cd050c14a003f3946f7976a40bffd036b41adf8e0287cadcaa64
+icons_address=https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz
+# The pointer, and the icons in each of GNOME's accents. They are in /usr/share/icons and not in /usr/local/share/icons:
+# X11 programs and GNOME look for a pointer there alone, and it is the one folder of icons a Flatpak app is shown.
+icon_themes=(Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate})
+icons_dir=/usr/share/icons
+
+# The release is taken where a theme is missing or is of another release. Its script for the folders, which are
+# Adwaita's in each accent's colour, stays on the computer with its table of colours: it runs each time, for an Adwaita
+# that apt has updated since, and writes only what has changed. The two go in last, so that they are there only
+# once every theme is.
+install_icons() {
+	local dir=$root$icons_dir tools=$root/usr/local/share/tare/icons new=$tmp_dir/icons theme needed=
+	[[ -e $tools/folders ]] || needed=1
+	for theme in "${icon_themes[@]}"; do
+		grep -Fqx "X-Tare-Version=$icons_version" "$dir/$theme/index.theme" 2>/dev/null || needed=1
+	done
+	if [[ -n $needed ]]; then
+		info "Installing Tare's icons $icons_version..."
+		fetch_url "$icons_address" "$new.tar.gz" || return 1
+		if [[ $(sha256sum <"$new.tar.gz") != "$icons_sha256  -" ]]; then
+			notice "$icons_address is not the release of Tare's icons that the setup knows: it is not used"
+			return 1
+		fi
+		mkdir -p "$new" "$dir" && tar -xzf "$new.tar.gz" --no-same-owner --no-same-permissions -C "$new" || return 1
+		rm -rf -- "$tools" || return 1
+		for theme in "${icon_themes[@]}"; do
+			rm -rf -- "${dir:?}/$theme" && mv -- "$new/$theme" "$dir/" || return 1
+		done
+		mkdir -p "$tools" && mv -- "$new/shades" "$new/folders" "$tools/" || return 1
+	fi
+	bash "$tools/folders" "$dir/Adwaita" "$dir" ||
+		notice "Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour"
 }
 
 # The apps of the dock, as a list of GNOME's settings: those that Debian's GNOME has there and that are installed,
@@ -873,6 +924,7 @@ theme_program=$(
 # Written by Tare (install.sh): GTK 3 apps follow GNOME's light or dark style and its accent colour. The colour goes
 # into a file beside your gtk.css for GTK 3, which gets one line that asks for it the first time the accent is
 # another than blue. A GTK 3 app takes the colour when it starts; one in a Flatpak sandbox does not read these files.
+# Tare's icons are one theme for each accent, and follow it too.
 rules=/usr/local/share/tare
 css_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
 import='@import url("tare-accent.css");'
@@ -914,16 +966,38 @@ apply() {
 		printf '%s\n' "$import" ${rest:+"$rest"} >"$css_dir/gtk.css"
 	}
 }
+# Another icon theme is your own choice and stays, and so do Tare's icons where the accent has no theme of theirs here.
+apply_icons() {
+	icons=$(gsettings get org.gnome.desktop.interface icon-theme)
+	case $icons in
+	"'Tare-blue'" | "'Tare-teal'" | "'Tare-green'" | "'Tare-yellow'" | "'Tare-orange'" | "'Tare-red'" | "'Tare-pink'" | \
+		"'Tare-purple'" | "'Tare-slate'") ;;
+	*) return 0 ;;
+	esac
+	accent=$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null | tr -d "'")
+	[ "$icons" != "'Tare-$accent'" ] || return 0
+	for folder in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/local/share/icons /usr/share/icons; do
+		if [ -f "$folder/Tare-$accent/index.theme" ]; then
+			gsettings set org.gnome.desktop.interface icon-theme "Tare-$accent"
+			return 0
+		fi
+	done
+}
 apply
+apply_icons
 gsettings monitor org.gnome.desktop.interface | while read -r key _; do
 	case $key in
-	color-scheme: | accent-color:) apply ;;
+	color-scheme:) apply ;;
+	accent-color:)
+		apply
+		apply_icons
+		;;
 	esac
 done
 EOF
 )
 theme_service="[Unit]
-Description=GTK 3 apps follow GNOME's light or dark style and accent colour
+Description=GTK 3 apps and Tare's icons follow GNOME's light or dark style and accent colour
 PartOf=graphical-session.target
 After=graphical-session.target
 ConditionUser=!@system
