@@ -505,6 +505,7 @@ apt-cache)
 		' |Recommends: firefox' '  Recommends: <gnome-www-browser>' '    firefox-esr'
 	;;
 apt-get) [[ -z ${MOCK_APT_FAIL:-} ]] ;;
+plymouth-set-default-theme) [[ -z ${MOCK_THEME_FAIL:-} ]] ;;
 dpkg-query) [[ " $MOCK_INSTALLED " != *" ${!#} "* ]] || echo 'ii ' ;;
 locale) printf '%s\n' C ${MOCK_LOCALES:-} ;;
 dpkg) echo amd64 ;;
@@ -518,7 +519,7 @@ EOF
 	mkdir -p "$root/fs/usr/lib/apt"
 	ln -s ../../../../bin/mock "$root/fs/usr/lib/apt/apt-helper"
 	for command in apt-cache dpkg-query apt-mark apt-get update-locale locale locale-gen systemctl plymouth dpkg gpg \
-		debconf-set-selections dconf; do
+		debconf-set-selections dconf plymouth-set-default-theme; do
 		ln -s mock "$root/bin/$command"
 	done
 	# Its system paths move into the test folder. install.sh is a stand-in that records the part and the items it
@@ -694,7 +695,8 @@ EOF
 	done
 	# From the installer image, whose mark debian-hooks.sh left in /tmp: a boot screen of Tare's own, Plymouth's
 	# spinner with its pictures and the mark as its watermark, in the middle of the screen where the firmware has
-	# no logo. The setup's boot step sets it. No mark, as from Debian's own image, makes no theme.
+	# no logo. It is set before the setup runs, whose boot step leaves a theme of the system's own. No mark, as
+	# from Debian's own image, makes no theme.
 	themes="$root/fs/usr/share/plymouth/themes"
 	[[ ! -e $themes ]]
 	mkdir -p "$themes/spinner"
@@ -706,6 +708,8 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
 	[[ $(echo "$themes"/tare/*) == "$themes/tare/lock.png $themes/tare/tare.plymouth $themes/tare/throbber-0001.png $themes/tare/watermark.png" ]]
 	[[ $(<"$themes/tare/watermark.png") == mark && $(<"$themes/tare/throbber-0001.png") == throbber ]]
+	diff -u <(printf '%s\n' 'plymouth-set-default-theme -R tare' "install.sh image desktop $items") \
+		<(grep -E '^(plymouth-set-default-theme|install\.sh) ' "$root/log")
 	[[ ! -e $root/fs/tmp/tare-boot.png ]]
 	grep -Fqx 'ModuleName=two-step' "$themes/tare/tare.plymouth"
 	grep -Fqx "ImageDir=$themes/tare" "$themes/tare/tare.plymouth"
@@ -714,12 +718,15 @@ EOF
 	# plymouth-set-default-theme reads a theme's module from a line that starts with ModuleName=, and Debian's
 	# initramfs hook its pictures' folder from the one line with ImageDir.
 	[[ $(grep -c 'ImageDir' "$themes/tare/tare.plymouth") == 1 ]]
-	# With the maker's logo in the firmware, that is in the middle and the mark at the foot of the screen.
+	# With the maker's logo in the firmware, that is in the middle and the mark at the foot of the screen. A theme
+	# that cannot be set does not stop the install, and the log says so.
 	mkdir -p "$root/fs/sys/firmware/acpi/bgrt"
 	touch "$root/fs/sys/firmware/acpi/bgrt/image"
 	late_script
 	echo mark >"$root/fs/tmp/tare-boot.png"
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_THEME_FAIL=1 MOCK_INSTALLED='' sh "$root/late.sh" 2>"$root/err"
+	grep -Fqx "debian-late: Tare's boot screen could not be set" "$root/err"
+	grep -Fqx "install.sh image desktop $items" "$root/log"
 	grep -Fqx 'WatermarkVerticalAlignment=.96' "$themes/tare/tare.plymouth"
 	[[ $(grep -c '^UseFirmwareBackground=true$' "$themes/tare/tare.plymouth") == 3 ]]
 	# Without Plymouth's spinner there is nothing to make it of: the install goes on, with the setup's own theme.
@@ -730,6 +737,7 @@ EOF
 	grep -q '^apt-get install -y -q plymouth plymouth-themes$' "$root/log"
 	grep -Fqx "install.sh image desktop $items" "$root/log"
 	[[ ! -e $themes/tare && ! -e $root/fs/tmp/tare-boot.png ]]
+	if grep -q '^plymouth-set-default-theme' "$root/log"; then return 1; fi
 	rm -rf "$root/fs/sys"
 	unset -f late_script
 	pass 'Debian install: answers, installer hooks, GNOME apps left out and kept, formats, setup image part, boot screen'

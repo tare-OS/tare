@@ -656,7 +656,7 @@ if [ -d /usr/share/gdm/dconf ]; then
 fi
 
 # Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
-# own, tare, which the setup's boot step sets in place of bgrt. It is Plymouth's spinner, with its pictures,
+# own, tare, set here: the setup's boot step then finds it and leaves it. It is Plymouth's spinner, with its pictures,
 # and Tare's mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware
 # has one, and in the middle of the screen where it has none (a virtual machine, a BIOS). With bgrt, Debian's
 # initramfs hook puts Debian's own logo at the foot, as it does for any such theme with no watermark.png.
@@ -736,6 +736,9 @@ UseProgressBar=true
 Title=Upgrading Firmware...
 SubTitle=Do not turn off your computer
 EOF
+		# -R also puts it in the initramfs, which shows it.
+		plymouth-set-default-theme -R tare >/dev/null ||
+			echo "debian-late: Tare's boot screen could not be set" >&2
 	fi
 	rm -f "$boot_mark"
 fi
