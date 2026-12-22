@@ -1511,7 +1511,8 @@ EOF
 	# what it writes there is thrown away.
 	grep -q "^qemu .* -drive if=virtio,format=qcow2,cache=unsafe,file=$out/disk.qcow2 -drive if=none,id=image,media=cdrom,readonly=on,format=raw,file=$iso .* -nic none -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log\$" "$root/log"
 	grep -q "^qemu .*file=$out/disk.qcow2 .* -nic none -boot c -snapshot\$" "$root/log"
-	[[ $(grep -c '^qemu ' "$root/log") == 2 && $(<"$out/vmlinuz") == kernel ]] && ! grep -q pflash "$root/log"
+	[[ $(grep -c '^qemu ' "$root/log") == 2 && $(<"$out/vmlinuz") == kernel ]]
+	if grep -q pflash "$root/log"; then return 1; fi
 	grep -Fqx "qemu-img create -q -f qcow2 $out/disk.qcow2 24G" "$root/log"
 	# In the installer: the image's answers with the test's after them, the test's script where debian-hooks.sh
 	# was and the image's own beside it, no step to wait before, and the log on the serial port.
@@ -1581,7 +1582,7 @@ EOF
 	[[ $(<"$out/vars.qcow2") == vars && $(<"$root/vars.fd") == vars ]]
 	added
 	diff -u <(sed '/^### install-test.sh/,$d' "$root/added/preseed.cfg") <(cat installers/debian-preseed.cfg && echo)
-	! grep -q netcfg/enable "$root/added/preseed.cfg"
+	if grep -q netcfg/enable "$root/added/preseed.cfg"; then return 1; fi
 	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
 	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$root/added/linux-toolbox/debian-late.sh"
@@ -1606,7 +1607,8 @@ EOF
 	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
 	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
 	grep -Fqx 'monitor eject files' "$root/log"
-	[[ -z $(<"$out/files.iso.files/install-test") ]] && ! grep -q '^qemu-img create' "$root/log"
+	[[ -z $(<"$out/files.iso.files/install-test") ]]
+	if grep -q '^qemu-img create' "$root/log"; then return 1; fi
 	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
 	cmp -s "$root/toolbox.sh" "$out/files.iso.files/install.sh"
