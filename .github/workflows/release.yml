@@ -46,24 +46,18 @@ jobs:
         run: |
           [[ "$RELEASE_BRANCH" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           printf 'RELEASE_TAG=%s\n' "${RELEASE_BRANCH#dev/}" >> "$GITHUB_ENV"
-      # For the release's notes.
-      - name: Read the toolbox's version
-        run: |
-          version=$(sed -n 's/^TOOLBOX_VERSION=//p' versions.env)
-          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
-          printf 'TOOLBOX_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
       # What an install from Debian's own netinst image downloads: the answers, and from beside them the two scripts
-      # they run and the toolbox's install.sh, which is the pinned release's.
-      - name: Get the toolbox and the answers
+      # they run and the desktop setup, install.sh, which is the pinned release's.
+      - name: Get the desktop setup and the answers
         run: |
-          installers/fetch-toolbox.sh dist/install.sh
+          installers/fetch-setup.sh dist/install.sh
           cp installers/debian-preseed.cfg installers/debian-hooks.sh installers/debian-late.sh dist/
           sh -n dist/debian-hooks.sh
           sh -n dist/debian-late.sh
       # The installer image for Debian testing: Debian's stable netinst, checked against its signed checksums, with
       # the answers, debian-hooks.sh, debian-late.sh and install.sh inside. Nothing from it runs here: xorriso reads
       # it and writes the image. It is built before the release is published, because a published release is
-      # immutable, and an image that does not build stops the release. The image also gets the toolbox's own small
+      # immutable, and an image that does not build stops the release. The image also gets the setup's own small
       # downloads (shell tools, prompt, GNOME's extensions); the token is for GitHub's list of each tool's latest
       # release, which a runner's shared address is often refused without one.
       - name: Build the image
@@ -106,13 +100,12 @@ jobs:
             dist/debian-hooks.sh dist/debian-late.sh)
           release_args=()
           [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
-          built="Built with linux-toolbox $TOOLBOX_VERSION."
-          # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub's
-          # own notes go after the line about the toolbox.
+          # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub
+          # writes the notes.
           if [[ -n $PR_BODY ]]; then
-            release_args+=(--notes "$PR_BODY"$'\n\n'"$built")
+            release_args+=(--notes "$PR_BODY")
           else
-            release_args+=(--generate-notes --notes "$built")
+            release_args+=(--generate-notes)
           fi
           # Without --title, a release with --notes has no name; name it after its tag.
           gh release create "$RELEASE_TAG" "${files[@]}" --title "$RELEASE_TAG" --target "$MERGE_SHA" "${release_args[@]}"

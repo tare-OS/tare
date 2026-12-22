@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Tare: get linux-toolbox's install.sh, which the image carries and runs in the new system.
+# Tare: get the desktop setup, install.sh, which the image carries and runs in the new system.
 #
-# Usage: installers/fetch-toolbox.sh OUT
+# Usage: installers/fetch-setup.sh OUT
 #   OUT  the file to write; it is there only once every check has passed
-# It is the install.sh of one release, pinned in versions.env: TOOLBOX_REPO and TOOLBOX_VERSION name the release,
-# and TOOLBOX_SHA256 is the file's checksum. Each can also come from the environment, which wins.
-# TOOLBOX=FILE takes that file in place of the release's, unchecked, to try a toolbox that is not released.
+# It is the install.sh of one release, pinned in versions.env: SETUP_REPO and SETUP_VERSION name the release,
+# and SETUP_SHA256 is the file's checksum. Each can also come from the environment, which wins.
+# SETUP=FILE takes that file in place of the release's, unchecked, to try a setup that is not released.
 set -euo pipefail
 
 fail() {
-	printf 'fetch-toolbox: %s\n' "$1" >&2
+	printf 'fetch-setup: %s\n' "$1" >&2
 	exit 1
 }
 
@@ -24,23 +24,23 @@ setting() {
 	printf '%s\n' "$value"
 }
 
-[[ -z ${TOOLBOX:-} || -f $TOOLBOX ]] || fail "$TOOLBOX is not a file."
+[[ -z ${SETUP:-} || -f $SETUP ]] || fail "$SETUP is not a file."
 mkdir -p "$(dirname -- "$out")"
 # Beside OUT, so that it moves into place in one step.
 new=$(mktemp "$out.XXXXXX")
 trap 'rm -f -- "$new"' EXIT
-if [[ -n ${TOOLBOX:-} ]]; then
-	cp -- "$TOOLBOX" "$new"
-	printf 'fetch-toolbox: %s is %s, not the pinned release\n' "$out" "$TOOLBOX"
+if [[ -n ${SETUP:-} ]]; then
+	cp -- "$SETUP" "$new"
+	printf 'fetch-setup: %s is %s, not the pinned release\n' "$out" "$SETUP"
 else
 	# One to a line: a line with several stops only when the last of them fails.
-	repo=$(setting TOOLBOX_REPO)
-	version=$(setting TOOLBOX_VERSION)
-	sum=$(setting TOOLBOX_SHA256)
+	repo=$(setting SETUP_REPO)
+	version=$(setting SETUP_VERSION)
+	sum=$(setting SETUP_SHA256)
 	url=https://github.com/$repo/releases/download/$version/install.sh
 	curl -fsSL --proto '=https' --retry 3 -o "$new" "$url" || fail "Unable to download $url."
 	[[ $(sha256sum <"$new") == "$sum  -" ]] ||
-		fail "install.sh of $version does not match TOOLBOX_SHA256 in versions.env."
+		fail "install.sh of $version does not match SETUP_SHA256 in versions.env."
 	bash -n "$new" 2>/dev/null || fail "install.sh of $version is not a valid Bash script."
 fi
 chmod 644 "$new"

@@ -10,7 +10,7 @@
 # Usage: installers/install-test.sh ISO OUT_DIR [bios|uefi]
 #   ISO      the image, from build-debian-iso.sh
 #   OUT_DIR  where its files go: the disk (disk.qcow2, or disk.raw without qemu-img), the installer's log
-#            (FIRMWARE-install.log), the toolbox's own log from the new system (FIRMWARE-toolbox.log) and the
+#            (FIRMWARE-install.log), the setup's own log from the new system (FIRMWARE-setup.log) and the
 #            pictures of the last screens (FIRMWARE-install.ppm when the install fails, FIRMWARE-first-boot.ppm
 #            of the new system, each as .png where pnmtopng is installed)
 # With no firmware named it is a BIOS, the quicker of the two. The machine has no network card unless
@@ -19,7 +19,7 @@
 #
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and tare-boot.png
 #   from beside this script, in place of the image's: a change to any of them is tried without building the image
-#   again. TARE_TEST_TOOLBOX=FILE is then required: the install.sh to use, from fetch-toolbox.sh.
+#   again. TARE_TEST_SETUP=FILE is then required: the install.sh to use, from fetch-setup.sh.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -51,9 +51,9 @@ for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 done
 files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
-toolbox=${TARE_TEST_TOOLBOX:-}
-[[ $files == image || -f $toolbox ]] ||
-	fail 'TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.'
+setup=${TARE_TEST_SETUP:-}
+[[ $files == image || -f $setup ]] ||
+	fail 'TARE_TEST_SETUP names no install.sh: make install-test FILES=tree sets it.'
 for step in $save $from; do
 	[[ " $steps " == *" $step "* ]] || fail "No step named $step to save the machine before: ${steps// /, }."
 done
@@ -99,7 +99,7 @@ disk=$out/disk.$format
 log=$out/$firmware-install.log
 state=$out/install-test.state
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
-rm -f "$log" "$out/$firmware-toolbox.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png}
+rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png}
 
 # OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does.
 ovmf_code=${TARE_OVMF_CODE:-} ovmf_vars=${TARE_OVMF_VARS:-}
@@ -126,22 +126,22 @@ prepare() {
 		-extract /install.amd/gtk/initrd.gz "$work/initrd.gz" 2>"$work/xorriso.log" ||
 		fail "Unable to read $iso: $(tail -n 3 "$work/xorriso.log")"
 	chmod u+w "$out/vmlinuz" "$work/initrd.gz"
-	mkdir -p "$work/image" "$work/add/linux-toolbox" "$work/add/install-test"
+	mkdir -p "$work/image" "$work/add/tare" "$work/add/install-test"
 	listing=$(gzip -dc "$work/initrd.gz" | cpio --quiet -t)
 	gzip -dc "$work/initrd.gz" |
-		(cd "$work/image" && cpio --quiet -id preseed.cfg linux-toolbox/debian-hooks.sh 2>/dev/null) || true
-	[[ -s $work/image/preseed.cfg && -s $work/image/linux-toolbox/debian-hooks.sh ]] ||
+		(cd "$work/image" && cpio --quiet -id preseed.cfg tare/debian-hooks.sh 2>/dev/null) || true
+	[[ -s $work/image/preseed.cfg && -s $work/image/tare/debian-hooks.sh ]] ||
 		fail "$iso is not Tare's image: its installer has no answers and no debian-hooks.sh."
-	added=(preseed.cfg linux-toolbox/debian-hooks.sh install-test install-test/debian-hooks.sh install-test/pause)
+	added=(preseed.cfg tare/debian-hooks.sh install-test install-test/debian-hooks.sh install-test/pause)
 	if [[ $files == tree ]]; then
 		cp "$here/debian-preseed.cfg" "$work/image/preseed.cfg"
-		cp "$here/debian-hooks.sh" "$work/image/linux-toolbox/debian-hooks.sh"
-		tree_files "$work/add/linux-toolbox"
-		added+=(linux-toolbox/debian-late.sh linux-toolbox/install.sh linux-toolbox/tare-boot.png)
+		cp "$here/debian-hooks.sh" "$work/image/tare/debian-hooks.sh"
+		tree_files "$work/add/tare"
+		added+=(tare/debian-late.sh tare/install.sh tare/tare-boot.png)
 	fi
 	answers <"$work/image/preseed.cfg" >"$work/add/preseed.cfg"
-	cp "$work/image/linux-toolbox/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
-	steps_script >"$work/add/linux-toolbox/debian-hooks.sh"
+	cp "$work/image/tare/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
+	steps_script >"$work/add/tare/debian-hooks.sh"
 	echo "$save" >"$work/add/install-test/pause"
 	# The installer reads every file of this folder as it starts: the one that puts its log on the serial port.
 	startup=$(grep -Ex '(usr/)?lib/debian-installer-startup\.d' <<<"$listing" | head -n 1)
@@ -151,15 +151,15 @@ prepare() {
 		'(until [ -e /var/log/syslog ]; do sleep 1; done; exec tail -f /var/log/syslog >/dev/ttyS0) </dev/null >/dev/null 2>&1 &' \
 		>"$work/add/$startup/S99install-test"
 	added+=("$startup/S99install-test")
-	chmod 755 "$work/add/linux-toolbox/debian-hooks.sh"
+	chmod 755 "$work/add/tare/debian-hooks.sh"
 	(cd "$work/add" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0) | gzip -1 >"$work/add.gz"
 	cat "$work/initrd.gz" "$work/add.gz" >"$out/initrd.gz"
 }
 
-# This tree's scripts, into the folder given: debian-late.sh and the mark, with the toolbox's install.sh.
+# This tree's scripts, into the folder given: debian-late.sh and the mark, with the setup's install.sh.
 tree_files() {
 	cp "$here/debian-late.sh" "$here/tare-boot.png" "$1/"
-	cp "$toolbox" "$1/install.sh"
+	cp "$setup" "$1/install.sh"
 }
 
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
@@ -207,7 +207,7 @@ take_files() {
 			cat /install-test/disc/install-test >/install-test/pause
 			[ ! -s /install-test/disc/debian-hooks.sh ] || cp /install-test/disc/debian-hooks.sh /install-test/
 			for file in debian-late.sh install.sh tare-boot.png; do
-				[ ! -s "/install-test/disc/$file" ] || cp "/install-test/disc/$file" /linux-toolbox/
+				[ ! -s "/install-test/disc/$file" ] || cp "/install-test/disc/$file" /tare/
 			done
 			umount /install-test/disc
 			return 0
@@ -479,9 +479,9 @@ guest "id -u $user >/dev/null && hostname" && [[ $output == "$host" ]] ||
 	stop first-boot "the new system is not the one the answers ask for: no user $user on $host (${output:-nothing})."
 guest ". /etc/os-release && echo \"\$PRETTY_NAME\"" || true
 name=${output:-the new system}
-# The toolbox's own log of the install, for the reader.
-if guest 'cat /var/log/linux-toolbox/system.log'; then
-	printf '%s\n' "$output" >"$out/$firmware-toolbox.log"
+# The setup's own log of the install, for the reader.
+if guest 'cat /var/log/tare/system.log'; then
+	printf '%s\n' "$output" >"$out/$firmware-setup.log"
 fi
 guest 'systemctl --failed --no-legend --plain | cut -d" " -f1' || true
 failed_units=$(xargs <<<"$output")

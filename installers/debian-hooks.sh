@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tare: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
-# with debian-late.sh and install.sh beside it in /linux-toolbox: from the installer image, or downloaded there
+# with debian-late.sh and install.sh beside it in /tare: from the installer image, or downloaded there
 # by the answers.
 #   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
 #             "connect" in front of its network step, and gives it the texts that show under its progress bars
@@ -9,27 +9,27 @@
 #             whether to set up a network, which that install does not need
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
 #             disc, Debian's mirror is not used. The texts are given again
-#   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps the
-#             toolbox leaves out
+#   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
+#             leaves out
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
-#             desktop..." and then each step of the toolbox under the installer's progress bar
+#             desktop..." and then each step of the setup under the installer's progress bar
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
-here=/linux-toolbox
+here=/tare
 # The installer shows "Running NAME..." for a hook it has no text for, NAME being the file's name without its
 # number: the name is one that reads well there, should the installer not take our text for it (load_texts).
 hook=/usr/lib/pre-pkgsel.d/10desktop-packages
-templates=/tmp/linux-toolbox.templates
-# The toolbox's log in the new system, which names each of its steps as it starts.
-system_log=/target/var/log/linux-toolbox/system.log
+templates=/tmp/tare.templates
+# The setup's log in the new system, which names each of its steps as it starts.
+system_log=/target/var/log/tare/system.log
 # The installer's last stage runs each file of this folder, and "late" from the one named here.
 finish_parts=/usr/lib/finish-install.d
 finish_part=07preseed
 disc=/cdrom
-downloads=$disc/linux-toolbox/downloads
+downloads=$disc/tare/downloads
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
-pool=$disc/linux-toolbox/pool
-disc_pin=/target/etc/apt/preferences.d/linux-toolbox-disc.pref
+pool=$disc/tare/pool
+disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
 # The installer's network step is the netcfg package, on the disc and not yet in the installer as it starts; its
 # script runs "netcfg", which the shell finds in /sbin before /bin, where the package puts it. Ours goes to
 # /sbin, runs "connect" below and then the installer's own. Where the shell does not look there first, the
@@ -42,7 +42,7 @@ network_yes='Set up a network'
 network_no='Go on without a network'
 
 log() {
-	logger -t linux-toolbox "$1"
+	logger -t tare "$1"
 }
 
 # The texts under the installer's progress bars, of our own: one for the hook above, which the installer looks
@@ -56,10 +56,10 @@ load_texts() {
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
 		"Description: Choosing the desktop's packages..." '' \
-		'Template: linux-toolbox/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
+		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
-	db_x_loadtemplatefile "$templates" linux-toolbox
+	db_x_loadtemplatefile "$templates" tare
 }
 
 early() {
@@ -110,7 +110,7 @@ no_link() {
 connect() {
 	[ $# -eq 0 ] && [ -e "$pool" ] && [ -n "${DEBIAN_HAS_FRONTEND:-}" ] || return 0
 	no_link || return 0
-	printf '%s\n' 'Template: linux-toolbox/network' 'Type: select' "Choices: $network_yes, $network_no" \
+	printf '%s\n' 'Template: tare/network' 'Type: select' "Choices: $network_yes, $network_no" \
 		"Default: $network_yes" 'Description: Set up a network now?' \
 		' No network cable is connected to this computer.' ' .' \
 		' The install does not need a network: everything it installs is on the installer image. A Wi-Fi' \
@@ -118,13 +118,13 @@ connect() {
 		>"$templates.network" || return 0
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
-	db_x_loadtemplatefile "$templates.network" linux-toolbox || return 0
-	db_set linux-toolbox/network "$network_yes" || true
-	db_fset linux-toolbox/network seen false || true
-	db_input critical linux-toolbox/network || return 0
+	db_x_loadtemplatefile "$templates.network" tare || return 0
+	db_set tare/network "$network_yes" || true
+	db_fset tare/network seen false || true
+	db_input critical tare/network || return 0
 	# shellcheck disable=SC2119 # the installer's own function, with no arguments
 	db_go || return 0
-	db_get linux-toolbox/network || return 0
+	db_get tare/network || return 0
 	if [ "$RET" = "$network_no" ]; then
 		db_set netcfg/enable false || return 0
 		log 'No network is set up: the answer to the question before the network step'
@@ -153,11 +153,11 @@ network() {
 # its own tasks. With no list, that step installs all of GNOME and debian-late.sh removes the apps at the end.
 packages() {
 	# From the image, the disc's packages come before any other source's, newer ones included: Mozilla's and
-	# GitHub's repositories, which the toolbox adds with the network, give only what the disc does not have, and
+	# GitHub's repositories, which the setup adds with the network, give only what the disc does not have, and
 	# nothing is upgraded during the install. debian-late.sh takes the pin away at the end.
 	if [ -e "$pool" ]; then
 		mkdir -p "${disc_pin%/*}"
-		printf '%s\n' 'Package: *' 'Pin: release l=linux-toolbox-disc' 'Pin-Priority: 990' >"$disc_pin"
+		printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990' >"$disc_pin"
 	fi
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
 	if list=$(chroot /target sh /tmp/debian-late.sh packages) && [ -n "$list" ]; then
@@ -169,19 +169,19 @@ packages() {
 }
 
 # The text under the progress bar of the installer's last stage: "Setting up the desktop", and after it the
-# step of the toolbox that runs ($1), once there is one. Starting a bar of our own would end the installer's, so
+# step of the setup that runs ($1), once there is one. Starting a bar of our own would end the installer's, so
 # only its text changes. Without our text (load_texts), the installer's "Running ${SCRIPT}..." is the only one
 # there with a part to fill in. The install goes on whatever happens here.
 progress() {
-	if db_subst linux-toolbox/progress/setup TEXT "Setting up the desktop${1:+: $1}" &&
-		db_progress INFO linux-toolbox/progress/setup; then
+	if db_subst tare/progress/setup TEXT "Setting up the desktop${1:+: $1}" &&
+		db_progress INFO tare/progress/setup; then
 		return 0
 	fi
 	db_subst finish-install/progress/fallback SCRIPT "the desktop setup${1:+: $1}" || true
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/11 Firefox"): its number,
+# The newest step in the setup's log, as install.sh prints it after its INFO tag ("6/11 Firefox"): its number,
 # how many there are, and its name (6 11 Firefox).
 current_step() {
 	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\1 \2 \3/p' \
@@ -189,9 +189,9 @@ current_step() {
 }
 
 # The bar itself. The installer's last stage has one bar for all its parts, a step for each, so it would stand
-# still for the whole of the toolbox's run, which is most of that stage's time. While the toolbox runs, the bar
+# still for the whole of the setup's run, which is most of that stage's time. While the setup runs, the bar
 # is ours, under the installer's own title: it starts again from nothing and goes to 100, five for what
-# debian-late.sh does first and the rest shared among the toolbox's steps. Then the installer gets its bar back
+# debian-late.sh does first and the rest shared among the setup's steps. Then the installer gets its bar back
 # where it was: as many steps as the stage has parts, with those before ours done. The installer has one bar at
 # a time, and starting one ends the one before. Only where the stage is as we know it, with our part in it.
 take_bar() {
@@ -211,12 +211,12 @@ give_bar_back() {
 
 # What in-target does, with the script in the background and this shell alone talking to the installer: the
 # script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
-# shell names each step of the toolbox as it starts, and moves the bar with it. The script's exit code is this
+# shell names each step of the setup as it starts, and moves the bar with it. The script's exit code is this
 # one's.
 late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
-	cp "$here/install.sh" /target/tmp/linux-toolbox-install.sh
+	cp "$here/install.sh" /target/tmp/tare-install.sh
 	# shellcheck disable=SC1091 # the installer's own libraries
 	. /usr/share/debconf/confmodule
 	# shellcheck disable=SC1091
@@ -233,28 +233,28 @@ late() {
 	progress ''
 	# Tare's mark for the boot screen, from the installer image: debian-late.sh makes the boot screen with it.
 	if [ -s "$here/tare-boot.png" ]; then
-		cp "$here/tare-boot.png" /target/tmp/linux-toolbox-boot.png || true
+		cp "$here/tare-boot.png" /target/tmp/tare-boot.png || true
 	fi
-	# The image's downloads (build-debian-iso.sh), for the toolbox to take in place of the network. They are
+	# The image's downloads (build-debian-iso.sh), for the setup to take in place of the network. They are
 	# on the installation disc, not in the installer's own memory; without them it downloads as ever.
 	if [ -d "$downloads" ]; then
-		cp -R "$downloads" /target/tmp/linux-toolbox-downloads || rm -rf /target/tmp/linux-toolbox-downloads
+		cp -R "$downloads" /target/tmp/tare-downloads || rm -rf /target/tmp/tare-downloads
 	fi
-	# Mozilla's and GitHub's package lists and the packages the toolbox takes from them (Firefox, gh), as apt
+	# Mozilla's and GitHub's package lists and the packages the setup takes from them (Firefox, gh), as apt
 	# keeps them once it has downloaded them: apt then installs those from here, with no network, and still
 	# knows them as Mozilla's and GitHub's. With the network, apt updates the lists as ever.
-	if [ -d "$disc/linux-toolbox/apt" ]; then
-		cp "$disc"/linux-toolbox/apt/lists/* /target/var/lib/apt/lists/ || true
-		cp "$disc"/linux-toolbox/apt/archives/*.deb /target/var/cache/apt/archives/ || true
+	if [ -d "$disc/tare/apt" ]; then
+		cp "$disc"/tare/apt/lists/* /target/var/lib/apt/lists/ || true
+		cp "$disc"/tare/apt/archives/*.deb /target/var/cache/apt/archives/ || true
 	fi
 	# apt in the new system has the disc as a source, read at /media/cdrom (the installer's 00CDMountPoint): the
-	# installer's own disc goes there while the toolbox runs, and apt is told not to mount it itself.
+	# installer's own disc goes there while the setup runs, and apt is told not to mount it itself.
 	disc_mounted=
 	disc_trusted=
 	if [ -e "$pool" ]; then
 		# apt-cdrom keeps the disc's package index but not its Release, which is not signed, and apt-get update
 		# then fails on the disc. The Release goes beside the index, under the name apt gives it there, and
-		# with it the disc's label for its pin; the disc's line is marked trusted while the toolbox runs.
+		# with it the disc's label for its pin; the disc's line is marked trusted while the setup runs.
 		for index in /target/var/lib/apt/lists/*_dists_*_main_binary-amd64_Packages; do
 			[ -e "$index" ] || continue
 			prefix=${index%_main_binary-amd64_Packages}
@@ -265,12 +265,12 @@ late() {
 		fi
 		if mkdir -p /target/media/cdrom && mount -o bind "$disc" /target/media/cdrom; then
 			disc_mounted=1
-			echo 'APT::CDROM::NoMount "true";' >/target/etc/apt/apt.conf.d/00linux-toolbox-disc
+			echo 'APT::CDROM::NoMount "true";' >/target/etc/apt/apt.conf.d/00tare-disc
 		else
-			log 'The installation disc could not be shown to the new system: the toolbox cannot install its packages'
+			log 'The installation disc could not be shown to the new system: the setup cannot install its packages'
 		fi
 	fi
-	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
+	log-output -t tare chroot /target env DEBIAN_FRONTEND=noninteractive \
 		TARE_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
 	pid=$!
 	shown=
@@ -296,13 +296,13 @@ late() {
 	fi
 	if [ -n "$disc_mounted" ]; then
 		umount /target/media/cdrom || true
-		rm -f /target/etc/apt/apt.conf.d/00linux-toolbox-disc
+		rm -f /target/etc/apt/apt.conf.d/00tare-disc
 	fi
 	# As the installer wrote it, for it to turn the disc's line off once it finishes.
 	if [ -n "$disc_trusted" ]; then
 		sed -i 's/^deb \[trusted=yes\] cdrom:/deb cdrom:/' /target/etc/apt/sources.list || true
 	fi
-	rm -rf /target/tmp/linux-toolbox-downloads /target/tmp/linux-toolbox-boot.png
+	rm -rf /target/tmp/tare-downloads /target/tmp/tare-boot.png
 	chroot_cleanup
 	exit "$code"
 }

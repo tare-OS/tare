@@ -8,7 +8,7 @@
 # gtk-font-name again for each language, with its own size, so a size set there would not last.
 gtk-xft-dpi = 109568
 
-style "linux-toolbox-dark"
+style "tare-dark"
 {
 	# The shapes, over those of Debian's theme: rounder corners, buttons that stay in place when pressed,
 	# scroll bars that are thin and have no arrows, lists with more room and no stripes, a slim progress bar.
@@ -57,7 +57,7 @@ style "linux-toolbox-dark"
 	text[INSENSITIVE]	= "#7d7d7d"
 }
 
-style "linux-toolbox-dark-button" = "linux-toolbox-dark"
+style "tare-dark-button" = "tare-dark"
 {
 	bg[NORMAL]		= "#383838"
 	bg[PRELIGHT]		= "#474747"
@@ -68,27 +68,27 @@ style "linux-toolbox-dark-button" = "linux-toolbox-dark"
 # With an engine named above, Debian's theme engine draws the widgets, and not GTK's plain one. It draws the
 # outline of a check box or radio button in a darker shade of bg[NORMAL], which nothing else in these two
 # kinds of widget is painted with: from white, that shade is a grey that shows on the dark ground.
-style "linux-toolbox-dark-check" = "linux-toolbox-dark"
+style "tare-dark-check" = "tare-dark"
 {
 	bg[NORMAL]		= "#ffffff"
 	base[NORMAL]		= "#303030"
 }
 
-style "linux-toolbox-dark-list" = "linux-toolbox-dark"
+style "tare-dark-list" = "tare-dark"
 {
 	bg[NORMAL]		= "#ffffff"
 }
 
 # Debian's theme gives tooltips a pale yellow ground, which the white text above would not show on.
-style "linux-toolbox-dark-tooltip" = "linux-toolbox-dark"
+style "tare-dark-tooltip" = "tare-dark"
 {
 	bg[NORMAL]		= "#101010"
 }
 
-widget_class "*" style "linux-toolbox-dark"
-widget_class "*<GtkTreeView>" style "linux-toolbox-dark-list"
-widget "gtk-tooltip*" style "linux-toolbox-dark-tooltip"
-widget_class "*<GtkButton>" style "linux-toolbox-dark-button"
-widget_class "*<GtkButton>.*" style "linux-toolbox-dark-button"
+widget_class "*" style "tare-dark"
+widget_class "*<GtkTreeView>" style "tare-dark-list"
+widget "gtk-tooltip*" style "tare-dark-tooltip"
+widget_class "*<GtkButton>" style "tare-dark-button"
+widget_class "*<GtkButton>.*" style "tare-dark-button"
 # After the rules for buttons, which a check box is one of: of two rules that fit, the later one counts.
-widget_class "*<GtkCheckButton>" style "linux-toolbox-dark-check"
+widget_class "*<GtkCheckButton>" style "tare-dark-check"

@@ -1,23 +1,23 @@
 #!/bin/sh
 # Tare: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
-# late), as root inside the new system, with linux-toolbox's install.sh beside it in /tmp. Before it installs the
-# software, the installer asks it for GNOME's packages without the apps the toolbox leaves out (debian-hooks.sh
+# late), as root inside the new system, with the desktop setup, install.sh, beside it in /tmp. Before it installs the
+# software, the installer asks it for GNOME's packages without the apps Tare leaves out (debian-hooks.sh
 # packages): debian-late.sh packages.
 set -eu
-toolbox=/usr/local/share/linux-toolbox/install.sh
+setup=/usr/local/share/tare/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
-pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
+pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/tare-installer.pref}
 # From the installer image, the pin that puts the disc's packages before every other source (debian-hooks.sh).
-disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
-# From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
+disc_pin=/etc/apt/preferences.d/tare-disc.pref
+# From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the setup take
 # what they have of them in place of the network (fetch_url).
-if [ -d /tmp/linux-toolbox-downloads ]; then
-	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
+if [ -d /tmp/tare-downloads ]; then
+	export LINUX_TOOLBOX_DOWNLOADS=/tmp/tare-downloads
 fi
 
-# The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the toolbox
+# The apps of Debian's GNOME that Tare leaves out: mail, contacts and calendar, the Help app and its
+# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the setup
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
 # the on-screen keyboard, stays too: GNOME Shell depends on it.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
@@ -51,7 +51,7 @@ gnome_packages() {
 # when it fails (a package of the list is gone, or one now needs an app left out), there is no list and no pin,
 # the installer installs all of GNOME, and the apps are removed below, at the end.
 # Every other terminal and graphical browser is pinned out with them. Ptyxis comes with the list, after tasksel's
-# own run of apt, and Firefox only with the toolbox: meanwhile a package that recommends any terminal
+# own run of apt, and Firefox only with the setup: meanwhile a package that recommends any terminal
 # (x-terminal-emulator: libfile-desktopentry-perl) or a choice of browsers (the LibreOffice help: firefox-esr |
 # epiphany-browser | konqueror | ...) would get the next one apt finds. Text browsers (www-browser) stay.
 other_apps() {
@@ -77,7 +77,7 @@ fi
 rm -f "$pin"
 
 # Installed whole, the apps come with gnome-core, which apt removes along with them. Everything else gnome-core
-# brings is marked as installed on purpose first, so that apt's autoremove (the toolbox's system upgrade runs it)
+# brings is marked as installed on purpose first, so that apt's autoremove (the setup's system upgrade runs it)
 # keeps GNOME. So are the two above.
 keep=
 for package in $wanted; do
@@ -163,13 +163,13 @@ if [ -n "$formats" ]; then
 fi
 
 # Two apps are offered and not installed: VS Code and Claude Desktop. Each gets its maker's signing key and apt
-# source, in the files the toolbox's own items write, so a run of install.sh by hand finds them and adds no second
+# source, in the files the setup's own items write, so a run of install.sh by hand finds them and adds no second
 # one. Neither repository has an app catalogue, without which Software shows no app of theirs, so each gets one of
 # its own among the system's catalogues in /var/lib, which Software Next reads too. Software names an app's source
 # after its catalogue's origin, so each origin is its repository's address. A catalogue says only what the package
 # says of itself (VS Code's description and AppStream file, without its screenshot, whose address is gone; Claude
 # Desktop's description and launcher), and its icon is the package's own, at 128x128, where Software looks for
-# that origin's icons. Reviews are not the toolbox's: Software asks GNOME's review server (ODRS) for those of the
+# that origin's icons. Reviews are not the setup's: Software asks GNOME's review server (ODRS) for those of the
 # app's ID, as it does for every app. An app whose key cannot be downloaded, or is not its maker's, is left out,
 # and the install goes on.
 apt_helper=/usr/lib/apt/apt-helper
@@ -630,15 +630,15 @@ for app in vscode claude_desktop; do
 done
 
 # NumLock is on at the login screen and at a first login, where GNOME starts with it off. For every user it is a
-# default beside the toolbox's own, in the system database that the toolbox's image part publishes below, and
+# default in a system database of Tare's own, which comes before the one that the setup publishes below, and
 # GNOME goes on remembering the state each user leaves it in. The login screen reads a database of its own, which
 # GDM makes anew from this folder each time it starts. Text consoles and the prompt for a disk's password keep
 # the state the computer starts with.
 numlock='[org/gnome/desktop/peripherals/keyboard]
 numlock-state=true'
-mkdir -p /etc/dconf/db/linux_toolbox.d /etc/dconf/profile
+mkdir -p /etc/dconf/db/tare.d /etc/dconf/profile
 printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
-	>/etc/dconf/db/linux_toolbox.d/10-numlock
+	>/etc/dconf/db/tare.d/10-numlock
 # Power, beside it: the screen blanks after 15 minutes idle, not GNOME's 5, and the computer does not suspend by
 # itself while plugged in. On battery it still suspends after 15 minutes, GNOME's own default. The login screen
 # does not suspend on mains power either, so a computer left there stays reachable.
@@ -646,21 +646,21 @@ no_ac_suspend='[org/gnome/settings-daemon/plugins/power]
 sleep-inactive-ac-type='"'nothing'"
 printf '%s\n' '# Written by Tare (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
 	'# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' "$no_ac_suspend" \
-	>/etc/dconf/db/linux_toolbox.d/20-power
+	>/etc/dconf/db/tare.d/20-power
 [ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
-grep -Fqx system-db:linux_toolbox /etc/dconf/profile/user || echo system-db:linux_toolbox >>/etc/dconf/profile/user
+grep -Fqx system-db:tare /etc/dconf/profile/user || echo system-db:tare >>/etc/dconf/profile/user
 ! command -v dconf >/dev/null || dconf update /etc/dconf/db
 if [ -d /usr/share/gdm/dconf ]; then
 	printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
-		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-linux-toolbox
+		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-tare
 fi
 
 # Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
-# own, tare, which the toolbox's boot step sets in place of bgrt. It is Plymouth's spinner, with its pictures,
+# own, tare, which the setup's boot step sets in place of bgrt. It is Plymouth's spinner, with its pictures,
 # and Tare's mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware
 # has one, and in the middle of the screen where it has none (a virtual machine, a BIOS). With bgrt, Debian's
 # initramfs hook puts Debian's own logo at the foot, as it does for any such theme with no watermark.png.
-boot_mark=/tmp/linux-toolbox-boot.png
+boot_mark=/tmp/tare-boot.png
 themes=/usr/share/plymouth/themes
 if [ -s "$boot_mark" ]; then
 	[ -e "$themes/spinner/throbber-0001.png" ] ||
@@ -740,17 +740,17 @@ EOF
 	rm -f "$boot_mark"
 fi
 
-# The toolbox, from its install.sh: its image part, as root. That is the system part of the items below,
+# The setup, from its install.sh: its image part, as root. That is the system part of the items below,
 # with their settings (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login
 # or the first start to do. The other items, and Git setup, wait for a run of install.sh by hand: VS Code and
 # Claude Desktop among them, or Software Next, which needs the network and cannot install inside the installer.
 items='packages shell prompt firefox libreoffice software gnome extensions look boot'
-install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
-rm -f /tmp/linux-toolbox-install.sh
-mkdir -p /var/log/linux-toolbox
+install -Dm644 /tmp/tare-install.sh "$setup"
+rm -f /tmp/tare-install.sh
+mkdir -p /var/log/tare
 code=0
 HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
-	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null || code=$?
+	bash "$setup" >/var/log/tare/system.log 2>&1 </dev/null || code=$?
 
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
 # updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the
@@ -766,5 +766,5 @@ if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 fi
 
 rm -f -- "$0"
-# The toolbox's own exit code is the script's.
+# The setup's own exit code is the script's.
 (exit "$code")
