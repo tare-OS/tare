@@ -1,0 +1,96 @@
+# The installer
+
+Tare's installer is Debian's, with most of its questions answered. This page says what those answers are, what is on the image, and how it differs from Debian's own. For the steps to install Tare, see the [README](../README.md#install).
+
+## What it answers for you
+
+[`debian-preseed.cfg`](../installers/debian-preseed.cfg) has the answers:
+
+| | |
+|---|---|
+| Formats | The country's dates, numbers, currency, paper size and units. Where the language has no locale for the country, such as English in Portugal, the language's main locale (`en_US`) is used with the country's formats (`pt_PT`), and the installer does not ask which locale |
+| Time | The country's time zone, with the clock set from the network |
+| Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout |
+| Accounts | No root password: your user gets `sudo` |
+| Software | GNOME without the apps below, and Debian's standard tools, upgraded during the install. No popularity contest |
+
+For a country with several languages, the formats come from its main one (Dutch for Belgium).
+
+### The network
+
+With a cable connected, the installer sets up the network by itself and asks nothing. Where there is a network card but no cable with a link, it asks whether to **Set up a network** or **Go on without a network**, instead of going straight to its list of Wi-Fi networks.
+
+An install from the network needs `domain=lan` in the boot line, because the installer asks for the network domain before it has downloaded the answers. The image's answers are read before the network starts, so they give the domain themselves.
+
+## Apps it leaves out
+
+Debian's GNOME comes with these apps, and Tare does not:
+
+- Evolution, Contacts, Calendar, Weather, Maps, Clocks and Characters
+- The Help app and its documents, the GNOME Tour and GNOME Tweaks
+- The Orca screen reader
+- Firefox ESR and GNOME Web, replaced by Mozilla's Firefox
+- Alacritty, a second terminal beside GNOME's Ptyxis
+
+You can install any of them once the system is running. Connections stays, and so does Tecla, the keyboard layout viewer, which GNOME Shell depends on.
+
+### How they are left out
+
+The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font and Geoclue, which only those apps bring, are added to the list. Geoclue gives the location for the automatic time zone and Night Light.
+
+Until the end of the install, an apt pin (`/etc/apt/preferences.d/tare-installer.pref`) keeps the apps from coming back with another package. It also holds back every other terminal and graphical browser, which a package that recommends any one would otherwise bring before Ptyxis and Firefox are there.
+
+apt can fail to install the list, for example when Debian has renamed a package or one now needs an app left out. The installer then installs all of GNOME, and `debian-late.sh` removes the apps at the end. It marks the rest of what `gnome-core` brought as installed on purpose, so that apt's autoremove keeps GNOME.
+
+## Defaults it sets
+
+[`debian-late.sh`](../installers/debian-late.sh) sets these at the end of the install. A setting you change in Settings wins.
+
+| | | Where |
+|---|---|---|
+| NumLock | On, for every user and at the login screen. GNOME starts with it off, and still remembers the state you leave it in. Text consoles and the prompt for a disk's password keep the state the computer starts with | `/etc/dconf/db/tare.d/10-numlock`, `/usr/share/gdm/dconf/95-tare` |
+| Screen | Blanks after 15 minutes idle, instead of GNOME's 5 | `/etc/dconf/db/tare.d/20-power` |
+| Suspend | Not by itself while plugged in, at the login screen too. On battery, after 15 minutes | `/etc/dconf/db/tare.d/20-power` |
+
+It then runs [the desktop setup](desktop-setup.md).
+
+### VS Code
+
+VS Code is offered in GNOME Software and not installed. Install it from there, or with `sudo apt install code`.
+
+For this, `debian-late.sh` adds three things before the desktop setup runs:
+
+- Microsoft's signing key, checked against its fingerprint. When the key cannot be downloaded, VS Code is left out and the install goes on.
+- Microsoft's apt source.
+- An app catalogue (`/var/lib/swcatalog/xml/packages.microsoft.com.xml`). Microsoft's repository has none, and Software lists no app without one.
+
+The catalogue's origin is the repository's address, which Software shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/var/lib/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
+
+## What is on the image
+
+The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
+
+- **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists.
+- **The desktop setup's downloads**, some 3 MB: the signing keys of Mozilla's, GitHub's and Microsoft's repositories, the files of the two Flatpak remotes, GNOME's extensions, and Tare's icons. Anything not there, such as an extension for a newer GNOME Shell than the image was built for, is downloaded.
+- **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
+
+The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
+
+### Installing from the image alone
+
+The system is the same with a network and without one: Debian's mirror is not used during the install, so nothing comes in a newer version than the image's own. Once the system is running, it takes newer packages from the mirror, with GNOME Software's updates.
+
+The image's package index is not signed, because Debian's own for testing stops being valid a week after it is made. The new system trusts the image only during the install: at the end, the image's line in the package sources is turned off.
+
+The build stops if the installer's kernel and the kernel module packages on the image are of different versions. That fault makes an installer stop at "No kernel modules were found".
+
+### Boot menu entries
+
+Debian's other menu entries are left out. The expert, automated and high-contrast installs are not the install the answers are for. The one with speech synthesis is for someone who needs the Orca screen reader, which Tare leaves out.
+
+## How it looks
+
+- **Installer.** GNOME's font, [Adwaita Sans](../installers/AdwaitaSans-Regular.ttf) (from adwaita-fonts 51.0), and dark colours with a brass accent, under Tare's banner with [its mark](../logos/tare-logo.svg). A [fontconfig rule](../installers/debian-installer-fonts.conf) puts the font ahead of the installer's own, and the colours are added to its [GTK settings](../installers/debian-installer-gtkrc). Debian's own dark theme is not used: it is its high-contrast one, with large print, and it installs the MATE desktop.
+- **Resolution.** With UEFI, the boot menu and the installer use full HD where the screen has it, 4K screens included, and otherwise the screen's own resolution. With a BIOS, the installer uses 1024 by 768. Debian's own use 800 by 600. The [menu's background](../logos/tare-menu.png) is cut to the screen and not stretched.
+- **Boot screen.** `debian-late.sh` makes and sets a Plymouth theme, `tare`: Plymouth's spinner with [Tare's mark](../logos/tare-boot.png) in brass. The mark is at the foot of the screen, under the maker's logo, or in the middle where the firmware has no logo (a virtual machine, a BIOS).
