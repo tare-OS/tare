@@ -69,12 +69,12 @@ test_packages_keyring() {
 # dpkg_tools DIR: a folder for PATH with dpkg, what dpkg needs and what the packages' scripts run, and nothing else.
 # No test reaches this computer's GRUB, firmware or boot screen that way: grub-install, efibootmgr and update-grub are
 # in it only as the stand-ins of grub_stand_ins, and Plymouth's, the initramfs's and the alternatives' as those of
-# boot_stand_ins.
+# boot_stand_ins. Nor does one reach its GNOME: dconf, gsettings, gresource and djxl are those of settings_stand_ins.
 dpkg_tools() {
 	local name file
 	mkdir -p "$1"
 	for name in sh dpkg dpkg-deb dpkg-split dpkg-divert rm tar diff ldconfig start-stop-daemon ln readlink sed cat mkdir \
-		cp mv; do
+		cp mv awk chmod cmp find grep head nproc od rmdir tr xargs; do
 		file=$(PATH=$PATH:/usr/sbin:/sbin type -P "$name")
 		ln -s "$file" "$1/$name"
 	done
@@ -882,9 +882,9 @@ test_packages_settings_files() {
 	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-png-catalog-icons ./etc/dconf/db/tare.d/10-numlock \
 		./etc/dconf/db/tare.d/20-power ./etc/dconf/db/tare.d/30-extensions ./etc/dconf/db/tare.d/40-look \
 		./etc/default/grub.d/tare-boot.cfg ./etc/skel/.config/gtk-4.0/gtk.css "./$service" \
-		./usr/libexec/tare/gtk3-theme-auto ./usr/libexec/tare/png-catalog-icons \
+		./usr/libexec/tare/desktop-settings ./usr/libexec/tare/gtk3-theme-auto ./usr/libexec/tare/png-catalog-icons \
 		./usr/share/doc/tare-desktop-settings/changelog.gz ./usr/share/doc/tare-desktop-settings/copyright \
-		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings \
+		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings ./usr/share/tare/accent-rules.awk \
 		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
 		./usr/share/tare/dconf/40-look ./usr/share/tare/install.sh \
@@ -951,4 +951,296 @@ test_packages_settings_files() {
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
 	pass "The desktop's settings: each file in its place, links in /etc that resolve, and what was taken away left so"
+}
+
+# settings_stand_ins DIR ROOT: what desktop-settings runs of GNOME's, GTK's and GRUB's for PATH, in DIR, as the
+# stand-ins of setup_system, which has made them in ROOT and which log each call there; and djxl, which turns any
+# icon into "PNG". They need MOCK=ROOT, and bash.
+settings_stand_ins() {
+	local name
+	for name in dconf gsettings gresource update-grub; do
+		ln -s "$2/bin/mock" "$1/$name"
+	done
+	ln -s "$BASH" "$1/bash"
+	# shellcheck disable=SC2016 # the stand-in's own $3
+	printf '%s\n' '#!/bin/sh' 'echo PNG >"$3"' >"$1/djxl"
+	chmod +x "$1/djxl"
+}
+
+# The desktop's settings that depend on the computer: what desktop-settings makes of what is installed there, on its
+# own and as the package runs it, and that nothing of it is left once the package is removed.
+test_packages_settings_script() {
+	local root="$test_dir/packages-settings-script" fs bare empty tools nothing settings before name version
+	local launcher=usr/local/share/applications/libreoffice-startcenter.desktop
+	local icon=usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg dconf=etc/dconf/db/tare.d
+	mkdir -p "$root"
+	setup_system "$root"
+	fs=$root/fs bare=$root/bare empty=$root/empty tools=$root/tools nothing=$root/nothing
+	build_packages
+	settings=$test_dir/packages/tare-desktop-settings_0.1.0~test_all.deb
+	# PATH is one of these two folders and nothing of this computer's: with the stand-ins, and with no program of
+	# GNOME's, GTK's or GRUB's at all.
+	dpkg_tools "$tools"
+	settings_stand_ins "$tools" "$root"
+	dpkg_tools "$nothing"
+	for name in dconf gsettings gresource update-grub djxl; do
+		[[ -x $tools/$name && ! -e $nothing/$name ]]
+	done
+	# system DIR: a computer in DIR with the package's files, GRUB and LibreOffice. libreoffice NAME: its launcher.
+	libreoffice() {
+		printf '%s\n' '[Desktop Entry]' "Name=$1" 'Icon=libreoffice-startcenter' '[Desktop Action Writer]' 'Name=Writer' \
+			'Icon=writer'
+	}
+	system() {
+		mkdir -p "$1/usr/share/applications" "$1/usr/local/share" "$1/boot/grub"
+		dpkg-deb -x "$settings" "$1"
+		echo menu >"$1/boot/grub/grub.cfg"
+		echo '# Debian' >"$1/etc/bash.bashrc"
+		libreoffice LibreOffice >"$1/usr/share/applications/libreoffice-startcenter.desktop"
+	}
+	# run_in DIR ARGUMENT...: the script, at work in DIR. run: in $fs, which also has Tare's icons.
+	run_in() {
+		DPKG_ROOT=$1 MOCK=$root PATH=$tools sh packages/settings/desktop-settings "${@:2}"
+	}
+	run() { run_in "$fs" "$@"; }
+	# everything: each file and folder of $fs, with what tells that it was written again.
+	everything() {
+		(cd "$fs" && find . -printf '%p %i %T@\n' | LC_ALL=C sort)
+	}
+	system "$fs"
+	tar -xzf "$root/icons.tar.gz" -C "$fs/usr/share/icons"
+	mkdir -p "$fs/var/lib/swcatalog/icons/debian/64x64"
+	printf '\xff\x0a one' >"$fs/var/lib/swcatalog/icons/debian/64x64/one.jxl"
+	(cd "$fs" && find . | LC_ALL=C sort) >"$root/before"
+
+	run 2>"$root/err"
+	[[ ! -s $root/err ]]
+	diff -u <(printf '%s\n' user-db:user system-db:tare) "$fs/etc/dconf/profile/user"
+	diff -u <(printf '%s\n' '[org/gnome/shell]' \
+		"favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop', 'libreoffice-startcenter.desktop']") \
+		<(tail -n +2 "$fs/$dconf/45-dock")
+	diff -u <(printf '%s\n' '[org/gnome/desktop/interface]' "icon-theme='Tare-yellow'" "cursor-theme='Tare'") \
+		<(tail -n +2 "$fs/$dconf/46-icons")
+	diff -u <(libreoffice LibreOffice | sed 's/^Icon=libreoffice-startcenter$/Icon=tare-libreoffice/') "$fs/$launcher"
+	cmp "$fs/$icon" "$fs/usr/share/icons/Tare-yellow/scalable/apps/tare-libreoffice.svg"
+	diff -u <(printf '%s\n' '# Debian' '' '# Tare: history and prompt for every user, whose own settings in ~/.bashrc win' \
+		'if [ -r /usr/share/tare/bashrc ]; then . /usr/share/tare/bashrc; fi') "$fs/etc/bash.bashrc"
+	[[ $(<"$fs/var/lib/swcatalog/icons/debian/64x64/one.jxl") == PNG ]]
+	[[ $(stat -c %a "$fs/$dconf/45-dock" "$fs/$launcher" "$fs/$icon" "$fs/etc/dconf/profile/user" | sort -u) == 644 ]]
+	grep -Fqx "dconf update $fs/etc/dconf/db" "$root/log"
+	[[ $(grep -c '^update-grub' "$root/log") == 1 ]]
+	# dconf reads the two files.
+	mkdir "$root/defaults"
+	cp "$fs/$dconf/45-dock" "$fs/$dconf/46-icons" "$root/defaults/"
+	dconf compile "$root/db" "$root/defaults"
+	# The rules of GTK 3's light and dark style that carry its blue, as install.sh makes them.
+	diff -u - "$fs/var/lib/tare/gtk3-accent.css" <<-'CSS'
+		@define-color tare_accent_k27 mix(@tare_accent, black, 0.27);
+		@define-color tare_accent_w50 mix(@tare_accent, white, 0.50);
+		button { border-color: @tare_accent; }
+		check:checked, radio:checked { background-image: linear-gradient(@tare_accent_k27, alpha(@tare_accent, 0.5)); }
+		entry:focus { box-shadow: inset 0 0 0 1px @tare_accent_w50, 0 1px rgba(0, 0, 0, 0.07); }
+		@define-color theme_selected_bg_color @tare_accent;
+	CSS
+	diff -u - "$fs/var/lib/tare/gtk3-accent-dark.css" <<-'CSS'
+		@define-color tare_accent_k85 mix(@tare_accent, black, 0.85);
+		row:selected { background-color: @tare_accent; border-color: @tare_accent_k85; }
+		@define-color theme_selected_bg_color @tare_accent;
+	CSS
+
+	# A second run writes nothing and runs update-grub no second time.
+	before=$(everything)
+	: >"$root/log"
+	run
+	[[ $(everything) == "$before" ]]
+	if grep '^update-grub' "$root/log"; then return 1; fi
+	# It runs again when the boot settings have changed, also when the person took them away, and once each time.
+	echo '# more' >>"$fs/etc/default/grub.d/tare-boot.cfg"
+	run
+	run
+	rm "${fs:?}/etc/default/grub.d/tare-boot.cfg"
+	run
+	run
+	[[ $(grep -c '^update-grub' "$root/log") == 2 ]]
+	# Firefox, once it is there, has the place of Firefox ESR.
+	touch "$fs/usr/share/applications/firefox.desktop"
+	run
+	grep -Fq "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop'," "$fs/$dconf/45-dock"
+
+	# A part that fails: 0 for dpkg, 1 for install.sh, and its name for both. The other parts are still done.
+	rm "${fs:?}/${launcher:?}" "${fs:?}/etc/dconf/profile/user"
+	MOCK_DCONF_FAIL=1 MOCK_NO_ADWAITA=1 run 2>"$root/err"
+	diff -u <(printf 'desktop-settings: not done: %s\n' accent dconf) "$root/err"
+	[[ -e $fs/$launcher && -e $fs/etc/dconf/profile/user && -s $fs/var/lib/tare/gtk3-accent.css ]]
+	rm "${fs:?}/${launcher:?}"
+	if MOCK_DCONF_FAIL=1 run --strict 2>"$root/err"; then return 1; fi
+	[[ $(<"$root/err") == 'desktop-settings: not done: dconf' && -e $fs/$launcher ]]
+	run --strict
+	if run --wrong 2>"$root/err"; then return 1; fi
+	[[ $(<"$root/err") == 'desktop-settings: usage: desktop-settings [--strict|--remove]' ]]
+
+	# Without Tare's icons: LibreOffice keeps its own launcher, and GNOME its own icons and pointer. The same once
+	# they are taken away.
+	system "$bare"
+	run_in "$bare" --strict
+	mv "$fs/usr/share/icons/Tare" "$root/pointer"
+	run --strict
+	for name in "$bare" "$fs"; do
+		[[ ! -e $name/$launcher && ! -e $name/$icon && ! -e $name/$dconf/46-icons && -e $name/$dconf/45-dock ]]
+	done
+	mv "$root/pointer" "$fs/usr/share/icons/Tare"
+	# A launcher somebody put there themselves stays as it is, with the icons and when all is removed.
+	mkdir -p "$fs/${launcher%/*}"
+	libreoffice mine >"$fs/$launcher"
+	run --strict
+	run --remove
+	diff -u <(libreoffice mine) "$fs/$launcher"
+	rm "${fs:?}/${launcher:?}"
+
+	# A launcher of LibreOffice's that asks for no icon cannot be given Tare's: the part fails and leaves none, since a
+	# copy without the icon would pass for somebody's own.
+	libreoffice LibreOffice | sed '/^Icon=libreoffice-startcenter$/d' >"$fs/usr/share/applications/libreoffice-startcenter.desktop"
+	run 2>"$root/err"
+	[[ $(<"$root/err") == 'desktop-settings: not done: launcher' && ! -e $fs/$launcher && ! -e $fs/$icon ]]
+	run --remove
+	[[ ! -e $fs/$launcher ]]
+	libreoffice LibreOffice >"$fs/usr/share/applications/libreoffice-startcenter.desktop"
+	# Half a file, as a write that was cut short leaves it, is one that dconf does not read, and it is gone after the
+	# next run and when all is removed.
+	run
+	for name in '' --remove; do
+		echo '[org/gnome' | tee "$root/defaults/.45-dock.new" "$fs/$dconf/.45-dock.new" >"$fs/$dconf/.46-icons.new"
+		run ${name:+"$name"}
+		[[ ! -e $fs/$dconf/.45-dock.new && ! -e $fs/$dconf/.46-icons.new ]]
+	done
+	dconf compile "$root/db" "$root/defaults"
+	# That is the name the script writes under, and a write that fails leaves none.
+	mkdir "$root/broken"
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' '#!/bin/sh' 'echo "$2" >>"$MOCK/moved"' 'exit 1' >"$root/broken/mv"
+	chmod +x "$root/broken/mv"
+	tools=$root/broken:$tools run 2>"$root/err"
+	diff -u <(printf 'desktop-settings: not done: %s\n' dock accent theme launcher profile) "$root/err"
+	diff -u <(printf '%s\n' "$fs/$dconf/.45-dock.new" "$fs/$dconf/.46-icons.new") <(grep -F "/$dconf/" "$root/moved")
+	[[ -z $(find "$fs" -name '*.new') ]]
+	run --remove
+
+	# Removed: nothing of what it made is left, and the two files it added a line to are as they were. The profile was
+	# not there before.
+	run
+	[[ -e $fs/$launcher && -e $fs/$icon && -e $fs/$dconf/46-icons ]]
+	touch "$fs/etc/dconf/db/tare"
+	run --remove 2>"$root/err"
+	[[ ! -s $root/err && $(<"$fs/etc/bash.bashrc") == '# Debian' ]]
+	diff -u <(grep -v '/tare-boot.cfg$' "$root/before") <(cd "$fs" && find . ! -name firefox.desktop | LC_ALL=C sort)
+	run --remove
+	# A profile with a line of its own keeps it, and gets no line glued to one that has no end.
+	mkdir -p "$fs/etc/dconf/profile"
+	printf '%s\n%s' user-db:user system-db:site >"$fs/etc/dconf/profile/user"
+	run
+	diff -u <(printf '%s\n' user-db:user system-db:site system-db:tare) "$fs/etc/dconf/profile/user"
+	run --remove
+	diff -u <(printf '%s\n' user-db:user system-db:site) "$fs/etc/dconf/profile/user"
+
+	# A system with nothing of GNOME: no GTK 3, LibreOffice, dconf, gsettings or GRUB, not even their folders. No
+	# part fails there, nor where the programs are but no app of the dock is.
+	mkdir -p "$empty/etc"
+	DPKG_ROOT=$empty PATH=$nothing sh packages/settings/desktop-settings --strict 2>"$root/err"
+	[[ ! -s $root/err && ! -e $empty/$dconf/45-dock && ! -e $empty/usr && ! -e $empty/var ]]
+	: >"$root/log"
+	run_in "$empty" --strict
+	# An empty list is none that dconf could read.
+	[[ ! -e $empty/$dconf/45-dock ]]
+	if grep '^update-grub' "$root/log"; then return 1; fi
+	DPKG_ROOT=$empty PATH=$nothing sh packages/settings/desktop-settings --remove
+	[[ -z $(find "$empty" -type f) ]]
+
+	# Nothing of a home is touched.
+	if grep 'passwd\|/home\|/etc/skel\|chown' packages/settings/desktop-settings; then return 1; fi
+
+	# As a package, with another that has LibreOffice's launcher, in two versions, one that has GTK 3's library, and one
+	# that stands for the packages it depends on: dpkg runs the triggers of a package only once those are there. As on
+	# a computer, the folders that stay are also another package's.
+	fs=$root/dpkg
+	export MOCK=$root
+	systemd_stand_in "$tools"
+	mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$fs/usr/share/icons" \
+		"$fs/usr/local/share" "$fs/boot/grub"
+	echo menu >"$fs/boot/grub/grub.cfg"
+	echo '# Debian' >"$fs/etc/bash.bashrc"
+	tar -xzf "$root/icons.tar.gz" -C "$fs/usr/share/icons"
+	mkdir -p "$root/depends/DEBIAN" "$root/depends/etc" "$root/depends/usr/share"
+	printf '%s\n' 'Package: depends' 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
+		"Provides: $(dpkg-deb -f "$settings" Depends)" 'Description: stands in for what the settings depend on' \
+		>"$root/depends/DEBIAN/control"
+	dpkg-deb --root-owner-group -b "$root/depends" "$root/depends.deb" >/dev/null
+	for version in 1 2; do
+		mkdir -p "$root/office$version/DEBIAN" "$root/office$version/usr/share/applications"
+		printf '%s\n' 'Package: office' "Version: $version" 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
+			'Description: stands in for LibreOffice' >"$root/office$version/DEBIAN/control"
+		libreoffice "Office $version" >"$root/office$version/usr/share/applications/libreoffice-startcenter.desktop"
+		dpkg-deb --root-owner-group -b "$root/office$version" "$root/office$version.deb" >/dev/null
+	done
+	mkdir -p "$root/gtk/DEBIAN" "$root/gtk/usr/lib/x86_64-linux-gnu"
+	printf '%s\n' 'Package: gtk' 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
+		'Description: stands in for GTK 3' >"$root/gtk/DEBIAN/control"
+	: >"$root/gtk/usr/lib/x86_64-linux-gnu/libgtk-3.so.0"
+	dpkg-deb --root-owner-group -b "$root/gtk" "$root/gtk.deb" >/dev/null
+	(cd "$fs" && find . ! -path './var/lib/dpkg*' | LC_ALL=C sort) >"$root/before"
+	# audited: the last run of dpkg had nothing to say on stderr, and dpkg finds nothing half done.
+	audited() {
+		[[ ! -s $fs.err ]]
+		dpkg_in --audit
+		[[ ! -s $fs.log && ! -s $fs.err ]]
+	}
+	: >"$root/log"
+	dpkg_in -i "$root/depends.deb"
+	dpkg_in -i "$settings"
+	audited
+	[[ ! -e $fs/$launcher && -s $fs/$dconf/46-icons ]]
+	[[ $(grep -c '^update-grub' "$root/log") == 1 ]]
+	grep -Fqx system-db:tare "$fs/etc/dconf/profile/user"
+	dpkg_in -i "$root/office1.deb"
+	audited
+	grep -Fqx 'Name=Office 1' "$fs/$launcher"
+	grep -Fqx 'Icon=tare-libreoffice' "$fs/$launcher"
+	grep -Fqx "favorite-apps=['libreoffice-startcenter.desktop']" "$fs/$dconf/45-dock"
+	dpkg_in -i "$root/office2.deb"
+	audited
+	grep -Fqx 'Name=Office 2' "$fs/$launcher"
+	dpkg_in -r office
+	audited
+	[[ ! -e $fs/$launcher && ! -e $fs/$icon && ! -e $fs/$dconf/45-dock && ! -e $fs/var/lib/tare/gtk3-accent.css ]]
+	dpkg_in -i "$root/gtk.deb"
+	audited
+	[[ -s $fs/var/lib/tare/gtk3-accent.css && -s $fs/var/lib/tare/gtk3-accent-dark.css ]]
+	dpkg_in -P gtk
+	audited
+	[[ ! -e $fs/var/lib/tare/gtk3-accent.css && ! -e $fs/var/lib/tare/gtk3-accent-dark.css ]]
+	[[ $(grep -c '^update-grub' "$root/log") == 1 ]]
+	# Removed, purged and installed again: nothing is left, and all is made anew. A part that fails does not fail
+	# the package.
+	dpkg_in -i "$root/office1.deb"
+	dpkg_in -r tare-desktop-settings
+	audited
+	[[ ! -e $fs/$launcher && ! -e $fs/var/lib/tare && $(<"$fs/etc/bash.bashrc") == '# Debian' ]]
+	dpkg_in -P tare-desktop-settings
+	audited
+	dpkg_in -P office
+	audited
+	diff -u "$root/before" <(cd "$fs" && find . ! -path './var/lib/dpkg*' | LC_ALL=C sort)
+	dpkg_in -i "$root/office1.deb"
+	MOCK_DCONF_FAIL=1 dpkg_in -i "$settings"
+	[[ $(<"$fs.err") == 'desktop-settings: not done: dconf' ]]
+	[[ -e $fs/$launcher && -e $fs/$icon && -e $fs/$dconf/45-dock ]]
+	# A removal that is called off makes them again.
+	for name in 'prerm remove' 'postinst abort-remove'; do
+		# shellcheck disable=SC2086 # a script and its argument
+		DPKG_MAINTSCRIPT_PACKAGE=tare-desktop-settings DPKG_ROOT=$fs PATH=$tools sh "$fs/var/lib/dpkg/info/tare-desktop-settings."$name
+		[[ $name != prerm* || ! -e $fs/$launcher ]]
+	done
+	[[ -e $fs/$launcher && -e $fs/$dconf/45-dock ]]
+	dpkg_in --audit
+	[[ ! -s $fs.log && ! -s $fs.err ]]
+	pass "The desktop's settings: what is made of what is installed, kept up to date by dpkg, and gone with the package"
 }

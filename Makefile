@@ -4,10 +4,12 @@
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 # The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like; grub-name and boot-theme are
-# ones they run; of settings/, two are run on the desktop and Bash reads the third.
+# ones they run, as desktop-settings of settings/ is; of the others there, two are run on the desktop and Bash reads the
+# third.
 SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
 	packages/release/grub-name packages/branding/boot-theme \
-	packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto packages/settings/bashrc test
+	packages/settings/desktop-settings packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto \
+	packages/settings/bashrc test
 
 # The status tag, coloured only on a terminal and never with NO_COLOR set.
 ifeq ($(NO_COLOR)$(if $(MAKE_TERMOUT),,plain),)

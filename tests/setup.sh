@@ -170,6 +170,8 @@ gresource)
 		;;
 	esac
 	;;
+# While MOCK_DCONF_FAIL is set, dconf cannot make its database.
+dconf) [[ -z ${MOCK_DCONF_FAIL:-} ]] || exit 1 ;;
 flatpak)
 	case $1 in
 	remotes) cat "$MOCK/remotes" 2>/dev/null ;;
