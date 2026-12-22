@@ -146,10 +146,10 @@ gsettings)
 		echo "['firefox-esr.desktop', 'org.gnome.Evolution.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop']"
 		;;
 	'get org.gnome.desktop.interface color-scheme') echo "'${MOCK_STYLE:-default}'" ;;
-	'get org.gnome.desktop.interface gtk-theme') echo "'Adwaita'" ;;
+	'get org.gnome.desktop.interface gtk-theme') echo "'${MOCK_GTK:-Adwaita}'" ;;
 	'get org.gnome.desktop.interface accent-color') echo "'${MOCK_ACCENT:-blue}'" ;;
 	'get org.gnome.desktop.interface icon-theme') echo "'${MOCK_ICONS:-Adwaita}'" ;;
-	'monitor org.gnome.desktop.interface') printf '%s\n' "gtk-theme: 'Adwaita'" ${MOCK_CHANGES:+"$MOCK_CHANGES"} ;;
+	'monitor org.gnome.desktop.interface') printf '%s\n' "font-name: 'Sans 11'" ${MOCK_CHANGES:+"$MOCK_CHANGES"} ;;
 	esac
 	;;
 # Adwaita's style sheets as GTK 3's library holds them, cut to a few rules: its blue and two shades of it, a rule
@@ -492,6 +492,26 @@ test_setup_theme() {
 	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
 	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
 	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
+	# Another GTK 3 theme is the user's own choice: it is not changed, in either style, and Tare's rules, which are
+	# Adwaita's, are not laid over it. That is so from the moment it is chosen, and with Adwaita the colour is back.
+	: >"$root/log"
+	MOCK_ACCENT=orange "${theme[@]}"
+	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	MOCK_GTK=Arc MOCK_STYLE=prefer-dark MOCK_ACCENT=orange "${theme[@]}"
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	if grep -q '^gsettings set .* gtk-theme ' "$root/log"; then return 1; fi
+	MOCK_GTK=Adwaita-dark MOCK_ACCENT=orange "${theme[@]}"
+	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita' "$root/log"
+	grep -Fqx '@define-color tare_accent #ed5b00;' "$root/user/.config/gtk-3.0/tare-accent.css"
+	: >"$root/log"
+	MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 2 ]]
+	# And nothing is written for a user who never had the colour.
+	mv "$root/user" "$root/user.before"
+	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
+	[[ ! -e $root/user ]]
+	mv "$root/user.before" "$root/user"
 	# Tare's icons follow the accent, at the start and at a change, from the system's folders or the user's own. The
 	# setup has put a theme for each accent there: three are taken away, and two of them put elsewhere.
 	rm -r "$root/fs/usr/share/icons/Tare-"{blue,teal,green}

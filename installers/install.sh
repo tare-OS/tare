@@ -898,6 +898,7 @@ theme_program=$(
 # Written by Tare (install.sh): GTK 3 apps follow GNOME's light or dark style and its accent colour. The colour goes
 # into a file beside your gtk.css for GTK 3, which gets one line that asks for it the first time the accent is
 # another than blue. A GTK 3 app takes the colour when it starts; one in a Flatpak sandbox does not read these files.
+# Another GTK 3 theme than Adwaita is your own choice: it stays, and without the colour, whose rules are Adwaita's.
 # Tare's icons are one theme for each accent, and follow it too.
 rules=/usr/local/share/tare
 css_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
@@ -907,8 +908,6 @@ apply() {
 	"'prefer-dark'") theme=Adwaita-dark file=$rules/gtk3-accent-dark.css ;;
 	*) theme=Adwaita file=$rules/gtk3-accent.css ;;
 	esac
-	[ "$(gsettings get org.gnome.desktop.interface gtk-theme)" = "'$theme'" ] ||
-		gsettings set org.gnome.desktop.interface gtk-theme "$theme"
 	# GNOME's accent colours, as its GTK 4 apps draw them. Blue is the theme's own.
 	case "$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null)" in
 	"'teal'") colour='#2190a4' ;;
@@ -921,12 +920,17 @@ apply() {
 	"'slate'") colour='#6f8396' ;;
 	*) colour= ;;
 	esac
+	case "$(gsettings get org.gnome.desktop.interface gtk-theme)" in
+	"'$theme'") ;;
+	"'Adwaita'" | "'Adwaita-dark'") gsettings set org.gnome.desktop.interface gtk-theme "$theme" ;;
+	*) colour= ;;
+	esac
 	if [ -n "$colour" ] && [ -f "$file" ]; then
 		text="/* Tare: GTK 3 apps in GNOME's accent colour; written again when it or the style changes */
 @import url(\"$file\");
 @define-color tare_accent $colour;"
 	elif [ -e "$css_dir/tare-accent.css" ]; then
-		text='/* Tare: GTK 3 apps in their own blue; written again when the accent colour changes */'
+		text='/* Tare: GTK 3 apps in their own colour; written again when the accent colour or the GTK 3 theme changes */'
 	else
 		return 0
 	fi
@@ -961,7 +965,7 @@ apply
 apply_icons
 gsettings monitor org.gnome.desktop.interface | while read -r key _; do
 	case $key in
-	color-scheme:) apply ;;
+	color-scheme: | gtk-theme:) apply ;;
 	accent-color:)
 		apply
 		apply_icons
