@@ -399,7 +399,8 @@ step_extensions() {
 	for extension in "${extensions[@]}"; do
 		install_extension "$extension" "$version" || missing+=("$extension")
 	done
-	fix_dhruva
+	fix_extension dhruva@narkagni Dhruva "$dhruva_fixes"
+	fix_extension no-overview@fthx 'No overview' "$overview_fixes"
 	publish_settings 30-extensions "[org/gnome/shell]
 enabled-extensions=[$(printf "'%s', " "${extensions[@]}" | sed 's/, $//')]
 
@@ -491,11 +492,11 @@ mouse-triggers-overview=false
 show-in-overview=true
 EOF
 )
-# Put the fixes below into the installed Dhruva. A fix has to match the lines it names exactly, since other lines of
-# Dhruva look much like them. One that is there already is passed over, and one that does not fit is left out:
-# that release of Dhruva changed the lines, with its own fix or without.
-fix_dhruva() {
-	local dir=$extensions_dir/dhruva@narkagni line i names=() diffs=()
+# fix_extension EXTENSION NAME FIXES: put the fixes, of those below, into the installed extension. A fix has to match
+# the lines it names exactly, since an extension has others that look much like them. One that is there already is
+# passed over, and one that does not fit is left out: that release changed the lines, with its own fix or without.
+fix_extension() {
+	local dir=$extensions_dir/$1 name=$2 line i names=() diffs=()
 	[[ -d $dir ]] || return 0
 	while IFS= read -r line; do
 		if [[ $line == 'fix: '* ]]; then
@@ -504,15 +505,15 @@ fix_dhruva() {
 		else
 			diffs[-1]+=$line$'\n'
 		fi
-	done <<<"$dhruva_fixes"
+	done <<<"$3"
 	for i in "${!names[@]}"; do
 		if patch -d "$dir" -p1 -R -F0 -f -s --dry-run <<<"${diffs[i]}" >/dev/null 2>&1; then
 			:
 		elif patch -d "$dir" -p1 -N -F0 -f -s --dry-run <<<"${diffs[i]}" >/dev/null 2>&1; then
 			patch -d "$dir" -p1 -N -F0 -f -s --no-backup-if-mismatch <<<"${diffs[i]}" >/dev/null
-			ok "Dhruva: ${names[i]}"
+			ok "$name: ${names[i]}"
 		else
-			notice "Dhruva: a fix does not fit this release: ${names[i]}"
+			notice "$name: a fix does not fit this release: ${names[i]}"
 		fi
 	done
 }
@@ -633,6 +634,23 @@ index 4502ca7..4a1cdca 100644
 
          toggleShuffle() {
 DHRUVA_FIXES
+)
+# No overview hides the overview at GNOME's signal that it has started. GNOME often gives that signal before it comes
+# to its extensions, at a first login above all, and the overview then stayed open.
+overview_fixes=$(
+	cat <<'OVERVIEW_FIXES'
+fix: the overview closed also where GNOME starts before its extensions
+--- a/extension.js
++++ b/extension.js
+@@ -10,4 +10,7 @@
+ export default class NoOverviewExtension {
+     enable() {
++        // Tare: GNOME often says that it has started before it comes to this extension, and no signal comes then.
++        if (!Main.layoutManager._startingUp)
++            Main.overview.hide();
+         Main.layoutManager.connectObject('startup-complete', () => Main.overview.hide(), this);
+     }
+OVERVIEW_FIXES
 )
 
 # ---------- Step 7: GNOME look ----------

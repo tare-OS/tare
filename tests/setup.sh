@@ -169,8 +169,8 @@ test_setup() {
 	diff -u <(printf ' [ INFO ] %s\n' '1/8 System packages' '2/8 Shell and prompt' '3/8 Firefox' '4/8 LibreOffice' \
 		'5/8 GNOME Software' '6/8 GNOME extensions' '7/8 GNOME look' '8/8 Boot screen') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	# The stand-in for Dhruva has none of the lines that its fixes go to.
-	if grep -E 'FAILED|NOTICE' <<<"$output" | grep -v 'Dhruva: a fix does not fit'; then return 1; fi
+	# The stand-ins for the extensions have none of the lines that the fixes go to.
+	if grep -E 'FAILED|NOTICE' <<<"$output" | grep -vE '(Dhruva|No overview): a fix does not fit'; then return 1; fi
 
 	diff -u <(printf '%s\n' ca-certificates curl dconf-cli firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnome-themes-extra gnupg jq \
@@ -510,4 +510,51 @@ test_setup_icons() {
 	MOCK="$root" PATH="$root/bin:$PATH" sh "$root/convert"
 	[[ $(wc -l <"$root/djxl") == 2 ]]
 	pass "the setup: the app catalogue's icons as PNG"
+}
+
+# No overview: the fix for a login where GNOME comes to the extension after it has started goes into the release it
+# fits, once.
+test_setup_overview() {
+	local root="$test_dir/setup-overview" file run output
+	setup_system "$root"
+	file=$root/fs/usr/local/share/gnome-shell/extensions/no-overview@fthx/extension.js
+	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash installers/install.sh)
+	mkdir -p "${file%/*}"
+	# As extensions.gnome.org ships it.
+	cat >"$file" <<'EOF'
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+export default class NoOverviewExtension {
+    enable() {
+        Main.layoutManager.connectObject('startup-complete', () => Main.overview.hide(), this);
+    }
+
+    disable() {
+        Main.layoutManager.disconnectObject(this);
+    }
+}
+EOF
+	output=$("${run[@]}")
+	[[ $(grep -c 'No overview: ' <<<"$output") == 1 ]]
+	# It hides the overview at once where GNOME has started already, and else at its signal, as before.
+	diff -u - "$file" <<'EOF'
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+export default class NoOverviewExtension {
+    enable() {
+        // Tare: GNOME often says that it has started before it comes to this extension, and no signal comes then.
+        if (!Main.layoutManager._startingUp)
+            Main.overview.hide();
+        Main.layoutManager.connectObject('startup-complete', () => Main.overview.hide(), this);
+    }
+
+    disable() {
+        Main.layoutManager.disconnectObject(this);
+    }
+}
+EOF
+	# Run again, it is there already.
+	output=$("${run[@]}")
+	if grep -Fq 'No overview: ' <<<"$output"; then return 1; fi
+	pass 'the setup: the fix to No overview, for a login where GNOME starts first'
 }
