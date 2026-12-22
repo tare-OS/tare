@@ -92,20 +92,10 @@ Merging a release pull request then creates the tag and publishes six files: `ta
 ## Bumping the toolbox
 
 1. Edit `TOOLBOX_VERSION` and `TOOLBOX_SHA256` in [`versions.env`](versions.env). `gh release view VERSION --repo mordilloSan/linux-toolbox --json assets` gives the SHA-256 of `install.sh` as its `digest`.
-2. Check what the image repeats of the toolbox against that tag:
-   - In [`installers/build-debian-iso.sh`](installers/build-debian-iso.sh), `release_tools` against `common/install-shell-tools.sh`, and `extensions` and `toolbox_packages` against `desktop/install-desktop.sh`. The addresses of Mozilla's and GitHub's package repositories there must be the ones the toolbox writes, in `desktop/install-desktop.sh` and `common/install-dependencies.sh`.
+2. Check what Tare uses of that release:
    - In [`installers/debian-late.sh`](installers/debian-late.sh), the `items` line against the keys in the help of `install.sh`.
    - In [`installers/debian-hooks.sh`](installers/debian-hooks.sh), `current_step` reads the toolbox's progress from its log, which must still name each step as in `[ INFO ] 6/11 Firefox`.
 3. Run `make iso && make install-test`.
-
-`install.sh` has the toolbox's other files inside it, so after `make toolbox` these two commands compare the tools and the extensions. They print nothing when the lists are the same:
-
-```bash
-diff <(sed -n 's/^\tdownload \([^ ]*\) .*/\1/p' dist/install.sh | sort) \
-  <(sed -n '/^readonly release_tools=(/,/)$/p' installers/build-debian-iso.sh | grep -o "'[^ ']\+ " | tr -d "' " | sort)
-diff <(sed -n '/^gnome_extensions=(/,/)$/p; /^more_extensions=(/,/)$/p' dist/install.sh | grep -o '[[:alnum:]_.-]*@[^ )]*' | sort -u) \
-  <(sed -n '/^readonly extensions=(/,/)$/p' installers/build-debian-iso.sh | grep -o '[[:alnum:]_.-]*@[^ )]*' | sort)
-```
 
 ## License
 
