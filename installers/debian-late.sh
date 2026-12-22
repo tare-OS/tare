@@ -4,7 +4,6 @@
 # packages in /tmp/tare-packages. Before it installs the software, the installer asks it for GNOME's packages
 # without the apps Tare leaves out (debian-hooks.sh packages): debian-late.sh packages.
 set -eu
-setup=/usr/local/share/tare/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
 pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/tare-installer.pref}
@@ -363,38 +362,13 @@ EOF
 offer_vscode ||
 	echo 'debian-late: VS Code is not offered in Software: its key, source or catalogue could not be written' >&2
 
-# NumLock is on at the login screen and at a first login, where GNOME starts with it off. For every user it is a
-# default in a system database of Tare's own, where the setup below puts the rest of the desktop's settings, and
-# GNOME goes on remembering the state each user leaves it in. The login screen reads a database of its own, which
-# GDM makes anew from this folder each time it starts. Text consoles and the prompt for a disk's password keep
-# the state the computer starts with.
-numlock='[org/gnome/desktop/peripherals/keyboard]
-numlock-state=true'
-mkdir -p /etc/dconf/db/tare.d /etc/dconf/profile
-printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
-	>/etc/dconf/db/tare.d/10-numlock
-# Power, beside it: the screen blanks after 15 minutes idle, not GNOME's 5, and the computer does not suspend by
-# itself while plugged in. On battery it still suspends after 15 minutes, GNOME's own default. The login screen
-# does not suspend on mains power either, so a computer left there stays reachable.
-no_ac_suspend='[org/gnome/settings-daemon/plugins/power]
-sleep-inactive-ac-type='"'nothing'"
-printf '%s\n' '# Written by Tare (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
-	'# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' "$no_ac_suspend" \
-	>/etc/dconf/db/tare.d/20-power
-[ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
-grep -Fqx system-db:tare /etc/dconf/profile/user || echo system-db:tare >>/etc/dconf/profile/user
-! command -v dconf >/dev/null || dconf update /etc/dconf/db
-if [ -d /usr/share/gdm/dconf ]; then
-	printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
-		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-tare
-fi
-
 # Tare's own packages (packages/build.sh), which debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from
-# the installer image or from beside the answers: Tare's apt source, the system's name, and its logos, boot screen
-# and wallpaper. apt installs them from the files, before the setup, and takes what they depend on from the sources
-# the installer left: from the image that is the disc, with a network and without one. No list is updated for it.
-# Whatever goes wrong, the install goes on, with Debian's name and look, and this script ends with an error that
-# says what it was.
+# the installer image or from beside the answers: Tare's apt source, the system's name, its logos, boot screen and
+# wallpaper, and the desktop's settings: GNOME's defaults, NumLock and power among them, also at the login screen, the
+# shell's, GRUB's hidden menu, and the script that makes the settings which depend on what is installed. apt installs
+# them from the files, before the setup, and takes what they depend on from the sources the installer left: from the
+# image that is the disc, with a network and without one. No list is updated for it. Whatever goes wrong, the install
+# goes on, with Debian's name and look, and this script ends with an error that says what it was.
 packages=/tmp/tare-packages
 packages_failed=
 
@@ -433,15 +407,16 @@ install_packages() {
 		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
 	fi
 }
-install_packages tare-archive-keyring tare-release tare-branding
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings
 
-# The setup, install.sh, as root: the programs and the settings of the desktop, as the defaults of every user, so
-# nothing is left for a login or the first start to do. It stays in the new system, to be run again by hand.
-install -Dm644 /tmp/tare-install.sh "$setup"
-rm -f /tmp/tare-install.sh
+# The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
+# depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,
+# and no copy of it is left here: the package tare-desktop-settings has one, /usr/share/tare/install.sh, to be run
+# again by hand.
 mkdir -p /var/log/tare
 code=0
-HOME=/root bash "$setup" >/var/log/tare/system.log 2>&1 </dev/null || code=$?
+HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null || code=$?
+rm -f /tmp/tare-install.sh
 
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
 # updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the

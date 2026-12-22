@@ -31,7 +31,7 @@ downloads=$disc/tare/downloads
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
 # NAME.deb, and under the same names beside the answers, as files of a release.
 packages=$disc/tare/packages
-tare_packages='tare-archive-keyring tare-release tare-branding'
+tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
@@ -186,8 +186,8 @@ progress() {
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# The newest step in the setup's log, as install.sh prints it after its INFO tag ("3/8 Firefox"): its number,
-# how many there are, and its name (3 8 Firefox).
+# The newest step in the setup's log, as install.sh prints it after its INFO tag ("2/7 Firefox"): its number,
+# how many there are, and its name (2 7 Firefox).
 current_step() {
 	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\1 \2 \3/p' \
 		"$system_log" 2>/dev/null | tail -n 1

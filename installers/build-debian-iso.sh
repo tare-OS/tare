@@ -51,7 +51,7 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shell
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 

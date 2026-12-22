@@ -346,7 +346,8 @@ EOF
 	# fetched from beside the answers, while the script could still talk to the installer, which preparing the new
 	# system ends. The new system has them while the script runs, and not after.
 	diff -u <(printf "preseed_fetch %s.deb $root/target/tmp/tare-packages/%s.deb\n" tare-archive-keyring tare-archive-keyring \
-		tare-release tare-release tare-branding tare-branding) <(grep '^preseed_fetch' "$root/log")
+		tare-release tare-release tare-branding tare-branding tare-desktop-settings tare-desktop-settings) \
+		<(grep '^preseed_fetch' "$root/log")
 	[[ $(grep -E '^(preseed_fetch|chroot_setup)' "$root/log" | tail -n 1) == chroot_setup ]]
 	grep -Fqx 'chroot: has tare-release.deb, fetched' "$root/log"
 	[[ ! -e $root/target/tmp/tare-packages ]]
@@ -356,7 +357,7 @@ EOF
 	# shellcheck disable=SC2086
 	"${run[@]}" MOCK_FETCH_FAIL=1 $1 "$root/image/debian-hooks.sh" late
 	diff -u <(printf "logger -t tare Tare's package %s.deb could not be fetched from beside the answers\n" \
-		tare-archive-keyring tare-release tare-branding) <(grep "^logger .*Tare's package" "$root/log")
+		tare-archive-keyring tare-release tare-branding tare-desktop-settings) <(grep "^logger .*Tare's package" "$root/log")
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	if grep -q 'chroot: has tare-release.deb' "$root/log"; then
 		return 1
@@ -504,12 +505,12 @@ EOF
 		debconf-set-selections dconf; do
 		ln -s mock "$root/bin/$command"
 	done
-	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, and the folder
-	# of downloads it was given, and ends with the code MOCK_FAIL.
+	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, the folder of
+	# downloads it was given, and the file and the shell it was run as, and ends with the code MOCK_FAIL.
 	mkdir -p "$root/fs/tmp" "$root/fs/etc/systemd/system"
 	# shellcheck disable=SC2016
-	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' 'exit "${MOCK_FAIL:-0}"' \
-		>"$root/fs/tmp/tare-install.sh"
+	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' \
+		'echo "setup: ${BASH_VERSION:+bash }$0" >>"$MOCK_LOG"' 'exit "${MOCK_FAIL:-0}"' >"$root/fs/tmp/tare-install.sh"
 	mkdir -p "$root/fs/etc/apt/preferences.d" "$root/fs/etc/apt/sources.list.d" "$root/fs/etc/default" "$root/fs/usr/share/i18n"
 	echo 'LANG="en_US.UTF-8"' >"$root/fs/etc/default/locale"
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
@@ -542,7 +543,7 @@ EOF
 	build_packages
 	packages="$root/fs/tmp/tare-packages"
 	mkdir "$packages"
-	for name in tare-archive-keyring tare-release tare-branding; do
+	for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
 		cp "$test_dir/packages/${name}_0.1.0~test_all.deb" "$packages/$name.deb"
 	done
 	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
@@ -560,12 +561,20 @@ EOF
 	grep -Fqx 'locale-gen ' "$root/log"
 	grep -Fqx "update-locale LC_NUMERIC=pt_PT.UTF-8 LC_TIME=pt_PT.UTF-8 LC_MONETARY=pt_PT.UTF-8 LC_PAPER=pt_PT.UTF-8 $(
 	)LC_MEASUREMENT=pt_PT.UTF-8 LC_NAME=pt_PT.UTF-8 LC_ADDRESS=pt_PT.UTF-8 LC_TELEPHONE=pt_PT.UTF-8" "$root/log"
-	# The setup runs as root here, for every user, so nothing waits for a login.
+	# The setup runs as root here, for every user, so nothing waits for a login: the file the installer brought, read
+	# by bash.
 	grep -Fqx install.sh "$root/log"
-	# Before it, Tare's packages are installed from their files, with one run of apt, which takes what they depend on
-	# from the sources the installer left: no list is updated first, so no address is tried.
-	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$packages/tare-archive-keyring.deb $packages/tare-release.deb $packages/tare-branding.deb" "$root/log"
+	grep -Fqx "setup: bash $root/fs/tmp/tare-install.sh" "$root/log"
+	# Before it, Tare's four packages are installed from their files, with one run of apt, which takes what they depend
+	# on from the sources the installer left: no list is updated first, so no address is tried.
+	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$packages/tare-archive-keyring.deb $packages/tare-release.deb $packages/tare-branding.deb $packages/tare-desktop-settings.deb" "$root/log"
 	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
+	# They are the same four, in the same order, in the three places that name them: here, in the hook that fetches
+	# them where the disc has none, and in the image's build.
+	name=$(sed -n 's/^install_packages \(tare-.*\)$/\1/p' installers/debian-late.sh)
+	[[ $name == 'tare-archive-keyring tare-release tare-branding tare-desktop-settings' ]]
+	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
+	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
 	if grep -q '^apt-get .*update' "$root/log"; then
 		return 1
 	fi
@@ -596,23 +605,11 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=1 TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
 	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
 	rm "$root/fs/etc/apt/sources.list"
-	# NumLock is on for every user, as a default in a system database of Tare's own, and at the
-	# login screen, in the folder GDM makes its settings from. Without GDM, nothing is written for it.
-	[[ $(tail -n +2 "$root/fs/etc/dconf/db/tare.d/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
-	# Power, beside it: the screen blanks after 15 minutes, and nothing suspends while plugged in.
-	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' \
-		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
-		<(tail -n +2 "$root/fs/etc/dconf/db/tare.d/20-power")
-	diff -u <(printf '%s\n' user-db:user system-db:tare) "$root/fs/etc/dconf/profile/user"
-	grep -Fqx "dconf update $root/fs/etc/dconf/db" "$root/log"
-	[[ ! -e $root/fs/usr/share/gdm ]]
-	mkdir -p "$root/fs/usr/share/gdm/dconf"
-	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh"
-	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
-		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
-		<(tail -n +2 "$root/fs/usr/share/gdm/dconf/95-tare")
-	[[ $(wc -l <"$root/fs/etc/dconf/profile/user") == 2 ]]
+	# The desktop's settings are the package tare-desktop-settings's: the script writes none of GNOME's defaults, for
+	# every user or for the login screen, and makes no database of them.
+	if grep -q 'numlock\|no_ac_suspend\|95-tare\|/usr/local/share/tare' installers/debian-late.sh; then return 1; fi
+	[[ ! -e $root/fs/etc/dconf && ! -e $root/fs/usr/share/gdm ]]
+	if grep -q '^dconf ' "$root/log"; then return 1; fi
 	# VS Code is offered, not installed: Microsoft's key, checked against its fingerprint, its apt source, and an entry
 	# in Software's catalogue. Nothing else is.
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from https://packages.microsoft.com/keys/microsoft.asc' ]]
@@ -655,7 +652,8 @@ EOF
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from the image' ]]
 	rm -rf "$root/fs/tmp/tare-downloads" "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
 	rm -rf "$root/fs/var/lib/tare"
-	[[ ! -e $root/fs/tmp/tare-install.sh && -s $root/fs/usr/local/share/tare/install.sh ]]
+	# No copy of the setup stays behind: the package tare-desktop-settings has one, /usr/share/tare/install.sh.
+	[[ ! -e $root/fs/tmp/tare-install.sh && ! -e $root/fs/usr/local ]]
 	[[ ! -e $root/fs/etc/xdg && ! -e $root/fs/usr/local/libexec/tare/first-login ]]
 	# Nothing is left for the first start: no service, and no script of one.
 	[[ ! -e $root/fs/etc/systemd/system/tare-first-boot.service && ! -e $root/fs/usr/local/libexec/tare ]]
@@ -709,11 +707,14 @@ EOF
 	left_out 'tare-archive-keyring.deb is missing'
 	mv "$root/tare-packages" "$packages"
 	mv "$root/tare-branding.deb" "$packages/tare-branding.deb"
+	mv "$packages/tare-desktop-settings.deb" "$root/tare-desktop-settings.deb"
+	left_out 'tare-desktop-settings.deb is missing'
+	mv "$root/tare-desktop-settings.deb" "$packages/tare-desktop-settings.deb"
 	unset -f left_out
 	# So does it where apt does not install them: the error names the ones that are not installed.
 	late_script
 	code=0
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='tare-archive-keyring tare-branding' MOCK_APT_FAIL=tare-release \
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='tare-archive-keyring tare-branding tare-desktop-settings' MOCK_APT_FAIL=tare-release \
 		sh "$root/late.sh" 2>"$root/err" || code=$?
 	((code == 1))
 	[[ $(<"$root/err") == "debian-late: Tare's packages did not install: tare-release" ]]
@@ -725,15 +726,15 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_APT_FAIL=tare-release MOCK_FAIL=7 \
 		sh "$root/late.sh" 2>"$root/err" || code=$?
 	((code == 7))
-	[[ $(tail -n 1 "$root/err") == "debian-late: Tare's packages did not install: tare-archive-keyring tare-release tare-branding" ]]
+	[[ $(tail -n 1 "$root/err") == "debian-late: Tare's packages did not install: tare-archive-keyring tare-release tare-branding tare-desktop-settings" ]]
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
 	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
-	# on the network is one that cannot be reached. apt takes all that the three packages depend on from the disc,
+	# on the network is one that cannot be reached. apt takes all that the four packages depend on from the disc,
 	# the packages from their files, and asks for nothing else. This computer's own apt settings play no part: apt
 	# would read /etc/apt/apt.conf and apt.conf.d after the test's file, and run the programs they name.
 	mkdir -p "$root/disc" "$root/apt/lists/partial" "$root/apt/cache/archives/partial"
-	for name in plymouth plymouth-themes dconf-gsettings-backend; do
+	for name in plymouth plymouth-themes dconf-gsettings-backend dconf-cli libglib2.0-bin gnome-themes-extra; do
 		mkdir -p "$root/disc/$name/DEBIAN"
 		printf '%s\n' "Package: $name" 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
 			"Description: stands in for $name" >"$root/disc/$name/DEBIAN/control"
@@ -768,10 +769,12 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_APT="$(command -v apt-get)" MOCK_APT_SAID="$root/apt.log" \
 		APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
 	[[ ! -s $root/err ]]
-	diff -u <(printf '%s\n' dconf-gsettings-backend_1_all.deb plymouth-themes_1_all.deb plymouth_1_all.deb) \
+	diff -u <(printf '%s\n' dconf-cli_1_all.deb dconf-gsettings-backend_1_all.deb gnome-themes-extra_1_all.deb \
+		libglib2.0-bin_1_all.deb plymouth-themes_1_all.deb plymouth_1_all.deb) \
 		<(find "$root/apt/cache/archives" -name '*.deb' -printf '%f\n' | LC_ALL=C sort)
-	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 3 && $(grep -c "^Get:[0-9]* $packages/tare-" "$root/apt.log") == 3 ]]
-	[[ $(grep -c '^Get:' "$root/apt.log") == 6 ]]
+	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 6 ]]
+	[[ $(grep -c "^Get:[0-9]* $packages/tare-" "$root/apt.log") == 4 ]]
+	[[ $(grep -c '^Get:' "$root/apt.log") == 10 ]]
 	if grep -Eq '^(Ign|Err|Hit|[EW]):|https?:' "$root/apt.log"; then
 		return 1
 	fi
@@ -1129,8 +1132,9 @@ EOF
 		grep -Fqx "$(md5sum <"$root/out/tare/downloads/$name" | cut -d' ' -f1)  ./tare/downloads/$name" "$root/out/md5sum.txt"
 	done
 	# Tare's own packages are on it, each under its name alone, and md5sum.txt lists them.
-	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-release.deb) <(ls "$out/tare/packages")
-	for name in tare-archive-keyring tare-branding tare-release; do
+	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-desktop-settings.deb tare-release.deb) \
+		<(ls "$out/tare/packages")
+	for name in tare-archive-keyring tare-branding tare-desktop-settings tare-release; do
 		cmp -s "$test_dir/packages/${name}_0.1.0~test_all.deb" "$out/tare/packages/$name.deb"
 		grep -Fqx "$(md5sum <"$out/tare/packages/$name.deb" | cut -d' ' -f1)  ./tare/packages/$name.deb" "$out/md5sum.txt"
 		# What each depends on is asked of apt by name with the system's set, of a choice the first: an install
@@ -1231,7 +1235,8 @@ EOF
 	rm -r "$out"
 	MOCK_SIG=good "${built[@]}" >/dev/null 2>"$root/notices"
 	[[ $(head -n 1 "$root/notices") == "build-debian-iso: Building Tare's packages..." ]]
-	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-release.deb) <(ls "$out/tare/packages")
+	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-desktop-settings.deb tare-release.deb) \
+		<(ls "$out/tare/packages")
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-release.deb" Package Version | xargs) == 'Package: tare-release Version: 0~dev' ]]
 	rm -r "$out"
 	MOCK_SIG=good TARE_VERSION=0.1.0~rc.1 "${built[@]}" >/dev/null 2>&1

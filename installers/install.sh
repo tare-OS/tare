@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Tare: the setup of the desktop. The Debian installer runs it at the end of an install (debian-late.sh), as root
-# inside the new system, and it stays there as /usr/local/share/tare/install.sh: run again, it puts back what is
-# missing and leaves the rest as it is.
+# inside the new system, and the package tare-desktop-settings has it there as /usr/share/tare/install.sh: run again,
+# it puts back what is missing and leaves the rest as it is.
 #
 # Usage: sudo bash install.sh
 #
-# It sets Tare up for every user of the computer, as the system's defaults, which each user's own settings win over:
-# the tools of a terminal with their prompt, Mozilla's Firefox, LibreOffice, GNOME Software with Flatpak, five
-# extensions of GNOME, its look with Tare's icons, and the boot screen. Every package comes from Debian, but for
-# Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt updates all of them. A step that
-# fails does not stop the others: the setup then ends with an error that names it.
+# It installs and downloads what Tare is made of, for every user of the computer: the tools of a terminal, Mozilla's
+# Firefox, LibreOffice, GNOME Software with Flatpak, five extensions of GNOME, and Tare's icons. The settings of the
+# desktop are not written here. They are the package tare-desktop-settings's, which is installed before the setup
+# runs, and whose script the last step runs, for the settings that depend on what is installed by then. Every package
+# comes from Debian, but for Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt
+# updates all of them. A step that fails does not stop the others: the setup then ends with an error that names it.
 #
 # TARE_DOWNLOADS=DIR  a folder of downloads made beforehand, each in a file named by the SHA-256 of its address, as
 #   the installer image has one (build-debian-iso.sh): what is there is not downloaded.
@@ -45,9 +46,7 @@ tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "$tmp_dir"' EXIT
 
 # ---------- Files and downloads ----------
-# write_file FILE TEXT [MODE]: write a file of the system whole, unless it has that text already. Sets changed=1
-# when it wrote it.
-changed=0
+# write_file FILE TEXT: write a file of the system whole, unless it has that text already.
 write_file() {
 	local file=$root$1
 	if [[ -f $file && $(<"$file") == "$2" ]]; then
@@ -55,9 +54,8 @@ write_file() {
 	fi
 	mkdir -p "${file%/*}"
 	printf '%s\n' "$2" >"$file.new"
-	chmod "${3:-644}" "$file.new"
+	chmod 644 "$file.new"
 	mv -f -- "$file.new" "$file"
-	changed=1
 }
 
 # fetch_url ADDRESS FILE: from TARE_DOWNLOADS where it is there, and else from the network: HTTPS only, redirects
@@ -160,22 +158,9 @@ language_pack() {
 	done
 }
 
-# ---------- GNOME's settings ----------
-# publish_settings NAME TEXT: settings of GNOME as the defaults of every user, in a file of Tare's own database, which
-# comes after each user's own. The name tare has no hyphen: dconf makes a D-Bus path of it to tell running apps
-# of a change.
-publish_settings() {
-	local profile=$root/etc/dconf/profile/user
-	write_file "/etc/dconf/db/tare.d/$1" "# Written by Tare (install.sh): the defaults of every user, whose own settings win.
-$2"
-	mkdir -p "${profile%/*}"
-	[[ -e $profile ]] || echo user-db:user >"$profile"
-	grep -Fqx system-db:tare "$profile" || echo system-db:tare >>"$profile"
-	dconf update "$root/etc/dconf/db"
-}
-
 # ---------- Step 1: system packages ----------
-# git with GitHub's own command-line tool, make, and the tools for JSON, searching and shell scripts.
+# git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, and Starship, the
+# prompt that the shell's settings in tare-desktop-settings start.
 step_packages() {
 	local bad=0
 	# What adding a repository takes. No update of apt's lists comes before both repositories are there: it takes
@@ -198,61 +183,7 @@ Pin-Priority: 1000'
 	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt and Starship'
 }
 
-# ---------- Step 2: shell and prompt ----------
-# Bash reads Tare's file from /etc/bash.bashrc, before your ~/.bashrc.
-step_shell() {
-	local rc=$root/etc/bash.bashrc hook='if [ -r /etc/tare/bashrc ]; then . /etc/tare/bashrc; fi'
-	write_file /etc/tare/bashrc "$shell_settings"
-	write_file /etc/tare/starship.toml "$prompt_settings"
-	grep -Fqxs -- "$hook" "$rc" ||
-		printf '\n%s\n%s\n' '# Tare: history and prompt for every user, whose own settings in ~/.bashrc win' "$hook" >>"$rc"
-	ok 'Bash history and the Starship prompt'
-}
-shell_settings=$(
-	cat <<'EOF'
-# shellcheck shell=bash
-# Written by Tare (install.sh), which has /etc/bash.bashrc read it, before your ~/.bashrc: your own settings win.
-
-# Only for shells you type in.
-case $- in *i*) ;; *) return ;; esac
-
-# History: 50,000 lines in memory and 10,000 on disk, with their times. Each command is saved as it ends, so
-# every shell's commands reach the file; a shell that is open reads the others' at its next start.
-# shellcheck disable=SC2034
-HISTSIZE=50000 HISTFILESIZE=10000 HISTCONTROL=ignoreboth HISTTIMEFORMAT='%F %T '
-shopt -s histappend histverify
-case "${PROMPT_COMMAND-} ${STARSHIP_PROMPT_COMMAND-}" in
-*'history -a'*) ;;
-*) PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;;
-esac
-
-# The prompt: Starship with Tare's settings, or with your ~/.config/starship.toml when you have one.
-if command -v starship >/dev/null; then
-	if [ -z "${STARSHIP_CONFIG-}" ] && [ ! -e "$HOME/.config/starship.toml" ]; then
-		export STARSHIP_CONFIG=/etc/tare/starship.toml
-	fi
-	eval "$(starship init bash)"
-fi
-EOF
-)
-prompt_settings=$(
-	cat <<'EOF'
-# Written by Tare (install.sh). Starship reads it when you have no ~/.config/starship.toml of your own.
-
-# Show the user name everywhere, not only over SSH.
-[username]
-show_always = true
-
-[hostname]
-disabled = true
-
-# Show the path from home (~/project/src) rather than from the repository's top folder.
-[directory]
-truncate_to_repo = false
-EOF
-)
-
-# ---------- Step 3: Firefox ----------
+# ---------- Step 2: Firefox ----------
 # Whether a version of firefox is one that apt's lists have from Mozilla's repository.
 from_mozilla() {
 	apt-cache madison firefox 2>/dev/null |
@@ -273,9 +204,9 @@ step_firefox() {
 	ok 'Firefox from Mozilla'
 }
 
-# ---------- Step 4: LibreOffice ----------
+# ---------- Step 3: LibreOffice ----------
 # Writer, Calc and Impress, drawn with GTK, and GNOME's Document Scanner. The dock gets one launcher for all of
-# them, the Start Center (step_look), with an icon of Tare's own.
+# them, the Start Center, with an icon of Tare's own (tare-desktop-settings).
 step_libreoffice() {
 	local pack
 	pack=$(language_pack libreoffice-l10n)
@@ -283,17 +214,14 @@ step_libreoffice() {
 	ok 'LibreOffice Writer, Calc and Impress, and Document Scanner'
 }
 
-# ---------- Step 5: GNOME Software ----------
+# ---------- Step 4: GNOME Software ----------
 # GNOME Software installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
-# every user.
+# every user. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing for such an app icon: with
+# djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
 step_software() {
 	apt_install gnome-software gnome-software-plugin-flatpak flatpak libjxl-tools
 	add_remote flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 	add_remote flatpark https://dl.flatpark.org/flatpark.flatpakrepo
-	write_file /usr/local/libexec/tare/png-catalog-icons "$catalog_icons" 755
-	write_file /etc/apt/apt.conf.d/60tare-png-catalog-icons "$catalog_icons_hook"
-	# The icons that are there already, without waiting for an update. Not in a test, which has none of its own.
-	[[ -n $root ]] || /usr/local/libexec/tare/png-catalog-icons
 	ok 'GNOME Software with Flathub and FlatPark'
 }
 add_remote() {
@@ -302,60 +230,18 @@ add_remote() {
 	fetch_url "$2" "$file"
 	flatpak remote-add --system --if-not-exists "$1" "$file"
 }
-# Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing for such an app icon: GNOME Software
-# shows most apps without one. After each update of apt's lists, this makes them PNG under the same names, which
-# GTK draws by their content (Debian bug report sent on 2026-12-20).
-catalog_icons=$(
-	cat <<'EOF'
-#!/bin/sh
-# Written by Tare (install.sh). apt runs it after each update, through /etc/apt/apt.conf.d/60tare-png-catalog-icons:
-# it converts the app catalogue's JPEG XL icons to PNG, under the same names, because GTK draws nothing for a
-# JPEG XL app icon.
-command -v djxl >/dev/null || exit 0
-is_jxl() {
-	case $(head -c 2 "$1" | od -An -tx1 | tr -d ' \n') in
-	ff0a | 0000) return 0 ;;
-	esac
-	return 1
-}
-# An update replaces a whole folder, so its first icon tells whether the folder is converted.
-for dir in /var/lib/swcatalog/icons/*/*/; do
-	set -- "$dir"*.jxl
-	if [ ! -f "$1" ] || ! is_jxl "$1"; then
-		continue
-	fi
-	find "$dir" -maxdepth 1 -name '*.jxl' -type f -print0 |
-		xargs -0 -r -n 16 -P "$(nproc)" sh -c '
-			for file; do
-				if djxl --quiet "$file" "$file.png" >/dev/null 2>&1; then
-					mv -f "$file.png" "$file"
-				else
-					rm -f "$file.png"
-				fi
-			done' sh
-done
-EOF
-)
-catalog_icons_hook=$(
-	cat <<'EOF'
-// Written by Tare (install.sh): convert the app catalogue's JPEG XL icons to PNG.
-// It runs after 50appstream's refresh, which unpacks the icons.
-APT::Update::Post-Invoke-Success {
-	"if [ -x /usr/local/libexec/tare/png-catalog-icons ]; then /usr/local/libexec/tare/png-catalog-icons || true; fi";
-};
-EOF
-)
 
-# ---------- Step 6: GNOME extensions ----------
+# ---------- Step 5: GNOME extensions ----------
 # From extensions.gnome.org, in their releases for this GNOME Shell and for every user: Dhruva (the dock),
 # AppIndicator (tray icons), Bluetooth Battery Meter, Hide Top Bar, and No overview at start-up, which lands a
-# login on the desktop. Extension Manager lists and updates them.
+# login on the desktop. Extension Manager lists and updates them. That they are switched on, and their settings, are
+# GNOME's defaults in tare-desktop-settings, which names the same five.
 extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Bluetooth-Battery-Meter@maniacx.github.com
 	hidetopbar@mathieu.bidon.ca no-overview@fthx)
 extensions_dir=$root/usr/local/share/gnome-shell/extensions
 step_extensions() {
 	local extension version missing=()
-	apt_install gnome-shell-extension-manager dconf-cli
+	apt_install gnome-shell-extension-manager
 	[[ $(gnome-shell --version) =~ ([0-9]+) ]] || fail 'Could not read the version of GNOME Shell'
 	version=${BASH_REMATCH[1]}
 	for extension in "${extensions[@]}"; do
@@ -363,10 +249,6 @@ step_extensions() {
 	done
 	fix_extension dhruva@narkagni Dhruva "$dhruva_fixes"
 	fix_extension no-overview@fthx 'No overview' "$overview_fixes"
-	publish_settings 30-extensions "[org/gnome/shell]
-enabled-extensions=[$(printf "'%s', " "${extensions[@]}" | sed 's/, $//')]
-
-$extension_settings"
 	((${#missing[@]} == 0)) || fail "Not installed: ${missing[*]}"
 	ok 'Dock, tray icons, Bluetooth batteries, Hide Top Bar and No overview'
 }
@@ -384,78 +266,6 @@ install_extension() {
 	((EUID != 0)) || chown -R root:root "$dir"
 	chmod -R u=rwX,go=rX "$dir"
 }
-# The settings of the extensions; what is not here keeps the extension's own default.
-extension_settings=$(
-	cat <<'EOF'
-[org/gnome/shell/extensions/dhruva]
-active-preset='macos'
-blur-brightness=0.26000000000000001
-blur-enabled=true
-blur-highlight-angle=310.0
-blur-intensity=9.0
-blur-tint-opacity=0.20000000000000001
-blur-vibrancy=1.6000000000000001
-border-radius=33
-click-effect='bounce'
-clock-font-size=14
-dock-margin=6
-dock-theme='ash'
-dynamic-panel=true
-grid-button-position='END'
-grid-icon-color='#77767b'
-hide-mode='intelligent'
-hover-zoom=true
-hover-zoom-factor=1.3999999999999999
-icon-size=46
-indicator-glow=true
-minimize-effect='magic-lamp'
-scroll-action-app=true
-scroll-action-dock=true
-show-app-separator=true
-show-apps-preview=true
-show-mounts=true
-show-music-pill=true
-show-notification-badges=true
-show-on-all-monitors=true
-show-trash=true
-use-24h-clock=true
-use-old-grid-icon=true
-
-[org/gnome/shell/extensions/appindicator]
-compact-mode-enabled=true
-icon-brightness=0.0
-icon-contrast=0.0
-icon-opacity=240
-icon-saturation=0.0
-icon-size=0
-
-[org/gnome/shell/extensions/Bluetooth-Battery-Meter]
-circle-widget-color=0
-circle-widget-custom-colors=['#ff7800', '#ff7800', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931']
-disable-level-in-icon=false
-enable-battery-indicator-text=false
-enable-battery-level-text=true
-enable-companion=true
-enable-multi-indicator-mode=true
-hide-bluetooth-indicator=2
-indicator-type=1
-level-bar-position=1
-level-indicator-color=1
-level-indicator-custom-colors=['#ff7800', '#ff7800', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931', '#15c931']
-level-indicator-type=0
-popup-in-quick-settings=false
-swap-icon-text=true
-
-[org/gnome/shell/extensions/hidetopbar]
-enable-active-window=false
-enable-intellihide=false
-hot-corner=true
-keep-round-corners=true
-mouse-sensitive=true
-mouse-triggers-overview=false
-show-in-overview=true
-EOF
-)
 # fix_extension EXTENSION NAME FIXES: put the fixes, of those below, into the installed extension. A fix has to match
 # the lines it names exactly, since an extension has others that look much like them. One that is there already is
 # passed over, and one that does not fit is left out: that release changed the lines, with its own fix or without.
@@ -617,40 +427,13 @@ fix: the overview closed also where GNOME starts before its extensions
 OVERVIEW_FIXES
 )
 
-# ---------- Step 7: GNOME look ----------
-# The dock's apps, the window buttons, Super+D, the yellow accent, Tare's icons and pointer, and GTK 3 apps in GNOME's
-# light or dark style. The icons and GTK 3 apps follow the accent.
-step_look() {
-	local dock icons='' failed=
-	apt_install gnome-themes-extra
-	install_icons || failed=1
-	# Also those of an earlier release, while a newer one could not be had.
-	if [[ -e $root$icons_dir/Tare-yellow/index.theme && -e $root$icons_dir/Tare/index.theme ]]; then
-		icons="
-icon-theme='Tare-yellow'
-cursor-theme='Tare'"
-		write_libreoffice_launcher
-	fi
-	dock=$(dock_apps)
-	publish_settings 40-look "[org/gnome/shell]
-favorite-apps=[$dock]
-
-[org/gnome/desktop/wm/preferences]
-button-layout='appmenu:minimize,maximize,close'
-
-[org/gnome/desktop/wm/keybindings]
-show-desktop=['<Super>d']
-
-[org/gnome/desktop/interface]
-accent-color='yellow'$icons"
-	write_window_buttons
-	write_accent_rules
-	# A service of every user's session, but for the login screen's, which is one of a system account.
-	write_file /usr/local/libexec/tare/gtk3-theme-auto "$theme_program" 755
-	write_file /etc/systemd/user/gtk3-theme-auto.service "$theme_service"
-	systemctl ${root:+--root="$root"} --global enable gtk3-theme-auto.service
-	[[ -z $failed ]] || fail "Tare's icons $icons_version are not installed"
-	ok "Dock, window buttons, Super+D, Tare's icons and GTK 3 apps in GNOME's style"
+# ---------- Step 6: Tare's icons ----------
+# Tare's icons and pointer, with the folders in each of GNOME's accents. The script of tare-desktop-settings makes
+# them GNOME's defaults, and gives LibreOffice's launcher Tare's icon, only where the icons are: so this step comes
+# before the last, which runs it.
+step_icons() {
+	install_icons || fail "Tare's icons $icons_version are not installed"
+	ok "Tare's icons and pointer, with folders in each accent colour"
 }
 
 # Tare's icons and pointer: a release of tare-OS/tare-theme, whose archive is the one with this checksum. The installer
@@ -692,45 +475,29 @@ install_icons() {
 		notice "Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour"
 }
 
-# LibreOffice's launcher with Tare's icon: a copy of its own that asks for it. Each of Tare's themes has the icon in its
-# accent; for another icon theme, which has none of that name, the yellow one goes where every theme looks last.
-write_libreoffice_launcher() {
-	local launcher=applications/libreoffice-startcenter.desktop icon=scalable/apps/tare-libreoffice.svg
-	[[ -e $root/usr/share/$launcher ]] || return 0
-	write_file "/usr/local/share/icons/hicolor/$icon" "$(<"$root$icons_dir/Tare-yellow/$icon")"
-	# Only the launcher's own icon: its actions (Writer, Calc and the rest) name none.
-	write_file "/usr/local/share/$launcher" \
-		"$(sed '/^\[Desktop Entry\]/,/^\[Desktop Action/ s/^Icon=.*/Icon=tare-libreoffice/' "$root/usr/share/$launcher")"
-}
-
-# The apps of the dock, as a list of GNOME's settings: those that Debian's GNOME has there and that are installed,
-# with Firefox in the place of Firefox ESR, and LibreOffice.
-dock_apps() {
-	local app apps=()
-	while IFS= read -r app; do
-		[[ $app != firefox-esr.desktop || ! -e $root/usr/share/applications/firefox.desktop ]] || app=firefox.desktop
-		if [[ -e $root/usr/share/applications/$app && " ${apps[*]} " != *" '$app' "* ]]; then
-			apps+=("'$app'")
-		fi
-	done < <(
-		GSETTINGS_BACKEND=memory gsettings get org.gnome.shell favorite-apps | grep -o "'[^']*'" | tr -d "'"
-		echo libreoffice-startcenter.desktop
-	)
-	((${#apps[@]} == 0)) || printf '%s, ' "${apps[@]}" | sed 's/, $//'
+# ---------- Step 7: desktop settings ----------
+# The settings are the package tare-desktop-settings's, which debian-late.sh installs before the setup: those that
+# are the same on every computer are its files, and its script makes the others of what is installed here (the dock's
+# apps, Tare's icons as GNOME's defaults, LibreOffice's launcher, the accent rules of GTK 3 apps). dpkg runs that
+# script too, each time one of them changes, and without ever failing. Here it runs once more, last and strict: a
+# part it cannot make fails this step. The setup's own part is gtk.css for the accounts that are there.
+step_settings() {
+	local script=$root/usr/libexec/tare/desktop-settings
+	[[ -x $script ]] || fail 'The package tare-desktop-settings is not installed'
+	write_window_buttons
+	# It names each part that it could not make. DPKG_ROOT is where it works: empty on a real system.
+	DPKG_ROOT=$root "$script" --strict || fail 'The settings of this computer could not all be made'
+	ok "Window buttons for the accounts that are there, and the desktop's settings from tare-desktop-settings"
 }
 
 # Minimize, maximize and close, set close together in GTK 4 apps. gtk.css is a file of each account, which GTK 4
-# reads from no folder of the system: it goes where a new account's home is copied from, and into the home of each
-# person's account that is there already and has none.
+# reads from no folder of the system: the package has it where a new account's home is copied from, and from there
+# it goes into the home of each person's account that is there already and has none. That is done here, once, and
+# not by the package's script, which root runs at every update: it would follow links that an account controls, and
+# put back a file someone deleted. Where the file for new accounts was taken away, no account gets one.
 write_window_buttons() {
 	local css=.config/gtk-4.0/gtk.css uid gid home dir
-	write_file "/etc/skel/$css" '/* Tare: window buttons set close together */
-windowcontrols {
-  border-spacing: 0;
-}
-windowcontrols > button {
-  margin: 0 1px;
-}'
+	[[ -f $root/etc/skel/$css ]] || return 0
 	while IFS=: read -r _ _ uid gid _ home _; do
 		[[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 60000 ]] || continue
 		home=$root$home
@@ -747,282 +514,9 @@ windowcontrols > button {
 	done <"$root/etc/passwd"
 }
 
-# GTK 3's Adwaita has its blue written out in each rule, so GTK 3 apps do not follow GNOME's accent colour by
-# themselves. Its style sheets are inside GTK 3's library: the rules that carry the blue go from there into two
-# files, light and dark, with a colour's name where the blue was, and the service below gives that name the accent's
-# colour. They are those of the GTK 3 installed now; a run of the setup writes them again.
-write_accent_rules() {
-	local library variant rules
-	library=$(find "$root/usr/lib" -maxdepth 2 -name libgtk-3.so.0 2>/dev/null | sed -n 1p)
-	for variant in '' -dark; do
-		if ! rules=$(gresource extract "$library" "/org/gtk/libgtk/theme/Adwaita/gtk-contained$variant.css" 2>/dev/null |
-			accent_rules); then
-			notice "GTK 3's Adwaita could not be read: GTK 3 apps keep their blue whatever the accent colour"
-			return 0
-		fi
-		write_file "/usr/local/share/tare/gtk3-accent$variant.css" "$rules"
-	done
-}
-
-# From one of those style sheets, read as input: every rule that carries the theme's blue, with only the
-# declarations that have it, and @tare_accent where the blue was. A darker or lighter blue becomes that colour
-# mixed with black or white, as much as gives the theme's own shade when the colour is its blue. The colour names
-# the theme gives an app's own style sheet (theme_selected_bg_color) follow. Fails when the sheet has no such rule.
-accent_rules() {
-	# shellcheck disable=SC2016 # awk's own $0
-	LC_ALL=C awk '
-		function hexval(text, i, value) {
-			value = 0
-			text = tolower(text)
-			for (i = 1; i <= length(text); i++) value = value * 16 + index("0123456789abcdef", substr(text, i, 1)) - 1
-			return value
-		}
-		# Whether a colour is one of the blues of the theme: its hue, and enough of it to tell from a grey.
-		function is_accent(r, g, b, max, min, hue) {
-			max = r > g ? r : g
-			if (b > max) max = b
-			min = r < g ? r : g
-			if (b < min) min = b
-			if (max == 0 || (max - min) / max < 0.35 || max != b) return 0
-			hue = 4 + (r - g) / (max - min)
-			return hue >= 3.3 && hue <= 4.02
-		}
-		function distance(r, g, b, r2, g2, b2, d, e) {
-			d = r > r2 ? r - r2 : r2 - r
-			e = g > g2 ? g - g2 : g2 - g
-			if (e > d) d = e
-			e = b > b2 ? b - b2 : b2 - b
-			return e > d ? e : d
-		}
-		# The name that stands for a blue: the accent itself, or the accent mixed with as much black or white as
-		# brings the blue of the theme closest to this one.
-		function name_of(r, g, b, key, p, d, best, found) {
-			key = r "," g "," b
-			if (key in names) return names[key]
-			best = distance(r, g, b, base_r, base_g, base_b)
-			found = "tare_accent"
-			for (p = 1; p <= 99; p++) {
-				d = distance(r, g, b, base_r * (100 - p) / 100, base_g * (100 - p) / 100, base_b * (100 - p) / 100)
-				if (d < best) {
-					best = d
-					found = sprintf("tare_accent_k%02d", p)
-				}
-				d = distance(r, g, b, base_r + (255 - base_r) * p / 100, base_g + (255 - base_g) * p / 100,
-					base_b + (255 - base_b) * p / 100)
-				if (d < best) {
-					best = d
-					found = sprintf("tare_accent_w%02d", p)
-				}
-			}
-			if (found != "tare_accent" && !(found in defined)) {
-				defined[found] = 1
-				defines = defines sprintf("@define-color %s mix(@tare_accent, %s, 0.%s);\n", found,
-					found ~ /_k..$/ ? "black" : "white", substr(found, length(found) - 1))
-			}
-			return names[key] = found
-		}
-		# A declaration with the names of the accent where its blues were, or nothing when it has no blue.
-		function recoloured(text, out, hit, token, part, n, r, g, b) {
-			out = ""
-			hit = 0
-			while (match(text, /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|rgba?\([^()]*\)/)) {
-				token = substr(text, RSTART, RLENGTH)
-				out = out substr(text, 1, RSTART - 1)
-				text = substr(text, RSTART + RLENGTH)
-				if (token ~ /^#/) {
-					r = hexval(substr(token, 2, 2))
-					g = hexval(substr(token, 4, 2))
-					b = hexval(substr(token, 6, 2))
-					n = 3
-				} else {
-					n = split(token, part, /[(), ]+/) - 2
-					r = part[2] + 0
-					g = part[3] + 0
-					b = part[4] + 0
-				}
-				if ((n != 3 && n != 4) || !is_accent(r, g, b)) {
-					out = out token
-					continue
-				}
-				hit = 1
-				out = out (n == 4 ? "alpha(@" name_of(r, g, b) ", " part[5] ")" : "@" name_of(r, g, b))
-			}
-			return hit ? out text : ""
-		}
-		{ sheet = sheet $0 "\n" }
-		END {
-			gsub(/\/\*[^*]*\*+([^\/*][^*]*\*+)*\//, "", sheet)
-			# The blue of the theme, which every other blue is told from.
-			if (!match(sheet, /@define-color theme_selected_bg_color #[0-9a-fA-F]+/)) exit 1
-			base = substr(sheet, RSTART + RLENGTH - 6, 6)
-			base_r = hexval(substr(base, 1, 2))
-			base_g = hexval(substr(base, 3, 2))
-			base_b = hexval(substr(base, 5, 2))
-			blocks = split(sheet, block, "}")
-			for (rule = 1; rule <= blocks; rule++) {
-				at = index(block[rule], "{")
-				if (!at) {
-					# The names the theme gives its colours for the style sheet of an app, the ones that are blue.
-					count = split(block[rule], declaration, ";")
-					for (i = 1; i <= count; i++)
-						if (match(declaration[i], /@define-color [a-z_]+ /)) {
-							name = substr(declaration[i], RSTART, RLENGTH)
-							text = recoloured(substr(declaration[i], RSTART + RLENGTH))
-							if (text != "") named = named name text ";\n"
-						}
-					continue
-				}
-				selector = substr(block[rule], 1, at - 1)
-				gsub(/[ \t\r\n]+/, " ", selector)
-				sub(/^ /, "", selector)
-				sub(/ $/, "", selector)
-				# Not the steps of an animation, nor what holds them.
-				if (selector == "" || selector ~ /^(@|from$|to$|[0-9.]+%$)/) continue
-				count = split(substr(block[rule], at + 1), declaration, ";")
-				body = ""
-				for (i = 1; i <= count; i++) {
-					gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", declaration[i])
-					text = recoloured(declaration[i])
-					if (text != "") body = body " " text ";"
-				}
-				if (body != "") out = out selector " {" body " }\n"
-			}
-			if (out == "") exit 1
-			printf "%s%s%s", defines, out, named
-		}'
-}
-
-theme_program=$(
-	cat <<'EOF'
-#!/bin/sh
-# Written by Tare (install.sh): GTK 3 apps follow GNOME's light or dark style and its accent colour. The colour goes
-# into a file beside your gtk.css for GTK 3, which gets one line that asks for it the first time the accent is
-# another than blue. A GTK 3 app takes the colour when it starts; one in a Flatpak sandbox does not read these files.
-# Another GTK 3 theme than Adwaita is your own choice: it stays, and without the colour, whose rules are Adwaita's.
-# Tare's icons are one theme for each accent, and follow it too.
-rules=/usr/local/share/tare
-css_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
-import='@import url("tare-accent.css");'
-apply() {
-	case "$(gsettings get org.gnome.desktop.interface color-scheme)" in
-	"'prefer-dark'") theme=Adwaita-dark file=$rules/gtk3-accent-dark.css ;;
-	*) theme=Adwaita file=$rules/gtk3-accent.css ;;
-	esac
-	# GNOME's accent colours, as its GTK 4 apps draw them. Blue is the theme's own.
-	case "$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null)" in
-	"'teal'") colour='#2190a4' ;;
-	"'green'") colour='#3a944a' ;;
-	"'yellow'") colour='#c88800' ;;
-	"'orange'") colour='#ed5b00' ;;
-	"'red'") colour='#e62d42' ;;
-	"'pink'") colour='#d56199' ;;
-	"'purple'") colour='#9141ac' ;;
-	"'slate'") colour='#6f8396' ;;
-	*) colour= ;;
-	esac
-	case "$(gsettings get org.gnome.desktop.interface gtk-theme)" in
-	"'$theme'") ;;
-	"'Adwaita'" | "'Adwaita-dark'") gsettings set org.gnome.desktop.interface gtk-theme "$theme" ;;
-	*) colour= ;;
-	esac
-	if [ -n "$colour" ] && [ -f "$file" ]; then
-		text="/* Tare: GTK 3 apps in GNOME's accent colour; written again when it or the style changes */
-@import url(\"$file\");
-@define-color tare_accent $colour;"
-	elif [ -e "$css_dir/tare-accent.css" ]; then
-		text='/* Tare: GTK 3 apps in their own colour; written again when the accent colour or the GTK 3 theme changes */'
-	else
-		return 0
-	fi
-	[ "$(cat "$css_dir/tare-accent.css" 2>/dev/null)" = "$text" ] || {
-		mkdir -p "$css_dir"
-		printf '%s\n' "$text" >"$css_dir/tare-accent.css"
-	}
-	# GTK 3 reads gtk.css: its first line asks for that file, and the rest of it stays as it is.
-	[ -z "$colour" ] || grep -qxF "$import" "$css_dir/gtk.css" 2>/dev/null || {
-		rest=$(cat "$css_dir/gtk.css" 2>/dev/null)
-		printf '%s\n' "$import" ${rest:+"$rest"} >"$css_dir/gtk.css"
-	}
-}
-# Another icon theme is your own choice and stays, and so do Tare's icons where the accent has no theme of theirs here.
-apply_icons() {
-	icons=$(gsettings get org.gnome.desktop.interface icon-theme)
-	case $icons in
-	"'Tare-blue'" | "'Tare-teal'" | "'Tare-green'" | "'Tare-yellow'" | "'Tare-orange'" | "'Tare-red'" | "'Tare-pink'" | \
-		"'Tare-purple'" | "'Tare-slate'") ;;
-	*) return 0 ;;
-	esac
-	accent=$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null | tr -d "'")
-	[ "$icons" != "'Tare-$accent'" ] || return 0
-	for folder in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/local/share/icons /usr/share/icons; do
-		if [ -f "$folder/Tare-$accent/index.theme" ]; then
-			gsettings set org.gnome.desktop.interface icon-theme "Tare-$accent"
-			return 0
-		fi
-	done
-}
-apply
-apply_icons
-gsettings monitor org.gnome.desktop.interface | while read -r key _; do
-	case $key in
-	color-scheme: | gtk-theme:) apply ;;
-	accent-color:)
-		apply
-		apply_icons
-		;;
-	esac
-done
-EOF
-)
-theme_service="[Unit]
-Description=GTK 3 apps and Tare's icons follow GNOME's light or dark style and accent colour
-PartOf=graphical-session.target
-After=graphical-session.target
-ConditionUser=!@system
-
-[Service]
-ExecStart=/usr/local/libexec/tare/gtk3-theme-auto
-Restart=on-failure
-
-[Install]
-WantedBy=graphical-session.target"
-
-# ---------- Step 8: boot screen ----------
-# GRUB's menu hidden, and the boot screen shown while the computer starts. The screen itself, with Plymouth and its
-# theme, is the package tare-branding's. A computer that GRUB does not start keeps its own kernel options.
-step_boot() {
-	if [[ -f $root/etc/default/grub ]]; then
-		changed=0
-		write_file /etc/default/grub.d/tare-boot.cfg "$boot_options"
-		((! changed)) || PATH=$PATH:/usr/sbin update-grub
-	fi
-	ok 'Boot screen, with the GRUB menu hidden: press Esc while the computer starts to see it'
-}
-# grub-mkconfig reads it with /bin/sh, after /etc/default/grub. One second of a hidden menu, not none: GRUB looks for
-# Esc only while it waits. splash starts the boot screen, and loglevel=3 keeps the firmware's ACPI complaints off
-# it; each is added once to the options already there. An empty GRUB_BACKGROUND is Debian's way to say no picture:
-# without it Debian's blue wallpaper fills the screen for a moment. A picture you chose yourself stays.
-boot_options=$(
-	cat <<'EOF'
-# Written by Tare (install.sh): the boot screen while the computer starts, and no GRUB menu.
-# Press Esc while the computer starts to see the menu. To undo it, delete this file and run sudo update-grub.
-GRUB_TIMEOUT=1
-GRUB_TIMEOUT_STYLE=hidden
-for tare_option in quiet splash loglevel=3; do
-	case " $GRUB_CMDLINE_LINUX_DEFAULT " in
-	*" $tare_option "*) ;;
-	*) GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:+$GRUB_CMDLINE_LINUX_DEFAULT }$tare_option" ;;
-	esac
-done
-[ -n "${GRUB_BACKGROUND+x}" ] || GRUB_BACKGROUND=
-unset tare_option
-EOF
-)
-
 # ---------- The steps ----------
-steps=(packages shell firefox libreoffice software extensions look boot)
-names=('System packages' 'Shell and prompt' Firefox LibreOffice 'GNOME Software' 'GNOME extensions' 'GNOME look'
-	'Boot screen')
+steps=(packages firefox libreoffice software extensions icons settings)
+names=('System packages' Firefox LibreOffice 'GNOME Software' 'GNOME extensions' "Tare's icons" 'Desktop settings')
 failed=()
 for i in "${!steps[@]}"; do
 	info "$((i + 1))/${#steps[@]} ${names[i]}"

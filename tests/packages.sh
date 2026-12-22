@@ -902,12 +902,14 @@ test_packages_settings_files() {
 	done
 	[[ $(readlink "$fs/etc/apt/apt.conf.d/60tare-png-catalog-icons") == /usr/share/tare/apt-png-catalog-icons.conf ]]
 	[[ -x $fs/usr/libexec/tare/png-catalog-icons && -x $fs/usr/libexec/tare/gtk3-theme-auto ]]
-	# Nothing still points at the scripts' old places. The packaged install.sh is left out: it has them for as long as
-	# it writes these files itself.
+	# Nothing still points at the scripts' old places. The packaged install.sh is left out: the tools of Tare's icons,
+	# which it downloads, are its own and stay in /usr/local/share/tare/icons (test_setup has the rest of it).
 	if grep -rI --exclude=install.sh '/usr/local/libexec/tare\|/usr/local/share/tare\|/etc/tare/' "$fs"; then return 1; fi
 	grep -Fqx 'rules=/var/lib/tare' "$fs/usr/libexec/tare/gtk3-theme-auto"
 	grep -Fq 'STARSHIP_CONFIG=/usr/share/tare/starship.toml' "$fs/usr/share/tare/bashrc"
 	grep -Fqx 'ExecStart=/usr/libexec/tare/gtk3-theme-auto' "$fs/$service"
+	# A service of every user's session, but for the login screen's, which is one of a system account.
+	grep -Fqx 'ConditionUser=!@system' "$fs/$service"
 	# apt reads its setting, which runs the package's program.
 	mkdir "$root/apt"
 	ln -s "$fs/usr/share/tare/apt-png-catalog-icons.conf" "$root/apt/60tare-png-catalog-icons"
@@ -918,6 +920,26 @@ test_packages_settings_files() {
 	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
+	# What they say. NumLock on, the screen blank after 15 minutes and no suspend while plugged in, for every user and
+	# at the login screen; the settings of four extensions; the window buttons, Super+D and the yellow accent.
+	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
+	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$fs/usr/share/tare/dconf/20-power")
+	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		<(tail -n +2 "$fs/usr/share/gdm/dconf/95-tare")
+	[[ $(grep '^\[org/gnome/shell/extensions/' "$fs/usr/share/tare/dconf/30-extensions" | xargs) == '[org/gnome/shell/extensions/dhruva] [org/gnome/shell/extensions/appindicator] [org/gnome/shell/extensions/Bluetooth-Battery-Meter] [org/gnome/shell/extensions/hidetopbar]' ]]
+	diff -u - <(tail -n +2 "$fs/usr/share/tare/dconf/40-look") <<'EOF'
+[org/gnome/desktop/wm/preferences]
+button-layout='appmenu:minimize,maximize,close'
+
+[org/gnome/desktop/wm/keybindings]
+show-desktop=['<Super>d']
+
+[org/gnome/desktop/interface]
+accent-color='yellow'
+EOF
 	# The package's list of extensions is the one install.sh downloads.
 	[[ $(install_sh_extensions) == "'dhruva@narkagni', "* ]]
 	[[ $(sed -n 's/^enabled-extensions=//p' "$fs/usr/share/tare/dconf/30-extensions") == "[$(install_sh_extensions)]" ]]
@@ -1033,7 +1055,10 @@ test_packages_settings_script() {
 	mkdir "$root/defaults"
 	cp "$fs/$dconf/45-dock" "$fs/$dconf/46-icons" "$root/defaults/"
 	dconf compile "$root/db" "$root/defaults"
-	# The rules of GTK 3's light and dark style that carry its blue, as install.sh makes them.
+	# The rules of GTK 3's light and dark style, read from the GTK 3 that is installed: those that carry the theme's
+	# blue, each with only what has it and a name where the blue was, a shade as that name mixed with black or white.
+	# The comment, the animation and the rule with no blue are left out.
+	grep -Fqx "gresource extract $fs/usr/lib/x86_64-linux-gnu/libgtk-3.so.0 /org/gtk/libgtk/theme/Adwaita/gtk-contained.css" "$root/log"
 	diff -u - "$fs/var/lib/tare/gtk3-accent.css" <<-'CSS'
 		@define-color tare_accent_k27 mix(@tare_accent, black, 0.27);
 		@define-color tare_accent_w50 mix(@tare_accent, white, 0.50);
@@ -1243,4 +1268,147 @@ test_packages_settings_script() {
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
 	pass "The desktop's settings: what is made of what is installed, kept up to date by dpkg, and gone with the package"
+}
+
+# The settings a shell reads, and those of GRUB, as the package has them: what Bash and grub-mkconfig make of them.
+test_packages_settings_shell() {
+	local root="$test_dir/packages-settings-shell" output
+	# In a shell you type in: the history, with history -a once however often the file is read, and Starship with
+	# Tare's settings, or with your own where you have some. Starship is a stand-in that marks that it started.
+	mkdir -p "$root/user/.config" "$root/tools"
+	printf '#!/bin/sh\necho starship_started=1\n' >"$root/tools/starship"
+	chmod +x "$root/tools/starship"
+	shell_settings() {
+		# shellcheck disable=SC2016
+		env -i HOME="$root/user" PATH="$root/tools:/usr/bin:/bin" FILE="$PWD/packages/settings/bashrc" bash --norc "$1" '
+			. "$FILE"
+			. "$FILE"
+			printf "%s|%s|%s\n" "$PROMPT_COMMAND" "${STARSHIP_CONFIG-}" "${starship_started-}"' 2>/dev/null
+	}
+	[[ $(shell_settings -ic) == 'history -a|/usr/share/tare/starship.toml|1' ]]
+	: >"$root/user/.config/starship.toml"
+	[[ $(shell_settings -ic) == 'history -a||1' ]]
+	# A script's shell gets none of it.
+	[[ $(shell_settings -c) == '||' ]]
+	unset -f shell_settings
+	# Read by /bin/sh, as grub-mkconfig reads it: each kernel option once, and no picture behind GRUB unless you
+	# chose one yourself.
+	# shellcheck disable=SC2016
+	output=$(GRUB_CMDLINE_LINUX_DEFAULT='quiet nomodeset' sh -c '. "$1"
+		echo "$GRUB_TIMEOUT:$GRUB_TIMEOUT_STYLE:${GRUB_BACKGROUND+set}:$GRUB_BACKGROUND:$GRUB_CMDLINE_LINUX_DEFAULT"' -- \
+		packages/settings/tare-boot.cfg)
+	[[ $output == '1:hidden:set::quiet nomodeset splash loglevel=3' ]]
+	# shellcheck disable=SC2016
+	[[ $(GRUB_BACKGROUND=/boot/mine.png sh -c '. "$1"; echo "$GRUB_BACKGROUND"' -- \
+		packages/settings/tare-boot.cfg) == /boot/mine.png ]]
+	pass "The desktop's settings: history and prompt in a shell you type in, and GRUB's boot options"
+}
+
+# GTK 3 apps in GNOME's style and accent colour, and Tare's icons on the accent: the service's program, as a login
+# starts it. gsettings is the stand-in of setup_system, and two files stand in for the accent rules, which
+# desktop-settings makes (test_packages_settings_script).
+test_packages_settings_theme() {
+	local root="$test_dir/packages-settings-theme" theme output accent
+	setup_system "$root"
+	accent=$root/fs/var/lib/tare
+	mkdir -p "$accent" "$root/fs/usr/share/icons"
+	echo '/* the light rules */' >"$accent/gtk3-accent.css"
+	echo '/* the dark rules */' >"$accent/gtk3-accent-dark.css"
+	# Tare's icons, a theme for each accent, as the setup puts them there.
+	tar -xzf "$root/icons.tar.gz" -C "$root/fs/usr/share/icons"
+	# With GNOME's own blue it writes nothing. With another accent it writes the colour beside your gtk.css for
+	# GTK 3, which gets one line in front of what it has; the rules are the dark ones in dark style. Back on blue, the
+	# colour goes and the line stays. A change of the accent or the style is taken, and one of another setting is not.
+	grep -Fqx 'rules=/var/lib/tare' packages/settings/gtk3-theme-auto
+	sed "s#/var/lib/tare#$accent#; s# /usr/local/share/icons# $root/fs/usr/local/share/icons#; s# /usr/share/icons# $root/fs/usr/share/icons#" \
+		packages/settings/gtk3-theme-auto >"$root/theme-auto"
+	theme=(env -u XDG_CONFIG_HOME MOCK="$root" PATH="$root/bin:$PATH" HOME="$root/user" sh "$root/theme-auto")
+	"${theme[@]}"
+	[[ ! -e $root/user ]]
+	mkdir -p "$root/user/.config/gtk-3.0"
+	echo '/* mine */' >"$root/user/.config/gtk-3.0/gtk.css"
+	MOCK_ACCENT=orange "${theme[@]}"
+	MOCK_ACCENT=orange "${theme[@]}"
+	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
+	[[ $(tail -n +2 "$root/user/.config/gtk-3.0/tare-accent.css") == "@import url(\"$accent/gtk3-accent.css\");"$'\n''@define-color tare_accent #ed5b00;' ]]
+	: >"$root/log"
+	MOCK_ACCENT=purple MOCK_STYLE=prefer-dark "${theme[@]}"
+	[[ $(tail -n +2 "$root/user/.config/gtk-3.0/tare-accent.css") == "@import url(\"$accent/gtk3-accent-dark.css\");"$'\n''@define-color tare_accent #9141ac;' ]]
+	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark' "$root/log"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 1 ]]
+	: >"$root/log"
+	MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
+	# Another GTK 3 theme is the user's own choice: it is not changed, in either style, and Tare's rules, which are
+	# Adwaita's, are not laid over it. That is so from the moment it is chosen, and with Adwaita the colour is back.
+	: >"$root/log"
+	MOCK_ACCENT=orange "${theme[@]}"
+	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	MOCK_GTK=Arc MOCK_STYLE=prefer-dark MOCK_ACCENT=orange "${theme[@]}"
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	if grep -q '^gsettings set .* gtk-theme ' "$root/log"; then return 1; fi
+	MOCK_GTK=Adwaita-dark MOCK_ACCENT=orange "${theme[@]}"
+	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita' "$root/log"
+	grep -Fqx '@define-color tare_accent #ed5b00;' "$root/user/.config/gtk-3.0/tare-accent.css"
+	: >"$root/log"
+	MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 2 ]]
+	# And nothing is written for a user who never had the colour.
+	mv "$root/user" "$root/user.before"
+	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
+	[[ ! -e $root/user ]]
+	mv "$root/user.before" "$root/user"
+	# Tare's icons follow the accent, at the start and at a change, from the system's folders or the user's own. Of
+	# the themes that are there, one for each accent, three are taken away, and two of them put elsewhere.
+	rm -r "$root/fs/usr/share/icons/Tare-"{blue,teal,green}
+	mkdir -p "$root/fs/usr/local/share/icons/Tare-blue" "$root/user/.local/share/icons/Tare-teal"
+	touch "$root/fs/usr/local/share/icons/Tare-blue/index.theme" "$root/user/.local/share/icons/Tare-teal/index.theme"
+	for output in blue red teal; do
+		: >"$root/log"
+		MOCK_ICONS=Tare-yellow MOCK_ACCENT=$output "${theme[@]}"
+		[[ $(grep '^gsettings set .* icon-theme ' "$root/log") == "gsettings set org.gnome.desktop.interface icon-theme Tare-$output" ]]
+	done
+	: >"$root/log"
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	[[ $(grep -c '^gsettings set org.gnome.desktop.interface icon-theme Tare-blue$' "$root/log") == 2 ]]
+	# Nothing is set where the icons are right already, where they are the user's own choice (Adwaita, or a theme
+	# with a name like Tare's), or where the accent has no theme of Tare's here.
+	: >"$root/log"
+	MOCK_ICONS=Tare-teal MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Adwaita MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Papirus MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Tare-draft MOCK_ACCENT=teal "${theme[@]}"
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=green "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface icon-theme$' "$root/log") == 5 ]]
+	if grep -q '^gsettings set .* icon-theme ' "$root/log"; then return 1; fi
+	# Where there are no rules, since GTK 3's Adwaita could not be read, GTK 3 apps keep their blue: nothing is written.
+	rm -r "$accent" "$root/user"
+	MOCK_ACCENT=orange "${theme[@]}"
+	[[ ! -e $root/user ]]
+	pass "The desktop's settings: GTK 3 apps in GNOME's style and accent colour, and Tare's icons in the accent"
+}
+
+# The program that apt runs after an update, and desktop-settings when the package is set up: the app catalogue's
+# JPEG XL icons become PNG, under the same names.
+test_packages_settings_catalog() {
+	local root="$test_dir/packages-settings-catalog" icons
+	icons=$root/fs/var/lib/swcatalog/icons/debian/64x64
+	mkdir -p "$root/bin" "$icons" "$root/fs/var/lib/swcatalog/icons/other/64x64"
+	printf '\xff\x0a one' >"$icons/one.jxl"
+	printf '\xff\x0a bad' >"$icons/two.jxl"
+	echo 'a PNG already' >"$root/fs/var/lib/swcatalog/icons/other/64x64/three.jxl"
+	# djxl as a stand-in that cannot read one of them.
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'echo run >>"$MOCK/djxl"' 'if grep -aq bad "$2"; then exit 1; fi' 'echo PNG >"$3"' >"$root/bin/djxl"
+	chmod +x "$root/bin/djxl"
+	MOCK="$root" DPKG_ROOT="$root/fs" PATH="$root/bin:$PATH" sh packages/settings/png-catalog-icons
+	[[ $(<"$icons/one.jxl") == PNG && $(<"$root/fs/var/lib/swcatalog/icons/other/64x64/three.jxl") == 'a PNG already' ]]
+	[[ $(tail -c 3 "$icons/two.jxl") == bad && $(ls "$icons") == $'one.jxl\ntwo.jxl' && $(wc -l <"$root/djxl") == 2 ]]
+	# A folder that is converted already is left alone.
+	MOCK="$root" DPKG_ROOT="$root/fs" PATH="$root/bin:$PATH" sh packages/settings/png-catalog-icons
+	[[ $(wc -l <"$root/djxl") == 2 ]]
+	pass "The desktop's settings: the app catalogue's icons as PNG"
 }

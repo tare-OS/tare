@@ -6,16 +6,21 @@
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
 # $1/install.sh is the setup, with the checksum of a small stand-in for the release of Tare's icons, $1/icons.tar.gz.
+# Of the package tare-desktop-settings, which is installed before the setup runs, the system has what the setup
+# uses: gtk.css for new accounts, the package's own file, and a stand-in for its script. The stand-ins for GNOME's,
+# GTK's and GRUB's commands are for that script's own test (tests/packages.sh): the setup runs none of them.
 setup_system() {
 	local root=$1 command theme sum
 	mkdir -p "$root/bin" "$root/fs/etc/default" "$root/fs/usr/share/applications" "$root/fs/home/ana" \
-		"$root/fs/home/rui/.config/gtk-4.0" "$root/fs/var/lib/daemon" "$root/fs/usr/lib/x86_64-linux-gnu"
+		"$root/fs/home/rui/.config/gtk-4.0" "$root/fs/var/lib/daemon" "$root/fs/usr/lib/x86_64-linux-gnu" \
+		"$root/fs/etc/skel/.config/gtk-4.0" "$root/fs/usr/libexec/tare"
 	: >"$root/log"
 	: >"$root/fs/usr/lib/x86_64-linux-gnu/libgtk-3.so.0"
 	echo 'firefox-esr 140.0-1' >"$root/state"
 	echo '# Debian' >"$root/fs/etc/bash.bashrc"
 	echo 'LANG=pt_PT.UTF-8' >"$root/fs/etc/default/locale"
-	echo 'GRUB_TIMEOUT=5' >"$root/fs/etc/default/grub"
+	cp packages/settings/gtk.css "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
+	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
 	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.Nautilus,org.gnome.Software}.desktop
 	printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'daemon:x:110:110::/var/lib/daemon:/usr/sbin/nologin' \
 		'ana:x:1000:1000:Ana:/home/ana:/bin/bash' 'rui:x:1001:1001:Rui:/home/rui:/bin/bash' \
@@ -172,6 +177,14 @@ gresource)
 	;;
 # While MOCK_DCONF_FAIL is set, dconf cannot make its database.
 dconf) [[ -z ${MOCK_DCONF_FAIL:-} ]] || exit 1 ;;
+# The script of the package tare-desktop-settings, which the setup runs last: it says where it was told to work, and
+# whether Tare's icons were there by then. While MOCK_SETTINGS_FAIL is set, a part of it fails.
+desktop-settings)
+	themes=${DPKG_ROOT-}/usr/share/icons
+	[[ -e $themes/Tare-yellow/index.theme && -e $themes/Tare/index.theme ]] && icons=with || icons=without
+	echo "desktop-settings: in ${DPKG_ROOT-no folder}, $icons Tare's icons" >>"$MOCK/log"
+	[[ -z ${MOCK_SETTINGS_FAIL:-} ]] || exit 1
+	;;
 flatpak)
 	case $1 in
 	remotes) cat "$MOCK/remotes" 2>/dev/null ;;
@@ -194,15 +207,19 @@ test_setup() {
 	local root="$test_dir/setup" run output before
 	setup_system "$root"
 	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
+	# What is left writes no settings: the package tare-desktop-settings has them.
+	if grep -q 'publish_settings\|/etc/tare/\|/usr/local/libexec/tare\|gtk3-theme-auto\|tare-boot.cfg\|plymouth' installers/install.sh; then
+		return 1
+	fi
 	output=$("${run[@]}" 2>&1)
-	diff -u <(printf ' [ INFO ] %s\n' '1/8 System packages' '2/8 Shell and prompt' '3/8 Firefox' '4/8 LibreOffice' \
-		'5/8 GNOME Software' '6/8 GNOME extensions' '7/8 GNOME look' '8/8 Boot screen') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
+	diff -u <(printf ' [ INFO ] %s\n' '1/7 System packages' '2/7 Firefox' '3/7 LibreOffice' '4/7 GNOME Software' \
+		'5/7 GNOME extensions' "6/7 Tare's icons" '7/7 Desktop settings') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	# The stand-ins for the extensions have none of the lines that the fixes go to.
 	if grep -E 'FAILED|NOTICE' <<<"$output" | grep -vE '(Dhruva|No overview): a fix does not fit'; then return 1; fi
 
-	diff -u <(printf '%s\n' ca-certificates curl dconf-cli firefox firefox-l10n-pt-pt flatpak gh git \
-		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnome-themes-extra gnupg jq \
+	diff -u <(printf '%s\n' ca-certificates curl firefox firefox-l10n-pt-pt flatpak gh git \
+		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
 		patch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
@@ -217,39 +234,25 @@ https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension
 https://github.com/tare-OS/tare-theme/releases/download/v1.1.0/tare-theme-1.1.0.tar.gz
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	# Every file but those in /usr/share, which are the packages' and Tare's icons (test_setup_tare_icons).
+	# Every file but those in /usr/share, which are the packages' and Tare's icons (test_setup_tare_icons). Of those in
+	# /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
-./etc/apt/apt.conf.d/60tare-png-catalog-icons
 ./etc/apt/keyrings/github-cli.gpg
 ./etc/apt/keyrings/mozilla.gpg
 ./etc/apt/preferences.d/mozilla.pref
 ./etc/apt/sources.list.d/github-cli.sources
 ./etc/apt/sources.list.d/mozilla.sources
 ./etc/bash.bashrc
-./etc/dconf/db/tare.d/30-extensions
-./etc/dconf/db/tare.d/40-look
-./etc/dconf/profile/user
-./etc/default/grub
-./etc/default/grub.d/tare-boot.cfg
 ./etc/default/locale
 ./etc/passwd
 ./etc/skel/.config/gtk-4.0/gtk.css
-./etc/systemd/user/gtk3-theme-auto.service
-./etc/tare/bashrc
-./etc/tare/starship.toml
 ./home/ana/.config/gtk-4.0/gtk.css
 ./home/rui/.config/gtk-4.0/gtk.css
-./usr/local/libexec/tare/gtk3-theme-auto
-./usr/local/libexec/tare/png-catalog-icons
-./usr/local/share/applications/libreoffice-startcenter.desktop
 ./usr/local/share/gnome-shell/extensions/Bluetooth-Battery-Meter@maniacx.github.com/metadata.json
 ./usr/local/share/gnome-shell/extensions/appindicatorsupport@rgcjonas.gmail.com/metadata.json
 ./usr/local/share/gnome-shell/extensions/dhruva@narkagni/metadata.json
 ./usr/local/share/gnome-shell/extensions/hidetopbar@mathieu.bidon.ca/metadata.json
 ./usr/local/share/gnome-shell/extensions/no-overview@fthx/metadata.json
-./usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg
-./usr/local/share/tare/gtk3-accent-dark.css
-./usr/local/share/tare/gtk3-accent.css
 ./usr/local/share/tare/icons/folders
 ./usr/local/share/tare/icons/shades
 EOF
@@ -268,61 +271,44 @@ EOF
 	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
 	grep -q '^apt-get .* purge -y firefox-esr$' "$root/log"
 
-	# The desktop's settings, which are every user's defaults: the dock with Firefox in the place of Firefox ESR,
-	# with LibreOffice, and without the apps that are not installed.
-	diff -u - <(tail -n +2 "$root/fs/etc/dconf/db/tare.d/40-look") <<'EOF'
-[org/gnome/shell]
-favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop', 'libreoffice-startcenter.desktop']
-
-[org/gnome/desktop/wm/preferences]
-button-layout='appmenu:minimize,maximize,close'
-
-[org/gnome/desktop/wm/keybindings]
-show-desktop=['<Super>d']
-
-[org/gnome/desktop/interface]
-accent-color='yellow'
-icon-theme='Tare-yellow'
-cursor-theme='Tare'
-EOF
-	output=$(<"$root/fs/etc/dconf/db/tare.d/30-extensions")
-	[[ $output == *$'[org/gnome/shell]\nenabled-extensions=[\'dhruva@narkagni\', \'appindicatorsupport@rgcjonas.gmail.com\', \'Bluetooth-Battery-Meter@maniacx.github.com\', \'hidetopbar@mathieu.bidon.ca\', \'no-overview@fthx\']\n'* ]]
-	[[ $(grep '^\[org/gnome/shell/extensions/' <<<"$output" | xargs) == '[org/gnome/shell/extensions/dhruva] [org/gnome/shell/extensions/appindicator] [org/gnome/shell/extensions/Bluetooth-Battery-Meter] [org/gnome/shell/extensions/hidetopbar]' ]]
-	diff -u <(printf '%s\n' user-db:user system-db:tare) "$root/fs/etc/dconf/profile/user"
-	grep -Fqx "dconf update $root/fs/etc/dconf/db" "$root/log"
 	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni/metadata.json") == 644 ]]
 	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni") == 755 ]]
-
-	# LibreOffice's launcher has Tare's icon, and its actions keep theirs. With another icon theme than Tare's, the
-	# icon is the yellow theme's.
-	[[ $(<"$root/fs/usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg") == 'LibreOffice in Tare-yellow' ]]
-	diff -u <(printf '%s\n' '[Desktop Entry]' 'Name=LibreOffice' 'Icon=tare-libreoffice' '[Desktop Action Writer]' \
-		'Name=Writer') "$root/fs/usr/local/share/applications/libreoffice-startcenter.desktop"
 	grep -Eq '^flatpak remote-add --system --if-not-exists flathub .*/flathub\.flatpakrepo$' "$root/log"
 	grep -Eq '^flatpak remote-add --system --if-not-exists flatpark .*/flatpark\.flatpakrepo$' "$root/log"
 
-	# gtk.css goes where a new account's home is copied from and into the home of a person's account that has none.
-	grep -Fq 'windowcontrols > button' "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
-	cmp -s "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
+	# The last step. gtk.css goes from the package's file, which stays as it is, into the home of a person's account
+	# that has none.
+	cmp "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" packages/settings/gtk.css
+	cmp "$root/fs/home/ana/.config/gtk-4.0/gtk.css" "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
+	grep -Fq 'windowcontrols > button' "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	[[ $(<"$root/fs/home/rui/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
 	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/home/gone && ! -e $root/home ]]
-	grep -Fqx "systemctl --root=$root/fs --global enable gtk3-theme-auto.service" "$root/log"
-	grep -Fqx 'ConditionUser=!@system' "$root/fs/etc/systemd/user/gtk3-theme-auto.service"
-	grep -Fqx 'ExecStart=/usr/local/libexec/tare/gtk3-theme-auto' "$root/fs/etc/systemd/user/gtk3-theme-auto.service"
-	[[ -x $root/fs/usr/local/libexec/tare/gtk3-theme-auto && -x $root/fs/usr/local/libexec/tare/png-catalog-icons ]]
-	# GRUB's menu is written anew, for the options that hide it. The boot screen itself is the package tare-branding's.
-	[[ $(grep -c '^update-grub' "$root/log") == 1 ]]
+	# Then the package's script, strict, once, told where the system is, and with Tare's icons there for it to find:
+	# it makes them GNOME's defaults, and LibreOffice's launcher, only where they are.
+	[[ $(grep -c '^desktop-settings ' "$root/log") == 1 ]]
+	grep -Fqx 'desktop-settings --strict' "$root/log"
+	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
+	# The settings are that script's to make: the setup runs none of GNOME's, GTK's, systemd's or GRUB's commands for
+	# them, and leaves the file that Bash reads alone.
+	if grep -E '^(dconf|gsettings|gresource|systemctl|update-grub) ' "$root/log"; then return 1; fi
+	[[ $(<"$root/fs/etc/bash.bashrc") == '# Debian' ]]
 
 	# Run again: nothing is installed, downloaded or written, and what is missing comes back.
 	before=$(cd "$root/fs" && find . -type f -exec md5sum {} + | sort)
-	rm "$root/packages" "$root/addresses" "$root/fs/etc/tare/starship.toml"
+	rm "$root/packages" "$root/addresses" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	: >"$root/log"
 	"${run[@]}" >/dev/null
 	[[ ! -e $root/packages && ! -e $root/addresses ]]
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
-	if grep -Eq '^(update-grub|flatpak remote-add|gnome-extensions) ' "$root/log"; then
+	if grep -Eq '^(flatpak remote-add|gnome-extensions) ' "$root/log"; then
 		return 1
 	fi
+	grep -Fqx 'desktop-settings --strict' "$root/log"
+	# A gtk.css for new accounts that somebody took away is their choice: no account gets one, and nothing fails.
+	rm "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
+	output=$("${run[@]}" 2>&1)
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
+	[[ ! -e $root/fs/home/ana/.config/gtk-4.0/gtk.css && ! -e $root/fs/etc/skel/.config/gtk-4.0/gtk.css ]]
 	pass 'the setup: its steps, and every package, download and file it adds'
 }
 
@@ -339,7 +325,7 @@ test_setup_failures() {
 	fi
 
 	# A key that is not Mozilla's: no Mozilla source, and no Firefox from anywhere else. An extension that has no
-	# release: the others are there, with their settings.
+	# release: the others are there, and the steps after it run, to the last.
 	if output=$(MOCK_BAD_KEY=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 MOCK_NO_ADDRESS=hidetopbar "${run[@]}" 2>&1); then
 		return 1
 	fi
@@ -349,15 +335,17 @@ test_setup_failures() {
 	if grep -Eq '^firefox' "$root/packages" || grep -q ' purge ' "$root/log"; then return 1; fi
 	grep -Fqx gh "$root/packages"
 	[[ $(find "$root/fs/usr/local/share/gnome-shell/extensions" -name metadata.json | wc -l) == 4 ]]
-	[[ -s $root/fs/etc/dconf/db/tare.d/30-extensions && -s $root/fs/etc/default/grub.d/tare-boot.cfg ]]
-	# Debian's own Firefox is still there, and still in the dock.
-	grep -Fq "favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', " "$root/fs/etc/dconf/db/tare.d/40-look"
+	[[ -s $root/fs/usr/share/icons/Tare-yellow/index.theme && -s $root/fs/home/ana/.config/gtk-4.0/gtk.css ]]
+	grep -Fqx 'desktop-settings --strict' "$root/log"
+	# Debian's own Firefox is still there.
+	grep -q '^firefox-esr ' "$root/state"
 
 	# The next run, with all of it there, finishes the rest.
 	output=$("${run[@]}" 2>&1)
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	[[ $(find "$root/fs/usr/local/share/gnome-shell/extensions" -name metadata.json | wc -l) == 5 ]]
-	grep -Fq "['firefox.desktop', " "$root/fs/etc/dconf/db/tare.d/40-look"
+	grep -q '^firefox 150' "$root/state"
+	if grep -q '^firefox-esr ' "$root/state"; then return 1; fi
 
 	# Another apt that holds the lists' lock is waited for.
 	: >"$root/log"
@@ -369,6 +357,22 @@ test_setup_failures() {
 	setup_system "$root"
 	if output=$(MOCK_NO_PACKAGE=simple-scan "${run[@]}" 2>&1); then return 1; fi
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: LibreOffice' ]]
+	# A part of the desktop's settings that the package's script could not make fails the last step: the script names
+	# the part, and the setup the step.
+	if output=$(MOCK_SETTINGS_FAIL=1 "${run[@]}" 2>&1); then return 1; fi
+	grep -Fqx 'desktop-settings --strict' "$root/log"
+	grep -Fq ' [FAILED] The settings of this computer could not all be made' <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
+	# So does a system without the package tare-desktop-settings, which the error names: nothing of the step is done,
+	# and the steps before it are.
+	rm -r "$root"
+	setup_system "$root"
+	rm -r "$root/fs/usr/libexec" "$root/fs/etc/skel"
+	if output=$("${run[@]}" 2>&1); then return 1; fi
+	grep -Fq ' [FAILED] The package tare-desktop-settings is not installed' <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
+	[[ ! -e $root/fs/home/ana/.config && -s $root/fs/usr/share/icons/Tare-yellow/index.theme ]]
+	if grep -q '^desktop-settings' "$root/log"; then return 1; fi
 	pass 'the setup: a step that fails is named, and the others still run'
 }
 
@@ -397,173 +401,27 @@ test_setup_downloads() {
 	pass "the setup: the installer image's downloads in place of the network"
 }
 
-# The settings a shell reads, and those of GRUB.
-test_setup_shell() {
-	local root="$test_dir/setup-shell" output
-	setup_system "$root"
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
-	# /etc/bash.bashrc keeps what it has and gets one line, once however often the setup runs.
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
-	diff -u <(printf '%s\n' '# Debian' '' "# Tare: history and prompt for every user, whose own settings in ~/.bashrc win" \
-		'if [ -r /etc/tare/bashrc ]; then . /etc/tare/bashrc; fi') "$root/fs/etc/bash.bashrc"
-	# In a shell you type in: the history, with history -a once however often the file is read, and Starship with
-	# Tare's settings, or with your own where you have some. Starship is a stand-in that marks that it started.
-	mkdir -p "$root/user/.config" "$root/tools"
-	printf '#!/bin/sh\necho starship_started=1\n' >"$root/tools/starship"
-	chmod +x "$root/tools/starship"
-	sed "s#/etc/tare/starship.toml#$root/fs/etc/tare/starship.toml#" "$root/fs/etc/tare/bashrc" >"$root/bashrc"
-	shell_settings() {
-		# shellcheck disable=SC2016
-		env -i HOME="$root/user" PATH="$root/tools:/usr/bin:/bin" FILE="$root/bashrc" bash --norc "$1" '
-			. "$FILE"
-			. "$FILE"
-			printf "%s|%s|%s\n" "$PROMPT_COMMAND" "${STARSHIP_CONFIG-}" "${starship_started-}"' 2>/dev/null
-	}
-	[[ $(shell_settings -ic) == "history -a|$root/fs/etc/tare/starship.toml|1" ]]
-	: >"$root/user/.config/starship.toml"
-	[[ $(shell_settings -ic) == 'history -a||1' ]]
-	# A script's shell gets none of it.
-	[[ $(shell_settings -c) == '||' ]]
-	# Read by /bin/sh, as grub-mkconfig reads it: each kernel option once, and no picture behind GRUB unless you
-	# chose one yourself.
-	# shellcheck disable=SC2016
-	output=$(GRUB_CMDLINE_LINUX_DEFAULT='quiet nomodeset' sh -c '. "$1"
-		echo "$GRUB_TIMEOUT:$GRUB_TIMEOUT_STYLE:${GRUB_BACKGROUND+set}:$GRUB_BACKGROUND:$GRUB_CMDLINE_LINUX_DEFAULT"' -- \
-		"$root/fs/etc/default/grub.d/tare-boot.cfg")
-	[[ $output == '1:hidden:set::quiet nomodeset splash loglevel=3' ]]
-	# shellcheck disable=SC2016
-	[[ $(GRUB_BACKGROUND=/boot/mine.png sh -c '. "$1"; echo "$GRUB_BACKGROUND"' -- \
-		"$root/fs/etc/default/grub.d/tare-boot.cfg") == /boot/mine.png ]]
-	pass 'the setup: history, prompt and boot options'
-}
-
-# GTK 3 apps in GNOME's style and accent colour: the rules from GTK 3's Adwaita, and the service that uses them and
-# keeps Tare's icons on the accent.
-test_setup_theme() {
-	local root="$test_dir/setup-theme" run theme output accent
-	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
-	"${run[@]}" >/dev/null
-	accent=$root/fs/usr/local/share/tare
-	grep -Fqx "gresource extract $root/fs/usr/lib/x86_64-linux-gnu/libgtk-3.so.0 /org/gtk/libgtk/theme/Adwaita/gtk-contained.css" "$root/log"
-	# The rules that carry the theme's blue, each with only what has it and a name where the blue was, a shade as
-	# that name mixed with black or white. The comment, the animation and the rule with no blue are left out.
-	diff -u - "$accent/gtk3-accent.css" <<-'CSS'
-		@define-color tare_accent_k27 mix(@tare_accent, black, 0.27);
-		@define-color tare_accent_w50 mix(@tare_accent, white, 0.50);
-		button { border-color: @tare_accent; }
-		check:checked, radio:checked { background-image: linear-gradient(@tare_accent_k27, alpha(@tare_accent, 0.5)); }
-		entry:focus { box-shadow: inset 0 0 0 1px @tare_accent_w50, 0 1px rgba(0, 0, 0, 0.07); }
-		@define-color theme_selected_bg_color @tare_accent;
-	CSS
-	diff -u - "$accent/gtk3-accent-dark.css" <<-'CSS'
-		@define-color tare_accent_k85 mix(@tare_accent, black, 0.85);
-		row:selected { background-color: @tare_accent; border-color: @tare_accent_k85; }
-		@define-color theme_selected_bg_color @tare_accent;
-	CSS
-	# The service's program, as a login starts it. With GNOME's own blue it writes nothing. With another accent it
-	# writes the colour beside your gtk.css for GTK 3, which gets one line in front of what it has; the rules are
-	# the dark ones in dark style. Back on blue, the colour goes and the line stays. A change of the accent or
-	# the style is taken, and one of another setting is not.
-	grep -Fq /usr/local/share/tare "$root/fs/usr/local/libexec/tare/gtk3-theme-auto"
-	sed "s#/usr/local/share/tare#$accent#; s# /usr/local/share/icons# $root/fs/usr/local/share/icons#; s# /usr/share/icons# $root/fs/usr/share/icons#" \
-		"$root/fs/usr/local/libexec/tare/gtk3-theme-auto" >"$root/theme-auto"
-	theme=(env -u XDG_CONFIG_HOME MOCK="$root" PATH="$root/bin:$PATH" HOME="$root/user" sh "$root/theme-auto")
-	"${theme[@]}"
-	[[ ! -e $root/user ]]
-	mkdir -p "$root/user/.config/gtk-3.0"
-	echo '/* mine */' >"$root/user/.config/gtk-3.0/gtk.css"
-	MOCK_ACCENT=orange "${theme[@]}"
-	MOCK_ACCENT=orange "${theme[@]}"
-	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
-	[[ $(tail -n +2 "$root/user/.config/gtk-3.0/tare-accent.css") == "@import url(\"$accent/gtk3-accent.css\");"$'\n''@define-color tare_accent #ed5b00;' ]]
-	: >"$root/log"
-	MOCK_ACCENT=purple MOCK_STYLE=prefer-dark "${theme[@]}"
-	[[ $(tail -n +2 "$root/user/.config/gtk-3.0/tare-accent.css") == "@import url(\"$accent/gtk3-accent-dark.css\");"$'\n''@define-color tare_accent #9141ac;' ]]
-	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark' "$root/log"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 1 ]]
-	: >"$root/log"
-	MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
-	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
-	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
-	# Another GTK 3 theme is the user's own choice: it is not changed, in either style, and Tare's rules, which are
-	# Adwaita's, are not laid over it. That is so from the moment it is chosen, and with Adwaita the colour is back.
-	: >"$root/log"
-	MOCK_ACCENT=orange "${theme[@]}"
-	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
-	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
-	MOCK_GTK=Arc MOCK_STYLE=prefer-dark MOCK_ACCENT=orange "${theme[@]}"
-	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
-	if grep -q '^gsettings set .* gtk-theme ' "$root/log"; then return 1; fi
-	MOCK_GTK=Adwaita-dark MOCK_ACCENT=orange "${theme[@]}"
-	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita' "$root/log"
-	grep -Fqx '@define-color tare_accent #ed5b00;' "$root/user/.config/gtk-3.0/tare-accent.css"
-	: >"$root/log"
-	MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 2 ]]
-	# And nothing is written for a user who never had the colour.
-	mv "$root/user" "$root/user.before"
-	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
-	[[ ! -e $root/user ]]
-	mv "$root/user.before" "$root/user"
-	# Tare's icons follow the accent, at the start and at a change, from the system's folders or the user's own. The
-	# setup has put a theme for each accent there: three are taken away, and two of them put elsewhere.
-	rm -r "$root/fs/usr/share/icons/Tare-"{blue,teal,green}
-	mkdir -p "$root/fs/usr/local/share/icons/Tare-blue" "$root/user/.local/share/icons/Tare-teal"
-	touch "$root/fs/usr/local/share/icons/Tare-blue/index.theme" "$root/user/.local/share/icons/Tare-teal/index.theme"
-	for output in blue red teal; do
-		: >"$root/log"
-		MOCK_ICONS=Tare-yellow MOCK_ACCENT=$output "${theme[@]}"
-		[[ $(grep '^gsettings set .* icon-theme ' "$root/log") == "gsettings set org.gnome.desktop.interface icon-theme Tare-$output" ]]
-	done
-	: >"$root/log"
-	MOCK_ICONS=Tare-yellow MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings set org.gnome.desktop.interface icon-theme Tare-blue$' "$root/log") == 2 ]]
-	# Nothing is set where the icons are right already, where they are the user's own choice (Adwaita, or a theme
-	# with a name like Tare's), or where the accent has no theme of Tare's here.
-	: >"$root/log"
-	MOCK_ICONS=Tare-teal MOCK_ACCENT=teal "${theme[@]}"
-	MOCK_ICONS=Adwaita MOCK_ACCENT=teal "${theme[@]}"
-	MOCK_ICONS=Papirus MOCK_ACCENT=teal "${theme[@]}"
-	MOCK_ICONS=Tare-draft MOCK_ACCENT=teal "${theme[@]}"
-	MOCK_ICONS=Tare-yellow MOCK_ACCENT=green "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface icon-theme$' "$root/log") == 5 ]]
-	if grep -q '^gsettings set .* icon-theme ' "$root/log"; then return 1; fi
-	# Where GTK 3's Adwaita cannot be read, the setup says so and goes on, and GTK 3 apps keep their blue.
-	rm -r "$accent" "$root/user"
-	output=$(MOCK_NO_ADWAITA=1 "${run[@]}")
-	grep -Fq "GTK 3's Adwaita could not be read" <<<"$output"
-	[[ ! -e $accent/gtk3-accent.css && $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	MOCK_ACCENT=orange "${theme[@]}"
-	[[ ! -e $root/user ]]
-	pass "the setup: GTK 3 apps in GNOME's style and accent colour, and Tare's icons in the accent"
-}
-
 # Tare's icons: a release of tare-OS/tare-theme, checked against the checksum the setup has, in /usr/share/icons, with
-# the folders in each accent made from the Adwaita of the computer.
+# the folders in each accent made from the Adwaita of the computer. What is made of them, GNOME's defaults and
+# LibreOffice's launcher, is the package tare-desktop-settings's (test_packages_settings_script).
 test_setup_tare_icons() {
 	local root="$test_dir/setup-tare-icons" run output icons tools theme
 	setup_system "$root"
 	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
 	icons=$root/fs/usr/share/icons
 	tools=$root/fs/usr/local/share/tare/icons
-	# An archive that is not the one Tare knows: none of it is used, GNOME keeps its own icons and pointer, and the
-	# rest of the look is there.
+	# An archive that is not the one Tare knows: none of it is used, the step fails by name, and the last step still
+	# runs, without the icons.
 	echo 'something else' >"$root/other"
 	if output=$(MOCK_ICONS_FILE=other "${run[@]}" 2>&1); then return 1; fi
 	grep -Fq "is not the release of Tare's icons that the setup knows" <<<"$output"
-	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: GNOME look' ]]
+	grep -Fq " [FAILED] Tare's icons 1.1.0 are not installed" <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" ]]
 	[[ $(ls "$icons") == Adwaita && ! -e $tools ]]
-	# LibreOffice keeps its own launcher, with its own icon, and is in the dock.
-	[[ ! -e $root/fs/usr/local/share/applications && ! -e $root/fs/usr/local/share/icons ]]
-	grep -q "^favorite-apps=.*'libreoffice-startcenter.desktop'" "$root/fs/etc/dconf/db/tare.d/40-look"
-	grep -Fqx "accent-color='yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
-	if grep -Eq '^(icon|cursor)-theme=' "$root/fs/etc/dconf/db/tare.d/40-look"; then return 1; fi
-	[[ -x $root/fs/usr/local/libexec/tare/gtk3-theme-auto ]]
+	grep -Fqx "desktop-settings: in $root/fs, without Tare's icons" "$root/log"
 	# Nor when it cannot be downloaded.
 	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
-	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: GNOME look' && $(ls "$icons") == Adwaita ]]
+	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" && $(ls "$icons") == Adwaita ]]
 	# The next run has it: nine themes and the pointer, each whole, which every user can read.
 	"${run[@]}" >/dev/null
 	diff -u <(printf '%s\n' Adwaita Tare Tare-{blue,green,orange,pink,purple,red,slate,teal,yellow}) <(LC_ALL=C ls "$icons")
@@ -572,8 +430,7 @@ test_setup_tare_icons() {
 	done
 	[[ $(stat -c %a "$icons/Tare-blue") == 755 && $(stat -c %a "$icons/Tare-blue/index.theme") == 644 ]]
 	[[ $(<"$icons/Tare-teal/scalable/places/folder.svg") == 'teal, not blue' ]]
-	grep -Fqx "icon-theme='Tare-yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
-	grep -Fqx "cursor-theme='Tare'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
 	# Run again after an update of Adwaita, it makes the folders again, with nothing to download.
 	rm "$root/addresses"
 	echo 'another blue' >"$icons/Adwaita/scalable/places/folder.svg"
@@ -586,11 +443,13 @@ test_setup_tare_icons() {
 	"${run[@]}" >/dev/null
 	[[ $(<"$root/addresses") == */tare-theme/* && -s $icons/Tare-red/index.theme && ! -e $icons/Tare-blue/old.svg ]]
 	if grep -rq '=0\.9\.0$' "$icons"; then return 1; fi
-	# While a newer release cannot be downloaded, the icons that are there stay in use.
+	# While a newer release cannot be downloaded, the icons that are there stay, for the last step to find.
 	sed -i 's/^X-Tare-Version=.*/X-Tare-Version=0.9.0/' "$icons"/Tare*/index.theme
+	: >"$root/log"
 	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
-	grep -Fqx "icon-theme='Tare-yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
+	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" ]]
 	[[ -s $icons/Tare-yellow/index.theme ]]
+	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
 	# With no folder of Adwaita's to read, the setup says so and goes on: folders stay blue.
 	rm -r "$icons/Adwaita"
 	output=$("${run[@]}" 2>&1)
@@ -626,32 +485,6 @@ test_setup_dhruva() {
 	[[ $(grep -F 'Dhruva: ' <<<"$output") == *"NOTICE"*"does not fit"* ]]
 	[[ $(<"$dhruva/src/ui/context-menu/AppContextMenu.js") == 'if (isTrash(this.app)) attachTrashActions(this);' ]]
 	pass 'the setup: the fixes to Dhruva, where they fit'
-}
-
-# The program that apt runs after an update: the app catalogue's JPEG XL icons become PNG, under the same names.
-test_setup_icons() {
-	local root="$test_dir/setup-icons" icons
-	setup_system "$root"
-	env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh" >/dev/null
-	grep -Fq 'if [ -x /usr/local/libexec/tare/png-catalog-icons ]; then /usr/local/libexec/tare/png-catalog-icons || true; fi' \
-		"$root/fs/etc/apt/apt.conf.d/60tare-png-catalog-icons"
-	icons=$root/icons/debian/64x64
-	mkdir -p "$icons" "$root/icons/other/64x64"
-	printf '\xff\x0a one' >"$icons/one.jxl"
-	printf '\xff\x0a bad' >"$icons/two.jxl"
-	echo 'a PNG already' >"$root/icons/other/64x64/three.jxl"
-	# djxl as a stand-in that cannot read one of them.
-	# shellcheck disable=SC2016
-	printf '%s\n' '#!/bin/sh' 'echo run >>"$MOCK/djxl"' 'if grep -aq bad "$2"; then exit 1; fi' 'echo PNG >"$3"' >"$root/bin/djxl"
-	chmod +x "$root/bin/djxl"
-	sed "s#/var/lib/swcatalog/icons/#$root/icons/#" "$root/fs/usr/local/libexec/tare/png-catalog-icons" >"$root/convert"
-	MOCK="$root" PATH="$root/bin:$PATH" sh "$root/convert"
-	[[ $(<"$icons/one.jxl") == PNG && $(<"$root/icons/other/64x64/three.jxl") == 'a PNG already' ]]
-	[[ $(tail -c 3 "$icons/two.jxl") == bad && $(ls "$icons") == $'one.jxl\ntwo.jxl' && $(wc -l <"$root/djxl") == 2 ]]
-	# A folder that is converted already is left alone.
-	MOCK="$root" PATH="$root/bin:$PATH" sh "$root/convert"
-	[[ $(wc -l <"$root/djxl") == 2 ]]
-	pass "the setup: the app catalogue's icons as PNG"
 }
 
 # No overview: the fix for a login where GNOME comes to the extension after it has started goes into the release it
