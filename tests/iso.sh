@@ -1083,7 +1083,7 @@ EOF
 		cmp -s installers/debian-hooks.sh "$root/initrd/tare/debian-hooks.sh"
 		cmp -s installers/debian-late.sh "$root/initrd/tare/debian-late.sh"
 		cmp -s "$root/install.sh" "$root/initrd/tare/install.sh"
-		cmp -s installers/tare-boot.png "$root/initrd/tare/tare-boot.png"
+		cmp -s logos/tare-boot.png "$root/initrd/tare/tare-boot.png"
 		grep -Fqx "$(md5sum <"$root/out/$file" | cut -d' ' -f1)  ./$file" "$root/out/md5sum.txt"
 		# The graphical one alone has the look: Adwaita Sans, the rule that puts it in front of the installer's own
 		# font, and the dark colours after the lines its gtkrc had.
@@ -1125,8 +1125,8 @@ EOF
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' 'desktop-image: "/tare/tare-menu.png"' \
 		'desktop-image-scale-method: "crop"' 'desktop-image-h-align: "right"' 'desktop-image-v-align: "bottom"' \
 		'    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') "$root/out/boot/grub/theme/1"
-	cmp -s installers/tare-menu.png "$root/out/tare/tare-menu.png"
-	grep -Fqx "$(md5sum <installers/tare-menu.png | cut -d' ' -f1)  ./tare/tare-menu.png" "$root/out/md5sum.txt"
+	cmp -s logos/tare-menu.png "$root/out/tare/tare-menu.png"
+	grep -Fqx "$(md5sum <logos/tare-menu.png | cut -d' ' -f1)  ./tare/tare-menu.png" "$root/out/md5sum.txt"
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') \
 		"$root/out/boot/grub/theme/dark-1"
 	grep -Fqx '	menu label ^Install Tare' "$root/out/isolinux/gtk.cfg"
@@ -1135,15 +1135,15 @@ EOF
 	grep -Fqx '	append vga=791 initrd=/install.amd/initrd.gz --- quiet ' "$root/out/isolinux/txt.cfg"
 	# Tare's look: its banner in the graphical installer alone, its background and brass in both menus. The
 	# pictures are 8-bit RGB PNGs of the sizes of Debian's, which is what the installer and the menus take.
-	cmp -s installers/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian.png"
-	cmp -s installers/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian_dark.png"
-	cmp -s installers/tare-splash.png "$root/out/isolinux/splash.png"
-	cmp -s installers/tare-highlight.png "$root/out/boot/grub/theme/hl_c.png"
+	cmp -s logos/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian.png"
+	cmp -s logos/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian_dark.png"
+	cmp -s logos/tare-splash.png "$root/out/isolinux/splash.png"
+	cmp -s logos/tare-highlight.png "$root/out/boot/grub/theme/hl_c.png"
 	diff -u <(printf 'menu color sel\t\t* #ff1e1e1e #ffe5a50a *\nmenu color hotsel\t1;7;37;40 #ff1e1e1e #ffe5a50a *\n') \
 		"$root/out/isolinux/stdmenu.cfg"
-	[[ $(od -An -tu1 -j16 -N10 installers/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
-	[[ $(od -An -tu1 -j16 -N10 installers/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
-	[[ $(od -An -tu1 -j16 -N10 installers/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 logos/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 logos/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 logos/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
 	# It stops at a tool's file that is not the one GitHub's list names.
 	echo other >"$root/cd/shfmt_v1_linux_amd64"
 	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"shfmt_v1_linux_amd64 does not match GitHub's SHA-256 digest."* ]]; then
@@ -1593,7 +1593,7 @@ EOF
 	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
 	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$root/added/tare/debian-late.sh"
-	cmp -s installers/tare-boot.png "$root/added/tare/tare-boot.png"
+	cmp -s logos/tare-boot.png "$root/added/tare/tare-boot.png"
 	cmp -s "$root/setup.sh" "$root/added/tare/install.sh"
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,

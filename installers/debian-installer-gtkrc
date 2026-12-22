@@ -30,8 +30,8 @@ style "tare-dark"
 		focus_color		= "#f5c211"
 	}
 
-	# The accent is Tare's brass, #e5a50a, as in its mark (tare-logo.svg). White does not show on it, so what is
-	# selected has dark text; a selection in a list without the focus has a darker brass, and keeps white.
+	# The accent is Tare's brass, #e5a50a, as in its mark (logos/tare-logo.svg). White does not show on it, so what
+	# is selected has dark text; a selection in a list without the focus has a darker brass, and keeps white.
 	fg[NORMAL]		= "#ffffff"
 	fg[PRELIGHT]		= "#ffffff"
 	fg[SELECTED]		= "#1e1e1e"

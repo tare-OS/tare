@@ -7,7 +7,7 @@
 # pool, below), so the installer takes all of it from the image, with no mirror. The graphical installer gets GNOME's
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
-# tare-*.png files beside this script, drawn from tare-logo.svg). The menu and the installer take the screen's
+# tare-*.png files in logos, drawn from its tare-logo.svg). The menu and the installer take the screen's
 # own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
 # boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
 # starts it. The menus have three entries: the install, the install in text mode and the rescue mode.
@@ -161,7 +161,7 @@ cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
 cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/tare/"
 cp "$install_sh" "$work/payload/tare/install.sh"
 # With them, Tare's mark for the new system's boot screen, which debian-late.sh makes a Plymouth theme with.
-cp "$here/tare-boot.png" "$work/payload/tare/"
+cp "$here/../logos/tare-boot.png" "$work/payload/tare/"
 files=(preseed.cfg tare tare/debian-hooks.sh tare/debian-late.sh tare/install.sh
 	tare/tare-boot.png)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
@@ -174,8 +174,8 @@ mkdir -p "$work/payload/etc/fonts/conf.d" "$work/payload/etc/gtk-2.0" "$work/pay
 cp "$here/debian-installer-fonts.conf" "$work/payload/etc/fonts/conf.d/30-tare.conf"
 cp "$here/AdwaitaSans-Regular.ttf" "$work/payload/usr/share/fonts/truetype/adwaita/"
 mkdir -p "$work/payload/usr/share/graphics"
-cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian.png"
-cp "$here/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian_dark.png"
+cp "$here/../logos/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian.png"
+cp "$here/../logos/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian_dark.png"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
 	kernel=$(cpio --quiet -t <"$work/initrd" | sed -n 's#^\(usr/\)\{0,1\}lib/modules/\([^/]*\)$#\2#p' | sort -u)
@@ -244,8 +244,8 @@ printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >>"$work/iso/isolinux/
 for file in /isolinux/splash.png /boot/grub/theme/hl_c.png; do
 	[[ -s $work/iso$file ]] || fail "$netinst_name no longer has $file."
 done
-cp "$here/tare-splash.png" "$work/iso/isolinux/splash.png"
-cp "$here/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
+cp "$here/../logos/tare-splash.png" "$work/iso/isolinux/splash.png"
+cp "$here/../logos/tare-highlight.png" "$work/iso/boot/grub/theme/hl_c.png"
 replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 # The resolution. Debian's menu is 800 by 600 and the installer keeps the menu's (gfxpayload=keep), stretched
 # over a larger screen. With UEFI, GRUB takes full HD where the screen has it, and else the screen's own: a 4K
@@ -261,7 +261,7 @@ retitle /boot/grub/theme/1 'desktop-image: "[^"]*"' "$menu_background"
 ! grep -q '^desktop-image:' "$work/iso/boot/grub/theme/dark-1" ||
 	retitle /boot/grub/theme/dark-1 'desktop-image: "[^"]*"' "$menu_background"
 mkdir -p "$work/disc/tare"
-cp "$here/tare-menu.png" "$work/disc/tare/"
+cp "$here/../logos/tare-menu.png" "$work/disc/tare/"
 replace /isolinux/gtk.cfg 'vga=788' 'vga=791'
 replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
