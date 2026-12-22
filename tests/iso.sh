@@ -1305,9 +1305,13 @@ EOF
 # its monitor is asked, and, started from the disk, answers as the new system's guest agent. MOCK_FAIL names a
 # step that fails, MOCK_STUCK one that never ends, MOCK_CRASH one the machine ends after, and MOCK_PAUSE one the
 # installer waits before; MOCK_ACTIVE is what the new system says of its login screen, and MOCK_FAILED its failed
-# units. qemu-img keeps a disk's saved machines in a file beside it, and xorriso reads and writes folders.
+# units. Asked to restart, the new system is another start of itself at once; MOCK_INSECURE is an installer whose
+# kernel says that Secure Boot is off, MOCK_SECURE is what the new system says of Secure Boot, MOCK_EFI the folders
+# of its EFI partition, MOCK_MOVED whether GRUB's new folder has its files, and
+# MOCK_GRUB_NAME whether a package of Tare's moves GRUB. qemu-img keeps a disk's saved machines in a file beside
+# it, and xorriso reads and writes folders.
 test_debian_trial() {
-	local root="$test_dir/debian-trial" iso output run out base code
+	local root="$test_dir/debian-trial" iso output run out base code secure
 	iso="$root/image"
 	mkdir -p "$root/bin" "$iso/install.amd/gtk" "$root/initrd/tare" "$root/initrd/lib/debian-installer-startup.d"
 	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
@@ -1353,10 +1357,11 @@ trap '[[ -z $helper ]] || kill "$helper" 2>/dev/null; exit 0' TERM
 if [[ -n $boot ]]; then
 	(
 		exec 3<>"$agent.in" 4<>"$agent.out"
-		pid=0 commands=()
+		pid=0 commands=() starts=1
 		while IFS= read -r question <&3; do
 			case $(jq -r .execute <<<"$question") in
 			guest-sync) [[ -n ${MOCK_NO_AGENT:-} ]] || jq -c '{return: .arguments.id}' <<<"$question" >&4 ;;
+			guest-shutdown) echo "guest restart $((starts++))" >>"$MOCK_LOG" ;;
 			guest-exec)
 				commands[++pid]=$(jq -r '.arguments.arg[1]' <<<"$question")
 				echo "{\"return\":{\"pid\":$pid}}" >&4
@@ -1372,6 +1377,11 @@ if [[ -n $boot ]]; then
 				*PRETTY_NAME*) said='Debian GNU/Linux forky/sid' ;;
 				*system.log*) said="the setup's log" ;;
 				*--failed*) said=${MOCK_FAILED:-} ;;
+				*boot_id*) said="start $starts" ;;
+				*SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c*) code=${MOCK_SECURE:-0} ;;
+				*'ls /boot/efi/EFI |'*) said=${MOCK_EFI:-BOOT tare} ;;
+				*'test -s /boot/efi/EFI/tare/shimx64.efi'*) code=${MOCK_MOVED:-0} ;;
+				*/usr/libexec/tare/grub-name*) code=${MOCK_GRUB_NAME:-1} ;;
 				esac
 				jq -cn --arg said "$(printf '%s\n' "$said" | base64 -w0)" --argjson code "$code" \
 					'{return: {exited: true, exitcode: $code, "out-data": $said}}' >&4
@@ -1384,6 +1394,7 @@ elif [[ -n $loadvm ]]; then
 	: >"$serial"
 else
 	: >"$serial"
+	[[ -z ${MOCK_INSECURE:-} ]] || line '[    0.000000] secureboot: Secure boot disabled'
 	line "Dec 21 18:51:30 main-menu[2278]: INFO: Menu item 'netcfg' selected"
 	steps early &
 fi
@@ -1488,6 +1499,7 @@ EOF
 	[[ $(<"$root/added/install-test/debian-hooks.sh") == "echo the image's hooks" && -z $(<"$root/added/install-test/pause") ]]
 	[[ -x $root/added/tare/debian-hooks.sh && ! -e $root/added/tare/debian-late.sh ]]
 	grep -Fq 'tail -f /var/log/syslog >/dev/ttyS0' "$root/added/lib/debian-installer-startup.d/S99install-test"
+	if grep -q dmesg "$root/added/lib/debian-installer-startup.d/S99install-test"; then return 1; fi
 	# The new system was asked for its login screen, its user and name, the setup's log and its failed units.
 	grep -Fqx 'guest systemctl is-active --quiet graphical.target display-manager.service' "$root/log"
 	grep -Fqx 'guest id -u tare >/dev/null && hostname' "$root/log"
@@ -1549,6 +1561,81 @@ EOF
 	cmp -s installers/debian-late.sh "$root/added/tare/debian-late.sh"
 	cmp -s logos/tare-boot.png "$root/added/tare/tare-boot.png"
 	cmp -s installers/install.sh "$root/added/tare/install.sh"
+
+	# With Secure Boot: OVMF's firmware that has it, which alone writes its settings, and the installer's kernel
+	# started as it is, with its word on Secure Boot on the serial port. The new system, which restarts in its machine, says that Secure Boot is on; GRUB is moved
+	# to Tare's name by hand, the system restarted, GRUB's package set up again and the system restarted once
+	# more, each time to its login screen with Secure Boot on and Tare's folder without Debian's.
+	: >"$root/log"
+	output=$("${run[@]}" secureboot)
+	diff -u <(printf 'install-test: secureboot: %s\n' 'starting the new system from the disk...' \
+		"moving GRUB to Tare's name by hand, as no package of Tare's has..." \
+		"restarted with GRUB under Tare's name, after 0:00: at its login screen with Secure Boot on; the EFI partition has BOOT, tare" \
+		"setting up GRUB's package again, as an update of it does..." \
+		"restarted after GRUB's package was set up again, after 0:00: at its login screen with Secure Boot on; the EFI partition has BOOT, tare" \
+		'Debian GNU/Linux forky/sid starts to its login screen after N seconds, with no unit that failed' &&
+		echo "install-test: $iso installs Tare with secureboot in 0:00; the disk is $out/disk.qcow2") \
+		<(sed -e 's/after [0-9] seconds/after N seconds/' -e 's/0:0[0-9]/0:00/' <<<"$output" | tail -n 7)
+	secure='-machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on'
+	grep -q "^qemu .* -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 $secure -fw_cfg name=opt/org.tianocore/EnableLegacyLoader,string=yes -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/secureboot-install.log\$" "$root/log"
+	grep -q "^qemu .*file=$out/vars.qcow2 $secure -boot c -snapshot -action reboot=reset\$" "$root/log"
+	[[ $(grep -c '^qemu ' "$root/log") == 2 ]]
+	added
+	grep -Fqx "dmesg 2>/dev/null | grep 'secureboot: ' >/dev/ttyS0 2>/dev/null || true" "$root/added/lib/debian-installer-startup.d/S99install-test"
+	# What the new system was asked: whether Secure Boot is on at each of its three starts, whether a package moves
+	# GRUB, and then the move, the restart and its checks, GRUB's package again, and the restart and its checks.
+	[[ $(grep -Fcx "guest od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | grep -q ' 1\$'" "$root/log") == 3 ]]
+	grep -Fqx 'guest test -e /usr/libexec/tare/grub-name' "$root/log"
+	diff -u - <(grep '^guest \({\|restart\|ls \)' "$root/log") <<'EOF'
+guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
+guest { echo 'GRUB_DISTRIBUTOR=Tare' >/etc/default/grub.d/tare-release.cfg; } 2>&1
+guest { dpkg-reconfigure -fnoninteractive grub-efi-amd64 && update-grub; } 2>&1
+guest { test -s /boot/efi/EFI/tare/shimx64.efi && test -s /boot/efi/EFI/tare/grubx64.efi && test -s /boot/efi/EFI/tare/grub.cfg; } 2>&1
+guest { for entry in $(efibootmgr | sed -n 's/^Boot\([0-9A-F]*\)[* ] debian.*/\1/p'); do efibootmgr -q -b "$entry" -B; done; } 2>&1
+guest { rm -rf /boot/efi/EFI/debian; } 2>&1
+guest restart 1
+guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
+guest ls /boot/efi/EFI | LC_ALL=C sort | xargs
+guest { dpkg-reconfigure -fnoninteractive grub-efi-amd64; } 2>&1
+guest restart 2
+guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
+guest ls /boot/efi/EFI | LC_ALL=C sort | xargs
+EOF
+	# Its screen after each start is kept, and what the check ran there with what that said.
+	[[ -s $out/secureboot-first-boot.ppm && -s $out/secureboot-grub-moved.ppm && -s $out/secureboot-grub-again.ppm ]]
+	grep -Fqx '$ rm -rf /boot/efi/EFI/debian' "$out/secureboot-grub.log"
+	# Where a package of Tare's moves GRUB, the test does not.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" MOCK_GRUB_NAME=0 "${run[@]:7}" secureboot)
+	[[ $output != *'by hand'* && $(grep -c '^guest restart' "$root/log") == 2 ]]
+	if grep -q 'GRUB_DISTRIBUTOR\|rm -rf' "$root/log"; then return 1; fi
+	# It fails on Secure Boot that is off, which is a firmware that has none: as soon as the installer's kernel
+	# says so, and else in the new system, before anything is moved. It fails on a move that leaves GRUB's new
+	# folder without its files, before Debian's is taken away, and on a system that starts again with Debian's
+	# folder still there.
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_INSECURE=1 MOCK_STUCK=early "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: Secure Boot is off in the installer: $root/code.fd and $root/vars.fd are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys. The screen then is $out/secureboot-install.ppm."* ]]; then
+		return 1
+	fi
+	[[ $(grep -c '^qemu ' "$root/log") == 1 ]]
+	"${run[@]:0:7}" MOCK_INSECURE=1 "${run[@]:7}" uefi >/dev/null
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_SECURE=1 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: Secure Boot is off in the new system: $root/code.fd and $root/vars.fd are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys. The screen then is $out/secureboot-first-boot.ppm."* ]]; then
+		return 1
+	fi
+	if grep -q 'grub\|^guest restart' "$root/log"; then return 1; fi
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_MOVED=1 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: moving GRUB to Tare's name failed with 1 at: test -s /boot/efi/EFI/tare/shimx64.efi && test -s /boot/efi/EFI/tare/grubx64.efi && test -s /boot/efi/EFI/tare/grub.cfg. See $out/secureboot-grub.log."* ]]; then
+		return 1
+	fi
+	if grep -q 'rm -rf\|^guest restart' "$root/log"; then return 1; fi
+	if output=$("${run[@]:0:7}" MOCK_EFI='BOOT debian tare' "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: the new system restarted with GRUB under Tare's name has not GRUB under Tare's name alone: the EFI partition's folders are BOOT debian tare. The screen then is $out/secureboot-grub-moved.ppm."* ]]; then
+		return 1
+	fi
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
@@ -1617,11 +1704,13 @@ EOF
 		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
 		return 1
 	fi
-	# And on what it is given: a firmware or a step it does not know, no
-	# image, or an image that is not Tare's.
-	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
-		return 1
-	fi
+	# And on what it is given: a firmware or a step it does not know, Secure Boot with no firmware of OVMF's that
+	# has it, no image, or an image that is not Tare's.
+	echo image >"$root/image.iso"
+	if installers/install-test.sh "$root/image.iso" "$root/out" nonsense 2>"$root/err"; then return 1; fi
+	grep -Fq 'No firmware named nonsense: uefi, secureboot or bios.' "$root/err"
+	if TARE_OVMF_CODE="$root/none.fd" PATH="$root/bin:$PATH" installers/install-test.sh "$root/image.iso" "$root/out" secureboot 2>"$root/err"; then return 1; fi
+	grep -Fq "OVMF's Secure Boot firmware is required" "$root/err"
 	if output=$("${run[@]:0:7}" TARE_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
 		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
 		return 1

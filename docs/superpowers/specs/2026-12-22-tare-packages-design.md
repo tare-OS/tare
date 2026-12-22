@@ -249,6 +249,17 @@ Steps 1 to 3 can be built and tested with neither the domain nor the key. `v0.1.
 
 Made by the owner: packages with Fedora's split (B); a domain of Tare's own, with a placeholder for now; all of it in `v0.1.0`, which waits for the domain and the key; the settings package as part of it; Tare's name in GRUB, everywhere if the Secure Boot test passes and in the menu alone if not; no boot loader signed by Tare.
 
+Decided by the Secure Boot test, on 2026-12-22:
+
+GRUB's name: everywhere
+
+The install test's Secure Boot mode (`installers/install-test.sh ISO OUT_DIR secureboot`) installed this branch's image in a virtual machine with OVMF 2026.11's Secure Boot firmware and Microsoft's keys, moved GRUB by hand as `tare-release` will, and passed three times out of three. It answers what "GRUB's name" above calls not tested, for GRUB 2.14-5 with Debian's signed loader (`grub-efi-amd64-signed` 1+2.14+5) and `shim-signed` 1.51+16.1-2:
+
+- With `GRUB_DISTRIBUTOR=Tare` in `/etc/default/grub.d`, `dpkg-reconfigure -fnoninteractive grub-efi-amd64` writes `/EFI/tare` with shim, the loader and its menu file, and makes the firmware's entry `tare`, first in its order. Debian's entry and `/EFI/debian` stay until they are taken away.
+- With both taken away, the machine starts from the entry `tare` (the firmware's `BootCurrent`) to the login screen, with Secure Boot on. The only menu file on the EFI partition is then `/EFI/tare/grub.cfg`: the signed loader reads the one of the folder it was started from.
+- After GRUB's package is set up again, as an update of it does, there is still no `/EFI/debian`, and the machine starts the same way.
+- The installer also fills the removable path, `/EFI/BOOT`, with shim and the loader and no menu file. It stays, and the machine did not start from it.
+
 Proposed here, to correct if wrong:
 
 - The package code lives in this repository.

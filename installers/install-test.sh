@@ -7,15 +7,23 @@
 # ends when the installer restarts the machine. It then starts the new system from the disk and asks it, through
 # QEMU's guest agent, whether it came up to its login screen.
 #
-# Usage: installers/install-test.sh ISO OUT_DIR [bios|uefi]
+# Usage: installers/install-test.sh ISO OUT_DIR [bios|uefi|secureboot]
 #   ISO      the image, from build-debian-iso.sh
 #   OUT_DIR  where its files go: the disk (disk.qcow2, or disk.raw without qemu-img), the installer's log
 #            (FIRMWARE-install.log), the setup's own log from the new system (FIRMWARE-setup.log) and the
 #            pictures of the last screens (FIRMWARE-install.ppm when the install fails, FIRMWARE-first-boot.ppm
 #            of the new system, each as .png where pnmtopng is installed)
-# With no firmware named it is a BIOS, the quicker of the two. The machine has no network card unless
+# With no firmware named it is a BIOS, the quickest of the three. The machine has no network card unless
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
+#
+# secureboot is UEFI with Secure Boot on: OVMF's firmware that has it, with Microsoft's keys. The new system
+# has to say that Secure Boot is on, and then GRUB is tried under Tare's name: in the folder tare of the EFI
+# partition, with Debian's gone. The system is restarted so, GRUB's package is set up again, as an update of it
+# does, and the system is restarted once more. Both times it has to reach its login screen with Secure Boot on.
+# Until a package of Tare's moves GRUB (/usr/libexec/tare/grub-name), the test moves it by hand. What it ran
+# there and what that said is in secureboot-grub.log, and the screens after the two restarts are
+# secureboot-grub-moved.ppm and secureboot-grub-again.ppm.
 #
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and tare-boot.png from logos, in place of the image's: a change to any of them is tried without building the
@@ -30,7 +38,9 @@
 # TARE_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
 # /dev/kvm (40 minutes for the install, 5 with nothing new in the log or on the screen, 5 for the new system),
 # 600 without.
-# Needs qemu-system-x86_64, xorriso, cpio, gzip and jq, and for UEFI OVMF's firmware, as boot-test.sh does.
+# Needs qemu-system-x86_64, xorriso, cpio, gzip and jq, and for UEFI OVMF's firmware, as boot-test.sh does
+# (TARE_OVMF_CODE and TARE_OVMF_VARS name its two files when they are elsewhere: for secureboot, the two with
+# Secure Boot).
 set -euo pipefail
 
 readonly steps='connect network packages late'
@@ -42,9 +52,9 @@ fail() {
 	exit 1
 }
 
-(($# == 2 || $# == 3)) || fail "usage: $0 ISO OUT_DIR [bios|uefi]"
+(($# == 2 || $# == 3)) || fail "usage: $0 ISO OUT_DIR [bios|uefi|secureboot]"
 iso=$1 out=$2 firmware=${3:-bios}
-[[ $firmware == @(bios|uefi) ]] || fail "No firmware named $firmware: uefi or bios."
+[[ $firmware == @(bios|uefi|secureboot) ]] || fail "No firmware named $firmware: uefi, secureboot or bios."
 [[ -s $iso ]] || fail "$iso is missing or empty."
 for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
@@ -96,21 +106,29 @@ disk=$out/disk.$format
 log=$out/$firmware-install.log
 state=$out/install-test.state
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
-rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png}
+rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png} \
+	"$out/$firmware-grub.log" "$out/$firmware-grub-moved".{ppm,png} "$out/$firmware-grub-again".{ppm,png}
 
-# OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does.
+# OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does. With Secure Boot it is the code
+# that has it, and the settings that start with Microsoft's keys and Secure Boot on. Files that are named and are
+# not there are no firmware either.
 ovmf_code=${TARE_OVMF_CODE:-} ovmf_vars=${TARE_OVMF_VARS:-}
 find_ovmf() {
-	local folder pair
-	[[ -z $ovmf_code ]] || return 0
-	for folder in /usr/share/OVMF /usr/share/edk2/ovmf /usr/share/ovmf; do
-		for pair in OVMF_CODE_4M.fd:OVMF_VARS_4M.fd OVMF_CODE.fd:OVMF_VARS.fd; do
-			if [[ -s $folder/${pair%:*} && -s $folder/${pair#*:} ]]; then
-				ovmf_code=$folder/${pair%:*} ovmf_vars=$folder/${pair#*:}
-				return 0
-			fi
+	local folder pair pairs='OVMF_CODE_4M.fd:OVMF_VARS_4M.fd OVMF_CODE.fd:OVMF_VARS.fd'
+	[[ $firmware != secureboot ]] || pairs='OVMF_CODE_4M.ms.fd:OVMF_VARS_4M.ms.fd OVMF_CODE_4M.secboot.fd:OVMF_VARS_4M.ms.fd'
+	if [[ -z $ovmf_code ]]; then
+		for folder in /usr/share/OVMF /usr/share/edk2/ovmf /usr/share/ovmf; do
+			for pair in $pairs; do
+				if [[ -s $folder/${pair%:*} && -s $folder/${pair#*:} ]]; then
+					ovmf_code=$folder/${pair%:*} ovmf_vars=$folder/${pair#*:}
+					return 0
+				fi
+			done
 		done
-	done
+	fi
+	[[ ! -s $ovmf_code || ! -s $ovmf_vars ]] || return 0
+	[[ $firmware != secureboot ]] ||
+		fail "OVMF's Secure Boot firmware is required, with Microsoft's keys (the ovmf package)."
 	fail "OVMF's firmware is required for UEFI (the ovmf package)."
 }
 
@@ -147,6 +165,9 @@ prepare() {
 	printf '%s\n' "# install-test.sh's: the installer's log, on the serial port as it is written." \
 		'(until [ -e /var/log/syslog ]; do sleep 1; done; exec tail -f /var/log/syslog >/dev/ttyS0) </dev/null >/dev/null 2>&1 &' \
 		>"$work/add/$startup/S99install-test"
+	# With Secure Boot, the kernel's own word on it goes there first: a firmware that has none is known at once.
+	[[ $firmware != secureboot ]] ||
+		echo "dmesg 2>/dev/null | grep 'secureboot: ' >/dev/ttyS0 2>/dev/null || true" >>"$work/add/$startup/S99install-test"
 	added+=("$startup/S99install-test")
 	chmod 755 "$work/add/tare/debian-hooks.sh"
 	(cd "$work/add" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0) | gzip -1 >"$work/add.gz"
@@ -279,6 +300,11 @@ stop() {
 	! keep "$1" || picture=" The screen then is $out/$firmware-$1.ppm."
 	fail "$firmware: $2$picture"
 }
+# Secure Boot was asked for, and what the firmware started says that it is off: the firmware is not one that
+# has it. Such a firmware does not keep its settings in this machine either, and would start the image again.
+no_secure_boot() {
+	stop "$1" "Secure Boot is off in $2: $ovmf_code and $ovmf_vars are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys."
+}
 
 # The machine: four gigabytes and up to four processors, the disk as a virtio one, two drives for discs (the
 # image, and the test's files, empty until they are given) and the port QEMU's guest agent answers on, which is
@@ -299,11 +325,20 @@ else
 	machine+=(-nic none)
 fi
 append='vga=791 --- quiet'
-if [[ $firmware == uefi ]]; then
+if [[ $firmware != bios ]]; then
 	find_ovmf
 	vars=$out/vars.$format
 	machine+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf_code" -drive "if=pflash,format=$format,file=$vars")
 	append='--- quiet'
+fi
+# The installer, started by QEMU itself: the image's kernel, and its installer with the test's files.
+installer=(-kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append")
+# With Secure Boot, the firmware's settings are written by the firmware alone. The installer's kernel does not
+# come through shim, which is what knows Debian's key, so the firmware is told to start it as it is. The new
+# system starts from its disk, where nothing of the kind is said: shim, GRUB and the kernel are each checked.
+if [[ $firmware == secureboot ]]; then
+	machine+=(-machine 'q35,smm=on' -global 'driver=cfi.pflash01,property=secure,value=on')
+	installer=(-fw_cfg 'name=opt/org.tianocore/EnableLegacyLoader,string=yes' "${installer[@]}")
 fi
 
 # start ARGUMENT...: the machine, with those arguments more. QEMU's monitor is its input. The shell forgets a
@@ -330,7 +365,7 @@ if [[ -n $from ]]; then
 		fail "$disk has no machine saved before $from: run with TARE_TEST_SAVE=$from first."
 	files_disc
 	say "starting the machine saved before $from, with $accel..."
-	start -kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append" -serial "file:$log" -loadvm "$from"
+	start "${installer[@]}" -serial "file:$log" -loadvm "$from"
 	tell "change files $out/files.iso raw" || true
 else
 	prepare
@@ -340,14 +375,14 @@ else
 	else
 		truncate -s 24G "$disk"
 	fi
-	if [[ $firmware == uefi && $format == qcow2 ]]; then
+	if [[ $firmware != bios && $format == qcow2 ]]; then
 		qemu-img convert -f raw -O qcow2 "$ovmf_vars" "$vars"
-	elif [[ $firmware == uefi ]]; then
+	elif [[ $firmware != bios ]]; then
 		cp "$ovmf_vars" "$vars"
 	fi
 	echo "$firmware $iso" >"$state"
 	say "installing with $accel, the $files's answers and scripts and the test's own answers..."
-	start -kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append" -serial "file:$log"
+	start "${installer[@]}" -serial "file:$log"
 fi
 
 # The install, followed in the installer's log: each stage of the installer and each step of debian-hooks.sh is
@@ -381,6 +416,7 @@ follow() {
 				stop install "debian-hooks.sh $step failed with $code after $(clock): see $log."
 			;;
 		"install-test: "*) say "debian-hooks.sh ${line#install-test: }, after $(clock)" ;;
+		*'secureboot: Secure boot disabled'*) [[ $firmware != secureboot ]] || no_secure_boot install 'the installer' ;;
 		*"main-menu["*"Menu item '"*"' selected")
 			line=${line#*Menu item \'}
 			say "the installer's ${line%%\'*}, after $(clock)"
@@ -435,15 +471,16 @@ agent_up() {
 	done
 	return 1
 }
-# guest COMMAND: the command in the new system's shell, as root: its output in output, its exit code as ours.
+# guest COMMAND [SECONDS]: the command in the new system's shell, as root: its output in output, its exit code as
+# ours. The command has a minute to end, or the seconds given.
 output=''
 guest() {
-	local pid
+	local pid tries
 	ask "$(jq -cn --arg command "$1" \
 		'{execute: "guest-exec", arguments: {path: "/bin/sh", arg: ["-c", $command], "capture-output": true}}')" || return 125
 	pid=$(jq -r '.return.pid // empty' <<<"$reply")
 	[[ -n $pid ]] || return 125
-	for _ in {1..120}; do
+	for ((tries = ${2:-60} * 2; tries > 0; tries--)); do
 		ask "{\"execute\":\"guest-exec-status\",\"arguments\":{\"pid\":$pid}}" || return 125
 		if [[ $(jq -r '.return.exited' <<<"$reply") == true ]]; then
 			output=$(jq -r '.return["out-data"] // empty' <<<"$reply" | base64 -d)
@@ -453,26 +490,128 @@ guest() {
 	done
 	return 125
 }
+# login_screen NAME: the system that started at began has until limit seconds after it to show its login screen:
+# the graphical target, with the display manager running. NAME is the picture of a screen that does not.
+login_screen() {
+	until guest 'systemctl is-active --quiet graphical.target display-manager.service'; do
+		running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
+		((SECONDS - began < limit)) || {
+			guest 'systemctl list-jobs --no-legend --plain; systemctl --failed --no-legend --plain' || true
+			stop "$1" "the new system did not reach its login screen in $limit seconds. Its jobs and failed units: ${output:-none}"
+		}
+		sleep 1
+	done
+}
+# The screen once it is drawn: two pictures the same, a moment apart.
+drawn() {
+	for _ in {1..15}; do
+		shoot "$work/frame.ppm" || break
+		now=$(cksum <"$work/frame.ppm")
+		[[ $now != "$picture" ]] || break
+		picture=$now
+		sleep 1
+	done
+}
+# restart_guest NAME: the new system, restarted in the machine as it is, until its guest agent answers again.
+# The agent of the start before still answers while the system goes down: the one that counts gives another
+# boot ID. The agent does not answer the question that restarts it.
+restart_guest() {
+	local before
+	guest 'cat /proc/sys/kernel/random/boot_id' && [[ -n $output ]] ||
+		stop "$1" 'the new system did not say which start of it this is, to tell the next one by.'
+	before=$output
+	printf '%s\n' '{"execute":"guest-shutdown","arguments":{"mode":"reboot"}}' >&"$agent_in"
+	began=$SECONDS
+	until agent_up && guest 'cat /proc/sys/kernel/random/boot_id' && [[ -n $output && $output != "$before" ]]; do
+		running || fail "$firmware: QEMU stopped as the new system restarted: $(tail -n 3 "$work/qemu.log")"
+		((SECONDS - began < limit)) ||
+			stop "$1" "the new system's guest agent did not answer from another start in $limit seconds of being asked to restart: it did not go down, or did not start again, or not all the way."
+		sleep 1
+	done
+}
+# The firmware's own word, in the new system: the last byte of its SecureBoot variable is 1.
+secure_boot_on() {
+	guest "od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | grep -q ' 1\$'"
+}
+# The folders of the EFI partition, which are the boot loaders it has, in output: sorted, on one line.
+efi_folders() {
+	guest 'ls /boot/efi/EFI | LC_ALL=C sort | xargs'
+}
 
+# The GRUB check, with Secure Boot. GRUB's folder in the EFI partition, and so its name in the firmware's boot
+# menu, has to be Tare's, with Debian's gone, and the system has to start so: once as moved, and once more after
+# GRUB's package was set up again, as an update of it does. The loader is Debian's signed one, which has Debian's
+# folder built in: this is what shows that it reads its menu from the folder it was started from.
+# logged COMMAND [SECONDS]: the command in the new system, with what it said and how it ended in the check's log.
+# The log starts, and goes on after each restart, with which start of the system it is, the firmware's boot
+# entries with the one it started from, and the loaders' folders with their menu files.
+grub_log=$out/$firmware-grub.log
+readonly grub_state='cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg'
+logged() {
+	local code=0
+	output=''
+	guest "{ $1; } 2>&1" "${2:-}" || code=$?
+	printf '$ %s\n%s\n(ended %d, after %s)\n\n' "$1" "$output" "$code" "$(clock)" >>"$grub_log"
+	return "$code"
+}
+# What tare-release does when it is first installed, by hand: GRUB installed again under Tare's name, and only
+# once its folder has the loader and its menu file, Debian's entry in the firmware and Debian's folder taken away.
+# shellcheck disable=SC2016 # the new system's own variables
+readonly move=("echo 'GRUB_DISTRIBUTOR=Tare' >/etc/default/grub.d/tare-release.cfg"
+	'dpkg-reconfigure -fnoninteractive grub-efi-amd64 && update-grub'
+	'test -s /boot/efi/EFI/tare/shimx64.efi && test -s /boot/efi/EFI/tare/grubx64.efi && test -s /boot/efi/EFI/tare/grub.cfg'
+	'for entry in $(efibootmgr | sed -n '\''s/^Boot\([0-9A-F]*\)[* ] debian.*/\1/p'\''); do efibootmgr -q -b "$entry" -B; done'
+	'rm -rf /boot/efi/EFI/debian')
+# grub_start NAME WHEN: the restart, and what has to be true after it. NAME is the picture of its screen.
+grub_start() {
+	local folders
+	restart_guest "$1"
+	login_screen "$1"
+	logged "$grub_state" || true
+	secure_boot_on || stop "$1" "Secure Boot is off in the new system restarted $2."
+	efi_folders || true
+	folders=$output
+	[[ " $folders " == *' tare '* && " $folders " != *' debian '* ]] ||
+		stop "$1" "the new system restarted $2 has not GRUB under Tare's name alone: the EFI partition's folders are ${folders:-none}."
+	drawn
+	keep "$1" || true
+	say "restarted $2, after $(clock): at its login screen with Secure Boot on; the EFI partition has ${folders// /, }"
+}
+grub_check() {
+	local line code=0
+	: >"$grub_log"
+	logged "$grub_state" || true
+	guest 'test -e /usr/libexec/tare/grub-name' || code=$?
+	((code < 2)) || stop grub-moved "the new system did not say whether a package of Tare's moves GRUB."
+	if ((code == 1)); then
+		say "moving GRUB to Tare's name by hand, as no package of Tare's has..."
+		for line in "${move[@]}"; do
+			logged "$line" 300 ||
+				stop grub-moved "moving GRUB to Tare's name failed with $? at: $line. See $grub_log."
+		done
+	fi
+	grub_start grub-moved "with GRUB under Tare's name"
+	say "setting up GRUB's package again, as an update of it does..."
+	logged 'dpkg-reconfigure -fnoninteractive grub-efi-amd64' 300 ||
+		stop grub-again "setting up GRUB's package again failed with $?. See $grub_log."
+	grub_start grub-again "after GRUB's package was set up again"
+}
+
+# With Secure Boot the system is restarted in the machine, which ends on a restart while it installs.
+restarts=()
+[[ $firmware != secureboot ]] || restarts=(-action reboot=reset)
 say 'starting the new system from the disk...'
-start -boot c -snapshot
+start -boot c -snapshot "${restarts[@]}"
 began=$SECONDS limit=$(patient 300)
 until agent_up; do
 	running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
 	((SECONDS - began < limit)) ||
 		stop first-boot "the new system's guest agent did not answer in $limit seconds: it did not start, or not all the way."
 done
-# Its login screen: the graphical target, with the display manager running.
-until guest 'systemctl is-active --quiet graphical.target display-manager.service'; do
-	running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
-	((SECONDS - began < limit)) || {
-		guest 'systemctl list-jobs --no-legend --plain; systemctl --failed --no-legend --plain' || true
-		stop first-boot "the new system did not reach its login screen in $limit seconds. Its jobs and failed units: ${output:-none}"
-	}
-	sleep 1
-done
+login_screen first-boot
 guest "id -u $user >/dev/null && hostname" && [[ $output == "$host" ]] ||
 	stop first-boot "the new system is not the one the answers ask for: no user $user on $host (${output:-nothing})."
+[[ $firmware != secureboot ]] || secure_boot_on || no_secure_boot first-boot 'the new system'
 guest ". /etc/os-release && echo \"\$PRETTY_NAME\"" || true
 name=${output:-the new system}
 # The setup's own log of the install, for the reader.
@@ -481,17 +620,12 @@ if guest 'cat /var/log/tare/system.log'; then
 fi
 guest 'systemctl --failed --no-legend --plain | cut -d" " -f1' || true
 failed_units=$(xargs <<<"$output")
-# The screen once it is drawn: two pictures the same, a moment apart.
-for _ in {1..15}; do
-	shoot "$work/frame.ppm" || break
-	now=$(cksum <"$work/frame.ppm")
-	[[ $now != "$picture" ]] || break
-	picture=$now
-	sleep 1
-done
+drawn
 keep first-boot || true
+took=$((SECONDS - began))
+[[ $firmware != secureboot ]] || grub_check
 tell quit || true
 ended
 [[ -z $failed_units ]] || fail "$firmware: $name starts to its login screen, with units that failed: $failed_units."
-say "$name starts to its login screen after $((SECONDS - began)) seconds, with no unit that failed"
+say "$name starts to its login screen after $took seconds, with no unit that failed"
 printf 'install-test: %s installs Tare with %s in %s; the disk is %s\n' "$iso" "$firmware" "$(clock)" "$disk"

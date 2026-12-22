@@ -50,7 +50,8 @@ boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMW
 	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)
 	@echo ' $(ok) dist/boot-test: the menu and the installer, as the image shows them'
 
-# FIRMWARE=uefi in place of a BIOS; FILES=tree for this tree's answers and scripts in place of the image's;
+# FIRMWARE=uefi in place of a BIOS, or FIRMWARE=secureboot for UEFI with Secure Boot on, which also restarts the
+# new system with GRUB under Tare's name; FILES=tree for this tree's answers and scripts in place of the image's;
 # SAVE=late (or connect, network, packages) to save the machine before that step,
 # and FROM=late to go on from it.
 install-test: ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
