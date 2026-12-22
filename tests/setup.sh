@@ -28,6 +28,7 @@ setup_system() {
 		printf '%s\n' '[Icon Theme]' "Name=$theme" "X-Tare-Version=$(sed -n 's/^icons_version=//p' installers/install.sh)" \
 			>"$root/icons/$theme/index.theme"
 		echo "$theme" >"$root/icons/$theme/scalable/apps/app.svg"
+		echo "LibreOffice in $theme" >"$root/icons/$theme/scalable/apps/tare-libreoffice.svg"
 		ln -s app.svg "$root/icons/$theme/scalable/apps/other-name.svg"
 	done
 	echo 'the shades' >"$root/icons/shades"
@@ -291,7 +292,9 @@ EOF
 	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni/metadata.json") == 644 ]]
 	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni") == 755 ]]
 
-	# LibreOffice's launcher has Tare's icon, and its actions keep theirs.
+	# LibreOffice's launcher has Tare's icon, and its actions keep theirs. With another icon theme than Tare's, the
+	# icon is the yellow theme's.
+	[[ $(<"$root/fs/usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg") == 'LibreOffice in Tare-yellow' ]]
 	diff -u <(printf '%s\n' '[Desktop Entry]' 'Name=LibreOffice' 'Icon=tare-libreoffice' '[Desktop Action Writer]' \
 		'Name=Writer') "$root/fs/usr/local/share/applications/libreoffice-startcenter.desktop"
 	grep -Eq '^flatpak remote-add --system --if-not-exists flathub .*/flathub\.flatpakrepo$' "$root/log"
@@ -537,6 +540,9 @@ test_setup_tare_icons() {
 	grep -Fq "is not the release of Tare's icons that the setup knows" <<<"$output"
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: GNOME look' ]]
 	[[ $(ls "$icons") == Adwaita && ! -e $tools ]]
+	# LibreOffice keeps its own launcher, with its own icon, and is in the dock.
+	[[ ! -e $root/fs/usr/local/share/applications && ! -e $root/fs/usr/local/share/icons ]]
+	grep -q "^favorite-apps=.*'libreoffice-startcenter.desktop'" "$root/fs/etc/dconf/db/tare.d/40-look"
 	grep -Fqx "accent-color='yellow'" "$root/fs/etc/dconf/db/tare.d/40-look"
 	if grep -Eq '^(icon|cursor)-theme=' "$root/fs/etc/dconf/db/tare.d/40-look"; then return 1; fi
 	[[ -x $root/fs/usr/local/libexec/tare/gtk3-theme-auto ]]

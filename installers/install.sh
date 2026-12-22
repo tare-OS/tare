@@ -275,51 +275,13 @@ step_firefox() {
 
 # ---------- Step 4: LibreOffice ----------
 # Writer, Calc and Impress, drawn with GTK, and GNOME's Document Scanner. The dock gets one launcher for all of
-# them, the Start Center (step_look), with an icon of Tare's own: a copy of the launcher that asks for it.
+# them, the Start Center (step_look), with an icon of Tare's own.
 step_libreoffice() {
-	local pack apps=/usr/local/share/applications launcher=libreoffice-startcenter.desktop
+	local pack
 	pack=$(language_pack libreoffice-l10n)
 	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan ${pack:+"$pack"}
-	write_file /usr/local/share/icons/hicolor/scalable/apps/tare-libreoffice.svg "$libreoffice_icon"
-	# Only the launcher's own icon: its actions (Writer, Calc and the rest) name none.
-	write_file "$apps/$launcher" "$(sed '/^\[Desktop Entry\]/,/^\[Desktop Action/ s/^Icon=.*/Icon=tare-libreoffice/' \
-		"$root/usr/share/applications/$launcher")"
 	ok 'LibreOffice Writer, Calc and Impress, and Document Scanner'
 }
-libreoffice_icon=$(
-	cat <<'EOF'
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e9edf2"/>
-    </linearGradient>
-    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#c9d1dc"/>
-      <stop offset="1" stop-color="#f4f6f9"/>
-    </linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000" flood-opacity="0.35"/>
-    </filter>
-  </defs>
-
-  <!-- no background tile: the document alone, enlarged to fill the icon -->
-  <g transform="translate(128 128) scale(1.2) translate(-126 -129)">
-    <!-- document with folded corner -->
-    <g filter="url(#shadow)">
-      <path d="M70 44 H158 L196 82 V200 a14 14 0 0 1 -14 14 H70 a14 14 0 0 1 -14 -14 V58 a14 14 0 0 1 14 -14 Z" fill="url(#paper)"/>
-      <path d="M158 44 L196 82 H170 a12 12 0 0 1 -12 -12 Z" fill="url(#fold)"/>
-    </g>
-
-    <!-- suite bars: Writer, Calc, Impress, Draw -->
-    <rect x="78" y="100" width="98" height="16" rx="8" fill="#2a8ef0"/>
-    <rect x="78" y="126" width="78" height="16" rx="8" fill="#22b35e"/>
-    <rect x="78" y="152" width="98" height="16" rx="8" fill="#f2711c"/>
-    <rect x="78" y="178" width="58" height="16" rx="8" fill="#f5c211"/>
-  </g>
-</svg>
-EOF
-)
 
 # ---------- Step 5: GNOME Software ----------
 # GNOME Software installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
@@ -667,6 +629,7 @@ step_look() {
 		icons="
 icon-theme='Tare-yellow'
 cursor-theme='Tare'"
+		write_libreoffice_launcher
 	fi
 	dock=$(dock_apps)
 	publish_settings 40-look "[org/gnome/shell]
@@ -727,6 +690,17 @@ install_icons() {
 	fi
 	bash "$tools/folders" "$dir/Adwaita" "$dir" ||
 		notice "Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour"
+}
+
+# LibreOffice's launcher with Tare's icon: a copy of its own that asks for it. Each of Tare's themes has the icon in its
+# accent; for another icon theme, which has none of that name, the yellow one goes where every theme looks last.
+write_libreoffice_launcher() {
+	local launcher=applications/libreoffice-startcenter.desktop icon=scalable/apps/tare-libreoffice.svg
+	[[ -e $root/usr/share/$launcher ]] || return 0
+	write_file "/usr/local/share/icons/hicolor/$icon" "$(<"$root$icons_dir/Tare-yellow/$icon")"
+	# Only the launcher's own icon: its actions (Writer, Calc and the rest) name none.
+	write_file "/usr/local/share/$launcher" \
+		"$(sed '/^\[Desktop Entry\]/,/^\[Desktop Action/ s/^Icon=.*/Icon=tare-libreoffice/' "$root/usr/share/$launcher")"
 }
 
 # The apps of the dock, as a list of GNOME's settings: those that Debian's GNOME has there and that are installed,
