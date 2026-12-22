@@ -69,36 +69,44 @@ systemctl --user unmask gtk3-theme-auto.service
 systemctl --user start gtk3-theme-auto.service
 ```
 
-To turn it off for every user of the computer, from their next login. Running Tare's setup again turns it back on:
+To turn it off for every user of the computer, from their next login. It stays off when Tare's packages are updated:
 
 ```sh
 sudo systemctl --global disable gtk3-theme-auto.service
+```
+
+And to turn it on again for every user:
+
+```sh
+sudo systemctl --global enable gtk3-theme-auto.service
 ```
 
 ## For developers
 
 ### Where it is
 
-Everything comes from [`installers/install.sh`](../installers/install.sh), in its step "GNOME look" (`step_look`):
+The program and the service are files of the package `tare-desktop-settings`, in [`packages/settings`](../packages/settings). The package's script makes the rules. The icons are still the desktop setup's, [`installers/install.sh`](../installers/install.sh), in its step "Tare's icons".
 
-| In `install.sh` | On the computer |
+| In this repository | On the computer |
 |---|---|
-| `theme_program` | `/usr/local/libexec/tare/gtk3-theme-auto`, the program: a POSIX shell script |
-| `theme_service` | `/etc/systemd/user/gtk3-theme-auto.service`, enabled for every user but the login screen's |
-| `write_accent_rules` | `/usr/local/share/tare/gtk3-accent.css` and `gtk3-accent-dark.css`, the rules |
-| `install_icons` | `/usr/share/icons/Tare-*`, the icon themes |
+| `packages/settings/gtk3-theme-auto` | `/usr/libexec/tare/gtk3-theme-auto`, the program: a POSIX shell script |
+| `packages/settings/gtk3-theme-auto.service` | `/usr/lib/systemd/user/gtk3-theme-auto.service`, enabled for every user but the login screen's when the package is installed |
+| `do_accent` in `packages/settings/desktop-settings`, with `accent-rules.awk` | `/var/lib/tare/gtk3-accent.css` and `gtk3-accent-dark.css`, the rules |
+| `install_icons` in `installers/install.sh` | `/usr/share/icons/Tare-*`, the icon themes |
+
+Before the package, `install.sh` wrote the first three itself, as `theme_program`, `theme_service` and `write_accent_rules`, under `/usr/local` and `/etc`.
 
 ### How it works
 
 The program does its work once as the session starts. It then waits for changes with `gsettings monitor`: `apply` runs when the style, the accent or the GTK 3 theme changes, and `apply_icons` when the accent does.
 
-Adwaita for GTK 3 has its blue written out in each rule, so one colour cannot simply be replaced. The setup reads Adwaita's style sheets from the GTK 3 library on the computer and keeps the rules that have the blue, with the name `@tare_accent` in its place. The service only has to give that name a colour. The rules belong to the GTK 3 that was installed when the setup ran, and running the setup again makes them again.
+Adwaita for GTK 3 has its blue written out in each rule, so one colour cannot simply be replaced. The package's script reads Adwaita's style sheets from the GTK 3 library on the computer and keeps the rules that have the blue, with the name `@tare_accent` in its place. The service only has to give that name a colour. The rules belong to the GTK 3 that is installed: dpkg runs the script again whenever that library changes, which makes them again.
 
 The colours in `apply` are the ones GNOME's GTK 4 apps use. If GNOME adds an accent, it needs a colour there, and in `apply_icons` the name of its icon theme. Until then GTK 3 apps are blue with it and the icons stay as they were.
 
 ### Test it
 
-`bash test test_setup_theme` runs the program against stand-ins for GNOME's settings. `bash test test_setup_tare_icons` checks how the icons are installed. Neither needs a GNOME session.
+`bash test test_packages_settings_theme` runs the program against stand-ins for GNOME's settings. `bash test test_setup_tare_icons` checks how the icons are installed. Neither needs a GNOME session.
 
 ### Take a new release of the icons
 

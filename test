@@ -17,8 +17,9 @@ failed_check() {
 }
 trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
 # Keep the developer's own settings out of the checks. Under make test, the make variables would
-# turn the tests' own make runs into sub-makes that print "Entering directory".
-unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR "${!TARE_@}"
+# turn the tests' own make runs into sub-makes that print "Entering directory", and under make iso CACHE=DIR
+# those runs would take that folder for the Makefile's own.
+unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR CACHE "${!TARE_@}"
 
 pass() {
 	printf ' %s %s\n' "$ok_tag" "$1"

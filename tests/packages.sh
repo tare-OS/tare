@@ -615,6 +615,12 @@ test_packages_branding() {
 	cmp "$files/usr/share/tare/emblems/emblem-vendor.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/icons/hicolor/scalable/apps/tare-logo.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.svg" logos/tare-wallpaper-dark.svg
+	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
+	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
+	while IFS= read -r file; do
+		head -c 256 "$files/$file" | grep -q '<svg'
+	done < <(package_files tare-branding | grep '\.svg$')
+	[[ $(package_files tare-branding | grep -c '\.svg$') == 8 ]]
 	# The white emblem has no brass, the symbolic one a single colour.
 	if grep -qi e5a50a "$files"/usr/share/tare/emblems/emblem-vendor-{white,symbolic}.svg; then return 1; fi
 	grep -Fq '<circle cx="32" cy="32" r="28" fill="#ffffff"' "$files/usr/share/tare/emblems/emblem-vendor-white.svg"

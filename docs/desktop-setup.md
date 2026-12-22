@@ -1,21 +1,47 @@
 # The desktop setup
 
-The desktop setup, [`install.sh`](../installers/install.sh), adds to Debian's GNOME everything that makes it Tare's. The installer runs it at the end of the install, as root and for every account, so the first login finds the desktop ready and has nothing to run.
+The desktop setup, [`install.sh`](../installers/install.sh), adds to Debian's GNOME the programs that make it Tare's. The installer runs it at the end of the install, as root and for every account, so the first login finds the desktop ready and has nothing to run.
+
+The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages).
 
 ## What it sets up
 
-It has eight steps:
+It has seven steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal |
-| Shell and prompt | Bash's history settings and the Starship prompt |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, and Starship, the prompt |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
-| LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner and one launcher in the dock |
-| GNOME Software | Flatpak apps from Flathub and FlatPark. The app catalogue's icons are PNG, because GTK does not draw JPEG XL |
-| GNOME extensions | Dhruva (the dock), AppIndicator (tray icons), Bluetooth Battery Meter, Hide Top Bar and No overview at start-up, with their settings, and Extension Manager to manage them |
-| GNOME look | The dock's apps, window buttons, Super+D for the desktop, [Tare's icons and pointer](https://github.com/tare-OS/tare-theme), the yellow accent, and GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
-| Boot screen | Tare's mark, with GRUB's menu hidden: press `Esc` while the computer starts to see it |
+| LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
+| GNOME Software | Flatpak apps from Flathub and FlatPark |
+| GNOME extensions | Dhruva (the dock), AppIndicator (tray icons), Bluetooth Battery Meter, Hide Top Bar and No overview at start-up, and Extension Manager to manage them |
+| Tare's icons | [Tare's icons and pointer](https://github.com/tare-OS/tare-theme), with folders in each accent's colour |
+| Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons for the accounts that are there |
+
+## What the package sets
+
+`tare-desktop-settings` has the settings that are the same on every computer, as files:
+
+| | |
+|---|---|
+| GNOME's defaults | NumLock on, the screen and suspend, the enabled extensions and their settings, the window buttons, Super+D for the desktop and the yellow accent |
+| Shell and prompt | Bash's history settings and the Starship prompt |
+| GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
+| Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
+| App catalogue | Its icons made PNG after each update of apt's lists, because GTK does not draw JPEG XL |
+
+Its script, `/usr/libexec/tare/desktop-settings`, makes the settings that depend on what is installed:
+
+| | |
+|---|---|
+| The dock | Debian's own choice of apps, where they are installed, with Mozilla's Firefox and LibreOffice |
+| Icons and pointer | Tare's, as GNOME's defaults, where the setup has installed them |
+| Accent rules | The rules that give GTK 3 apps the accent, read from the GTK 3 that is installed |
+| LibreOffice's launcher | One launcher for all of LibreOffice, with Tare's icon |
+
+dpkg runs the script when the package is set up or updated, and whenever a launcher in `/usr/share/applications` or GTK 3's library changes. So an update of LibreOffice or GTK 3 makes its part again. The setup runs it once more as its last step.
+
+The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`.
 
 ## Where it comes from
 
@@ -25,30 +51,36 @@ The extensions come from extensions.gnome.org. Tare's icons come from a release 
 
 ## Where it goes
 
-Settings and files are made once, for every account:
+Settings and files are made once, for every account. The package's own files are in `/usr`, with links to them in `/etc` where a program reads them from there.
 
-| | |
-|---|---|
-| GNOME extensions, launchers | `/usr/local/share`, where GNOME looks before `/usr/share`. Extension Manager updates an extension by installing a newer copy in your home folder |
-| Tare's icons and pointer | `/usr/share/icons`, the one system folder where X11 programs look for a pointer and Flatpak apps for icons. The folder icons are the installed Adwaita's, in each accent's colour. After an update of Adwaita, run the setup again to make them again |
-| GNOME settings | System dconf databases, which `/etc/dconf/profile/user` names after your own: the dock, the enabled extensions and their settings, the window buttons, Super+D, the accent, the icons and the pointer. A setting you change is yours and wins; `dconf reset` gives the default back |
-| Theme service | `/etc/systemd/user`, enabled for every user and not for the login screen. It makes icons and GTK 3 apps follow the accent, and GTK 3 apps the light or dark style. [The theme service](theme-service.md) says what follows when, and how to turn it off |
-| Shell and prompt | `/etc/bash.bashrc`, which every interactive Bash reads, with Starship's settings. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history |
+| | | From |
+|---|---|---|
+| GNOME extensions | `/usr/local/share/gnome-shell/extensions`, where GNOME looks before `/usr/share`. Extension Manager updates an extension by installing a newer copy in your home folder | The setup |
+| Tare's icons and pointer | `/usr/share/icons`, the one system folder where X11 programs look for a pointer and Flatpak apps for icons. The folder icons are the installed Adwaita's, in each accent's colour. After an update of Adwaita, run the setup again to make them again | The setup |
+| GNOME settings | `/etc/dconf/db/tare.d`, a dconf database of Tare's own, which `/etc/dconf/profile/user` names after your own. A setting you change is yours and wins; `dconf reset` gives the default back | The package. Its script writes the dock (`45-dock`) and the icons and pointer (`46-icons`) |
+| LibreOffice's launcher | `/usr/local/share/applications`, where GNOME looks before `/usr/share`, with its icon in `/usr/local/share/icons` | The package's script |
+| Theme service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It makes icons and GTK 3 apps follow the accent, and GTK 3 apps the light or dark style. [The theme service](theme-service.md) says what follows when, and how to turn it off | The package. Its script writes the accent rules, in `/var/lib/tare` |
+| Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
+| GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub` | The package |
 
-The one file the setup writes to home folders is `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there. New accounts get it from `/etc/skel`. Each account already there gets it if it has no `gtk.css` of its own. The theme service writes its own files later, when you log in.
+The one file the setup writes to home folders is `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there. New accounts get it from `/etc/skel`, where the package has it. Each account already there gets it from the setup if it has no `gtk.css` of its own. The theme service writes its own files later, when you log in.
 
 ## Run it again
 
+The package has the setup, to run again by hand:
+
 ```bash
-sudo bash /usr/local/share/tare/install.sh
+sudo bash /usr/share/tare/install.sh
 ```
 
-This puts back what is missing and leaves the rest as it is.
+This puts back what is missing of the programs, the extensions and Tare's icons, and leaves the rest as it is. Its last step runs the package's script, which makes again what it finds missing or changed: the dock, the icons as GNOME's default, the accent rules, LibreOffice's launcher, and its lines in `/etc/dconf/profile/user` and `/etc/bash.bashrc`.
+
+It does not put back a file of the package itself. Those come back when apt updates the package or installs it again. Two do not, once you have deleted them: `/etc/default/grub.d/tare-boot.cfg` and the `gtk.css` of `/etc/skel`, which dpkg leaves deleted as your choice.
 
 ## When a step fails
 
 A step that fails does not stop the ones after it. The setup then ends with an error that names the step, which the installer shows. The log is `/var/log/tare/system.log`.
 
-During the install, the text under the progress bar names each step, such as "Setting up the desktop: Firefox (3 of 8)...". The installer's last stage has one bar for all its parts, so while the desktop setup runs the bar is the setup's, from nothing to full, and the installer gets its own back after.
+During the install, the text under the progress bar names each step, such as "Setting up the desktop: Firefox (2 of 7)...". The installer's last stage has one bar for all its parts, so while the desktop setup runs the bar is the setup's, from nothing to full, and the installer gets its own back after.
 
-The texts "Setting up the desktop..." and "Choosing the desktop's packages..." are Tare's own, given to the installer by `debian-hooks.sh` as it starts. An installer that does not take them shows "Running the desktop setup: Firefox (3 of 8)..." and "Running desktop-packages..." instead.
+The texts "Setting up the desktop..." and "Choosing the desktop's packages..." are Tare's own, given to the installer by `debian-hooks.sh` as it starts. An installer that does not take them shows "Running the desktop setup: Firefox (2 of 7)..." and "Running desktop-packages..." instead.

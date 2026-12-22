@@ -42,7 +42,7 @@ Use the testing image: Debian's stable image would first install the stable base
 Any setting you change is yours and wins over Tare's defaults. To put back what is missing from the desktop setup, run it again:
 
 ```bash
-sudo bash /usr/local/share/tare/install.sh
+sudo bash /usr/share/tare/install.sh
 ```
 
 GRUB's menu is hidden: press `Esc` while the computer starts to see it.

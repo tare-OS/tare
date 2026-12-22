@@ -328,8 +328,11 @@ apt_dir=$work/apt
 mkdir -p "$apt_dir/sources" "$apt_dir/preferences" "$apt_dir/lists/partial" "$apt_dir/cache/archives/partial" \
 	"$apt_dir/keys"
 : >"$apt_dir/status"
-# apt with settings of its own, for an empty amd64 system: this machine's packages and sources play no part.
-printf '%s\n' 'Dir::Etc::SourceList "/dev/null";' "Dir::Etc::SourceParts \"$apt_dir/sources\";" \
+# apt with settings of its own, for an empty amd64 system: this machine's packages and sources play no part, and
+# neither do its own settings for apt, which apt would read after this file, with the programs they name to be run
+# before and after apt's work.
+printf '%s\n' 'Dir::Etc::parts "/dev/null";' 'Dir::Etc::main "/dev/null";' \
+	'Dir::Etc::SourceList "/dev/null";' "Dir::Etc::SourceParts \"$apt_dir/sources\";" \
 	'Dir::Etc::Preferences "/dev/null";' "Dir::Etc::PreferencesParts \"$apt_dir/preferences\";" \
 	"Dir::State::Lists \"$apt_dir/lists\";" "Dir::State::status \"$apt_dir/status\";" \
 	"Dir::Cache \"$apt_dir/cache\";" 'APT::Architecture "amd64";' 'APT::Architectures { "amd64"; };' \

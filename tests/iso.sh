@@ -569,12 +569,13 @@ EOF
 	# on from the sources the installer left: no list is updated first, so no address is tried.
 	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$packages/tare-archive-keyring.deb $packages/tare-release.deb $packages/tare-branding.deb $packages/tare-desktop-settings.deb" "$root/log"
 	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
-	# They are the same four, in the same order, in the three places that name them: here, in the hook that fetches
-	# them where the disc has none, and in the image's build.
+	# They are the same four, in the same order, in the four places that name them: here, in the hook that fetches
+	# them where the disc has none, in the image's build, and in the install test, for the tree's.
 	name=$(sed -n 's/^install_packages \(tare-.*\)$/\1/p' installers/debian-late.sh)
 	[[ $name == 'tare-archive-keyring tare-release tare-branding tare-desktop-settings' ]]
 	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
+	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/install-test.sh) == "$name" ]]
 	if grep -q '^apt-get .*update' "$root/log"; then
 		return 1
 	fi
@@ -792,7 +793,7 @@ EOF
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
 	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle icons
-	local built asked
+	local built asked settings
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -815,6 +816,8 @@ apt-get | apt-cache)
 	archives=$(sed -n 's/^Dir::Cache "\(.*\)";$/\1/p' "$APT_CONFIG")/archives
 	case $* in
 	update*)
+		# The build's settings for apt, kept for the test to read as apt does.
+		cp "$APT_CONFIG" "$MOCK_OUT.apt.conf"
 		echo "Codename: ${MOCK_CODENAME:-forky}" >"$lists/deb.debian.org_debian_dists_testing_InRelease"
 		# Each list gives a package's file with the checksum of what the download below gives.
 		sum() {
@@ -1057,6 +1060,14 @@ EOF
 	[[ $(sed -n '8s/^ *[0-9.]* MiB  //p' "$root/out.sizes.txt") == 'libreoffice-core  (gnome)' ]]
 	[[ $(<"$root/out.iso") == "image from $root/netinst.iso" ]]
 	out=$root/out
+	# apt's settings of the build, as apt reads them: neither settings file is this computer's, so no program that
+	# those name is run before or after apt's work (Pre-Invoke, Post-Invoke and the like).
+	settings=$(APT_CONFIG="$root/out.apt.conf" apt-config dump)
+	grep -Fqx 'Dir::Etc::parts "/dev/null";' <<<"$settings"
+	grep -Fqx 'Dir::Etc::main "/dev/null";' <<<"$settings"
+	if grep -Eiq 'invoke|/etc/apt/apt\.conf' <<<"$settings"; then
+		return 1
+	fi
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
@@ -1364,7 +1375,8 @@ EOF
 	fi
 	[[ ! -e $root/out.iso ]]
 	unset -f grub_menu
-	# make iso builds Tare's packages first, and gives the image those.
+	# make iso builds Tare's packages first, and gives the image those. The cache is the Makefile's own folder here,
+	# also under make iso CACHE=DIR, which runs these tests with CACHE in their environment: test takes it out.
 	output=$(make -n iso)
 	grep -Fqx "packages/build.sh '0~dev' dist/packages" <<<"$output"
 	grep -Fqx 'TARE_CACHE=dist/cache TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso' <<<"$output"
@@ -1468,12 +1480,14 @@ EOF
 # step that fails, MOCK_STUCK one that never ends, MOCK_CRASH one the machine ends after, and MOCK_PAUSE one the
 # installer waits before; MOCK_ACTIVE is what the new system says of its login screen, and MOCK_FAILED its failed
 # units. Asked to restart, the new system is another start of itself at once; MOCK_INSECURE is an installer whose
-# kernel says that Secure Boot is off, MOCK_SECURE is what the new system says of Secure Boot, MOCK_EFI the folders
-# of its EFI partition, MOCK_MOVED whether GRUB's new folder has its files, and
-# MOCK_GRUB_NAME whether a package of Tare's moves GRUB. qemu-img keeps a disk's saved machines in a file beside
-# it, and xorriso reads and writes folders.
+# kernel says that Secure Boot is off, MOCK_SECURE is what the new system's firmware has for Secure Boot, MOCK_EFI
+# the folders of its EFI partition, and MOCK_FROM the start from which the firmware's entry it started from is
+# not Tare's. What was installed is Tare's, but for MOCK_NAME, a name that is another's, MOCK_LOGOS, a folder
+# of logos that is, and MOCK_SAID, a line in the installer's log. MOCK_NO_PLACE is an installer that cannot put
+# the tree's packages in the place of the image's. qemu-img keeps a disk's saved machines in a file beside it, and
+# xorriso reads and writes folders.
 test_debian_trial() {
-	local root="$test_dir/debian-trial" iso output run out base code secure
+	local root="$test_dir/debian-trial" iso output run out base code secure name state asks
 	iso="$root/image"
 	mkdir -p "$root/bin" "$iso/install.amd/gtk" "$root/initrd/tare" "$root/initrd/lib/debian-installer-startup.d"
 	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
@@ -1507,6 +1521,11 @@ steps() {
 		[[ $step != "${MOCK_STUCK:-}" ]] || return 0
 		code=0
 		[[ $step != "${MOCK_FAIL:-}" ]] || code=1
+		if [[ $step == late && -n ${MOCK_NO_PLACE:-} ]]; then
+			line "install-test: no place for the tree's packages"
+			code=1
+		fi
+		[[ $step != late || -z ${MOCK_SAID:-} ]] || line "$MOCK_SAID"
 		line "install-test: $step ended $code"
 		# The installer shows an error and waits.
 		((code == 0)) || return 0
@@ -1536,14 +1555,19 @@ if [[ -n $boot ]]; then
 				*list-jobs*) said='gdm.service start running' ;;
 				*is-active*) code=${MOCK_ACTIVE:-0} ;;
 				*hostname*) said=${MOCK_HOST:-tare-test} ;;
-				*PRETTY_NAME*) said='Debian GNU/Linux forky/sid' ;;
+				# Its name: checked, said where it is not Tare's, and asked for.
+				*'[ "$PRETTY_NAME" = Tare ]'*) [[ -z ${MOCK_NAME:-} ]] || code=1 ;;
+				*'with the ID'*) said="${MOCK_NAME:-Tare}, with the ID debian" ;;
+				*PRETTY_NAME*) said=${MOCK_NAME:-Tare} ;;
+				*'vendor-logos)" ='*) [[ -z ${MOCK_LOGOS:-} ]] || code=1 ;;
+				*vendor-logos*) said=${MOCK_LOGOS:-/usr/share/tare/logos} ;;
 				*system.log*) said="the setup's log" ;;
 				*--failed*) said=${MOCK_FAILED:-} ;;
 				*boot_id*) said="start $starts" ;;
-				*SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c*) code=${MOCK_SECURE:-0} ;;
+				*SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c*) said=${MOCK_SECURE:-   6   0   0   0   1} ;;
 				*'ls /boot/efi/EFI |'*) said=${MOCK_EFI:-BOOT tare} ;;
-				*'test -s /boot/efi/EFI/tare/shimx64.efi'*) code=${MOCK_MOVED:-0} ;;
-				*/usr/libexec/tare/grub-name*) code=${MOCK_GRUB_NAME:-1} ;;
+				*'entries=$(efibootmgr)'*) ((starts < ${MOCK_FROM:-9})) || code=1 ;;
+				'{ efibootmgr; } 2>&1') said='BootCurrent: 0002' ;;
 				esac
 				jq -cn --arg said "$(printf '%s\n' "$said" | base64 -w0)" --argjson code "$code" \
 					'{return: {exited: true, exitcode: $code, "out-data": $said}}' >&4
@@ -1610,7 +1634,12 @@ done
 EOF
 	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
 	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
-	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/qemu-img" "$root/bin/xorriso" "$root/bin/sleep"
+	# The image is a folder here, so its SHA-256 is a stand-in's word too, or none with MOCK_NO_SUM.
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' '#!/bin/sh' 'echo "sha256sum $*" >>"$MOCK_LOG"' '[ -z "${MOCK_NO_SUM:-}" ] || exit 1' \
+		'echo "5ca1ab1e0ddba11  $1"' >"$root/bin/sha256sum"
+	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/qemu-img" "$root/bin/xorriso" "$root/bin/sleep" \
+		"$root/bin/sha256sum"
 	# The image: its kernel, and a graphical installer with the answers, debian-hooks.sh and the folder of what
 	# it reads as it starts.
 	echo kernel >"$iso/install.amd/vmlinuz"
@@ -1622,6 +1651,7 @@ EOF
 	echo code >"$root/code.fd"
 	echo vars >"$root/vars.fd"
 	out=$root/out
+	build_packages
 	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
 		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1 bash installers/install-test.sh "$iso" "$out")
 	# What the test added to the installer, unpacked: the archive after the installer's own.
@@ -1638,7 +1668,8 @@ EOF
 		"the installer's netcfg, after 0:00" 'debian-hooks.sh early, after 0:00' 'debian-hooks.sh connect, after 0:00' \
 		'debian-hooks.sh network, after 0:00' 'debian-hooks.sh packages, after 0:00' 'debian-hooks.sh late, after 0:00' \
 		'installed, after 0:00' 'starting the new system from the disk...' \
-		'Debian GNU/Linux forky/sid starts to its login screen after N seconds, with no unit that failed' &&
+		"the system it installed is Tare's all through: its name, its look, its packages, the setup's last step and the desktop's settings" \
+		'Tare starts to its login screen after N seconds, with no unit that failed' &&
 		echo "install-test: $iso installs Tare with bios in 0:00; the disk is $out/disk.qcow2") \
 		<(sed -e 's/with \(kvm\|tcg\),/with X,/' -e 's/after [0-9] seconds/after N seconds/' -e 's/0:0[0-9]/0:00/' <<<"$output")
 	# The machine starts the image's kernel and its installer with the test's files after it, has the image as
@@ -1667,20 +1698,79 @@ EOF
 	grep -Fqx 'guest id -u tare >/dev/null && hostname' "$root/log"
 	[[ $(<"$out/bios-setup.log") == "the setup's log" && -s $out/bios-first-boot.ppm && ! -e $out/bios-install.ppm ]]
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
+	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, the
+	# settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
+	# library, all four packages, the setup's log, apt's log, and the desktop's settings as the first account gets
+	# them. After each it is asked what is there, which is the line in braces. With a BIOS nothing is asked of the
+	# firmware, and there is no log of GRUB's folders.
+	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 6 '^guest \. /etc/os-release && \[') <<'EOF'
+guest . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]
+guest [ -z "$(dpkg --audit)" ]
+guest [ "$(readlink -f /usr/share/images/vendor-logos)" = /usr/share/tare/logos ]
+guest grep -q "^menuentry 'Tare GNU/Linux'" /boot/grub/grub.cfg
+guest [ "$(plymouth-set-default-theme)" = tare ]
+guest [ "$(dpkg-query -W -f='${Status}' tare-desktop-settings)" = 'install ok installed' ]
+guest GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri-dark | grep -Fq /usr/share/backgrounds/tare/
+EOF
+	grep -Fqx 'guest GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri | grep -Fq /usr/share/backgrounds/tare/' "$root/log"
+	grep -Fqx 'guest GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.screensaver picture-uri | grep -Fq /usr/share/backgrounds/tare/' "$root/log"
+	# shellcheck disable=SC2016 # the new system's own variables
+	grep -Fqx 'guest uris=$(for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.$key; done | tr -d "'"'"'" | sort -u) && [ -n "$uris" ] && for uri in $uris; do runuser -u tare -- gjs -c "const p = imports.gi.GdkPixbuf.Pixbuf.new_from_file(ARGV[0]); print(ARGV[0], p.get_width(), p.get_height())" "${uri#file://}" || exit 1; done' "$root/log"
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' tare-archive-keyring tare-release tare-branding tare-desktop-settings | grep -c '"'"' install ok installed$'"'"')" = 4 ]' "$root/log"
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' tare-archive-keyring tare-release tare-branding tare-desktop-settings; } 2>&1' "$root/log"
+	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 7/7 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
+	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings): |.*' /var/log/apt/term.log\$" "$root/log"
+	grep -Fqx "guest runuser -u tare -- gsettings get org.gnome.shell favorite-apps | grep -F \"'firefox.desktop'\" | grep -Fq \"'libreoffice-startcenter.desktop'\"" "$root/log"
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
+	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
+	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"
+	# shellcheck disable=SC2016 # the new system's own variables
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	if grep -q 'efibootmgr\|debconf-show\|/boot/efi' "$root/log"; then return 1; fi
+	[[ ! -e $out/bios-grub.log ]]
+	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
+	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
+	# were. Each of the nineteen checks has its name, its command and what that ended with, and the command that
+	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
+	# It ends with the test's last three lines.
+	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
+	# shellcheck disable=SC2016 # the new system's own variables
+	diff -u <(printf '%s\n' "# What install-test.sh asked of the system installed from $iso with bios, and what it answered." \
+		'# SHA-256 of the image: 5ca1ab1e0ddba11' "# Its answers, scripts and packages were the image's." '' \
+		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
+		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
+		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 19 && $(grep -c '^\$ ' "$out/bios-checks.log") == 37 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 37 ]]
+	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
+	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"
+	diff -u <(tail -n 3 <<<"$output") <(tail -n 3 "$out/bios-checks.log")
+	[[ -z $(tail -n 4 "$out/bios-checks.log" | head -n 1) ]]
+	# An image that cannot be read for its SHA-256 is refused before anything starts.
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_NO_SUM=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != "install-test: Unable to read $iso for its SHA-256." ]]; then
+		return 1
+	fi
+	[[ $(<"$root/log") == "sha256sum $iso" ]]
 
 	# The test's script in the installer, in the installer's place: it names a step as it starts and ends, on the
 	# serial port, and gives the step's exit code back; the network step's other uses go by unnamed. Before the
 	# step it is told to wait before, it waits for the test's disc, and takes the scripts and the next step from it.
 	mkdir -p "$root/guest/install-test" "$root/guest/tare" "$root/guest/disc" "$root/guest/bin"
-	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s#/tare/#$root/guest/tare/#g" \
+	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s# /tare/# $root/guest/tare/#g" \
 		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' \
 		"$root/added/tare/debian-hooks.sh" >"$root/guest/steps"
 	# shellcheck disable=SC2016 # the stand-in's own variables
 	printf '%s\n' 'echo "hooks $*" >>"$MOCK_SERIAL"' '[ "$1" != network ]' >"$root/guest/install-test/debian-hooks.sh"
-	# mount gives the disc's folder once it is in, which is from the second time it is asked.
+	# mount gives the disc's folder once it is in, which is from the second time it is asked. One folder over
+	# another is only written down, and fails where MOCK_BIND says so.
 	# shellcheck disable=SC2016
-	printf '%s\n' '#!/bin/sh' 'case ${0##*/} in' 'umount) rm -rf "$1" ;;' \
-		'mount) [ -e "$MOCK_GUEST/asked" ] || { : >"$MOCK_GUEST/asked"; exit 1; }; rmdir "$6"; cp -r "$MOCK_GUEST/disc" "$6" ;;' \
+	printf '%s\n' '#!/bin/sh' 'case ${0##*/}:$2 in' 'umount:*) [ "$1" = /cdrom/tare/packages ] && echo "umount $*" >>"$MOCK_GUEST/mounts" || rm -rf "$1" ;;' \
+		'mount:bind) echo "mount $*" >>"$MOCK_GUEST/mounts"; exit "${MOCK_BIND:-0}" ;;' \
+		'mount:*) [ -e "$MOCK_GUEST/asked" ] || { : >"$MOCK_GUEST/asked"; exit 1; }; rmdir "$6"; cp -r "$MOCK_GUEST/disc" "$6" ;;' \
 		'esac' >"$root/guest/bin/mount"
 	cp "$root/guest/bin/mount" "$root/guest/bin/umount"
 	chmod +x "$root/guest/bin/mount" "$root/guest/bin/umount"
@@ -1689,6 +1779,8 @@ EOF
 	echo packages >"$root/guest/disc/install-test"
 	echo 'echo the hooks of the tree' >"$root/guest/disc/debian-hooks.sh"
 	echo "the tree's late" >"$root/guest/disc/debian-late.sh"
+	mkdir "$root/guest/disc/packages"
+	echo "the tree's release" >"$root/guest/disc/packages/tare-release.deb"
 	run=(env PATH="$root/guest/bin:$root/bin:$PATH" MOCK_SERIAL="$root/guest/serial" MOCK_GUEST="$root/guest" sh "$root/guest/steps")
 	"${run[@]}" early
 	code=0
@@ -1702,6 +1794,19 @@ EOF
 	diff -u <(printf 'install-test: %s\n' 'waiting before late' 'going on with late' late 'late ended 0') "$root/guest/serial"
 	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
 	[[ $(<"$root/guest/tare/debian-late.sh") == "the tree's late" && ! -e $root/guest/tare/install.sh ]]
+	# The tree's packages, which the disc brought, are in the place of the image's while that last step runs, and
+	# only then: no other step has them there.
+	[[ $(<"$root/guest/install-test/packages/tare-release.deb") == "the tree's release" ]]
+	diff -u <(printf '%s\n' "mount -o bind $root/guest/install-test/packages /cdrom/tare/packages" \
+		'umount /cdrom/tare/packages') "$root/guest/mounts"
+	"${run[@]}" packages >/dev/null
+	[[ $(wc -l <"$root/guest/mounts") == 2 ]]
+	# Where they cannot be put there, the step is not run, and ends with an error that says so.
+	: >"$root/guest/serial"
+	code=0
+	output=$(MOCK_BIND=1 "${run[@]}" late) || code=$?
+	[[ $code == 1 && -z $output ]]
+	diff -u <(printf 'install-test: %s\n' late "no place for the tree's packages" 'late ended 1') "$root/guest/serial"
 	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
 		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1
 		bash installers/install-test.sh "$iso" "$out")
@@ -1709,7 +1814,7 @@ EOF
 	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
 	# the installer the tree's answers and scripts.
 	: >"$root/log"
-	output=$("${run[@]:0:7}" TARE_TEST_NIC=1 TARE_TEST_FILES=tree "${run[@]:7}" uefi)
+	output=$("${run[@]:0:7}" TARE_TEST_NIC=1 TARE_TEST_FILES=tree TARE_PACKAGES="$test_dir/packages" "${run[@]:7}" uefi)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
 	grep -Fq "the tree's answers and scripts" <<<"$output"
 	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
@@ -1721,21 +1826,76 @@ EOF
 	grep -Fqx 'd-i passwd/username string tare' "$root/added/preseed.cfg"
 	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$root/added/tare/debian-late.sh"
-	cmp -s logos/tare-boot.png "$root/added/tare/tare-boot.png"
 	cmp -s installers/install.sh "$root/added/tare/install.sh"
+	# And the tree's packages, the ones it was given, each under its name alone, where the test's script in the
+	# installer finds them. Nothing else of the tree is added.
+	for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
+		cmp -s "$test_dir/packages/${name}_0.1.0~test_all.deb" "$root/added/install-test/packages/$name.deb"
+	done
+	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 7 ]]
+	if grep -Fq "building Tare's packages" <<<"$output"; then return 1; fi
+	# With UEFI the new system is also asked where GRUB is: its folder under Tare's name without Debian's, the
+	# firmware's entry it started from, and GRUB's answer on its copy for removable disks. What it found of the
+	# firmware and the folders is in the log. It is not restarted, and nothing is asked of Secure Boot.
+	grep -Fqx 'guest [ -s /boot/efi/EFI/tare/shimx64.efi ] && [ -s /boot/efi/EFI/tare/grubx64.efi ] && [ -s /boot/efi/EFI/tare/grub.cfg ] && [ ! -e /boot/efi/EFI/debian ]' "$root/log"
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest entries=$(efibootmgr) && current=$(printf "%s\n" "$entries" | sed -n "s/^BootCurrent: //p") && [ -n "$current" ] && printf "%s\n" "$entries" | grep -q "^BootOrder: $current" && printf "%s\n" "$entries" | grep -q "^Boot$current\\* tare[[:space:]].*\\\\EFI\\\\tare\\\\shimx64\\.efi"' "$root/log"
+	[[ $(grep -c '^guest entries=' "$root/log") == 1 ]]
+	# What that command makes of what efibootmgr says, with a stand-in for it here: the entry the system started
+	# from has to be the first of the firmware's order, be named tare, and start shim in Tare's folder.
+	asks=$(sed -n "s/^readonly from_tare='\(.*\)'\$/\1/p" installers/install-test.sh)
+	mkdir "$root/firmware"
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' '#!/bin/sh' '[ -s "$MOCK_ENTRIES" ] && cat "$MOCK_ENTRIES"' >"$root/firmware/efibootmgr"
+	chmod +x "$root/firmware/efibootmgr"
+	# from_entry CURRENT ORDER ENTRY: the command's answer where the firmware says so of its entry 0003.
+	from_entry() {
+		printf '%s\n' "BootCurrent: $1" 'Timeout: 0 seconds' "BootOrder: $2" \
+			$'Boot0000* BootManagerMenuApp\tFvVol(7cb8bdc9)/FvFile(eec25bdc)' \
+			$'Boot0002* UEFI Misc Device\tPciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}' \
+			"Boot0003* $3" >"$root/entries"
+		MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"
+	}
+	[[ -n $asks ]]
+	from_entry 0003 0003,0000,0002 $'tare\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\tare\\shimx64.efi'
+	if from_entry 0003 0003,0000,0002 $'debian\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\tare\\shimx64.efi'; then return 1; fi
+	if from_entry 0003 0003,0000,0002 $'tare\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\debian\\shimx64.efi'; then return 1; fi
+	if from_entry 0003 0003,0000,0002 $'tare\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\tare\\grubx64.efi'; then return 1; fi
+	if from_entry 0003 0000,0003,0002 $'tare\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\tare\\shimx64.efi'; then return 1; fi
+	if from_entry 0002 0003,0000,0002 $'tare\tHD(1,GPT,08a26549,0x800,0x1e8000)/\\EFI\\tare\\shimx64.efi'; then return 1; fi
+	: >"$root/entries"
+	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
+	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
+	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 22 ]]
+	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
+	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
+	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
+	grep -Fqx '$ cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg' "$out/uefi-grub.log"
+	if grep -q 'SecureBoot\|^guest restart' "$root/log"; then return 1; fi
+	# A folder of packages without one of the four is refused, before anything starts.
+	mkdir "$root/few"
+	cp "$test_dir/packages"/tare-release_*.deb "$root/few/"
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" TARE_TEST_FILES=tree TARE_PACKAGES="$root/few" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"$root/few does not have one package tare-archive-keyring: make packages builds them, in dist/packages."* ]]; then
+		return 1
+	fi
+	if grep -q '^qemu ' "$root/log"; then return 1; fi
 
 	# With Secure Boot: OVMF's firmware that has it, which alone writes its settings, and the installer's kernel
-	# started as it is, with its word on Secure Boot on the serial port. The new system, which restarts in its machine, says that Secure Boot is on; GRUB is moved
-	# to Tare's name by hand, the system restarted, GRUB's package set up again and the system restarted once
-	# more, each time to its login screen with Secure Boot on and Tare's folder without Debian's.
+	# started as it is, with its word on Secure Boot on the serial port. The new system, which restarts in its
+	# machine, says that Secure Boot is on, and has GRUB under Tare's name, as the package left it: nothing is moved
+	# by the test. It is restarted, GRUB's package is set up again and it is restarted once more, each time to its
+	# login screen with Secure Boot on, started from Tare's entry, and Tare's folder without Debian's.
 	: >"$root/log"
 	output=$("${run[@]}" secureboot)
 	diff -u <(printf 'install-test: secureboot: %s\n' 'starting the new system from the disk...' \
-		"moving GRUB to Tare's name by hand, as no package of Tare's has..." \
-		"restarted with GRUB under Tare's name, after 0:00: at its login screen with Secure Boot on; the EFI partition has BOOT, tare" \
+		"the system it installed is Tare's all through: its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" \
+		"restarted with GRUB under Tare's name, after 0:00: at its login screen with Secure Boot on, started from Tare's entry; the EFI partition has BOOT, tare" \
 		"setting up GRUB's package again, as an update of it does..." \
-		"restarted after GRUB's package was set up again, after 0:00: at its login screen with Secure Boot on; the EFI partition has BOOT, tare" \
-		'Debian GNU/Linux forky/sid starts to its login screen after N seconds, with no unit that failed' &&
+		"restarted after GRUB's package was set up again, after 0:00: at its login screen with Secure Boot on, started from Tare's entry; the EFI partition has BOOT, tare" \
+		'Tare starts to its login screen after N seconds, with no unit that failed' &&
 		echo "install-test: $iso installs Tare with secureboot in 0:00; the disk is $out/disk.qcow2") \
 		<(sed -e 's/after [0-9] seconds/after N seconds/' -e 's/0:0[0-9]/0:00/' <<<"$output" | tail -n 7)
 	secure='-machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on'
@@ -1744,37 +1904,29 @@ EOF
 	[[ $(grep -c '^qemu ' "$root/log") == 2 ]]
 	added
 	grep -Fqx "dmesg 2>/dev/null | grep 'secureboot: ' >/dev/ttyS0 2>/dev/null || true" "$root/added/lib/debian-installer-startup.d/S99install-test"
-	# What the new system was asked: whether Secure Boot is on at each of its three starts, whether a package moves
-	# GRUB, and then the move, the restart and its checks, GRUB's package again, and the restart and its checks.
-	[[ $(grep -Fcx "guest od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | grep -q ' 1\$'" "$root/log") == 3 ]]
-	grep -Fqx 'guest test -e /usr/libexec/tare/grub-name' "$root/log"
-	diff -u - <(grep '^guest \({\|restart\|ls \)' "$root/log") <<'EOF'
-guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
-guest { echo 'GRUB_DISTRIBUTOR=Tare' >/etc/default/grub.d/tare-release.cfg; } 2>&1
-guest { dpkg-reconfigure -fnoninteractive grub-efi-amd64 && update-grub; } 2>&1
-guest { test -s /boot/efi/EFI/tare/shimx64.efi && test -s /boot/efi/EFI/tare/grubx64.efi && test -s /boot/efi/EFI/tare/grub.cfg; } 2>&1
-guest { for entry in $(efibootmgr | sed -n 's/^Boot\([0-9A-F]*\)[* ] debian.*/\1/p'); do efibootmgr -q -b "$entry" -B; done; } 2>&1
-guest { rm -rf /boot/efi/EFI/debian; } 2>&1
-guest restart 1
-guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
-guest ls /boot/efi/EFI | LC_ALL=C sort | xargs
-guest { dpkg-reconfigure -fnoninteractive grub-efi-amd64; } 2>&1
-guest restart 2
-guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1
-guest ls /boot/efi/EFI | LC_ALL=C sort | xargs
-EOF
-	# Its screen after each start is kept, and what the check ran there with what that said.
+	# What the new system was asked of GRUB and the firmware, in order. At each of its three starts: the
+	# firmware's entries and the loaders' folders, for the log, whether Secure Boot is on, and whether it started
+	# from Tare's entry. Between them, the restart, and GRUB's package set up again before the second.
+	state='guest { cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg; } 2>&1'
+	secure='guest { od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c; } 2>&1'
+	diff -u <(printf '%s\n' "$state" "$secure" 'guest entries=' 'guest restart 1' "$state" "$secure" \
+		'guest ls /boot/efi/EFI | LC_ALL=C sort | xargs' 'guest entries=' \
+		'guest { dpkg-reconfigure -fnoninteractive grub-efi-amd64; } 2>&1' 'guest restart 2' "$state" "$secure" \
+		'guest ls /boot/efi/EFI | LC_ALL=C sort | xargs' 'guest entries=') \
+		<(grep '^guest \({ cat /proc\|{ od \|{ dpkg-reconfigure\|restart\|ls \|entries=\)' "$root/log" | sed 's/^guest entries=.*/guest entries=/')
+	# The file of the checks ends with what the test said from then on: that all is Tare's, both restarts, and
+	# its last two lines.
+	diff -u <(tail -n 7 <<<"$output" | grep -v "starting the new system\|setting up GRUB's package") \
+		<(tail -n 5 "$out/secureboot-checks.log")
+	# Its screen after each start is kept, and what the check ran there with what that said: what the firmware
+	# has for Secure Boot among it, each time.
 	[[ -s $out/secureboot-first-boot.ppm && -s $out/secureboot-grub-moved.ppm && -s $out/secureboot-grub-again.ppm ]]
-	grep -Fqx '$ rm -rf /boot/efi/EFI/debian' "$out/secureboot-grub.log"
-	# Where a package of Tare's moves GRUB, the test does not.
-	: >"$root/log"
-	output=$("${run[@]:0:7}" MOCK_GRUB_NAME=0 "${run[@]:7}" secureboot)
-	[[ $output != *'by hand'* && $(grep -c '^guest restart' "$root/log") == 2 ]]
-	if grep -q 'GRUB_DISTRIBUTOR\|rm -rf' "$root/log"; then return 1; fi
+	grep -Fqx '$ dpkg-reconfigure -fnoninteractive grub-efi-amd64' "$out/secureboot-grub.log"
+	[[ $(grep -c '^   6   0   0   0   1$' "$out/secureboot-grub.log") == 3 ]]
 	# It fails on Secure Boot that is off, which is a firmware that has none: as soon as the installer's kernel
-	# says so, and else in the new system, before anything is moved. It fails on a move that leaves GRUB's new
-	# folder without its files, before Debian's is taken away, and on a system that starts again with Debian's
-	# folder still there.
+	# says so. In the new system it says what the firmware has for it, whatever the cause, before anything else is
+	# asked of GRUB. It fails on a system that starts again with Debian's folder still there, and on one that
+	# starts again from another entry of the firmware than Tare's.
 	: >"$root/log"
 	if output=$("${run[@]:0:7}" MOCK_INSECURE=1 MOCK_STUCK=early "${run[@]:7}" secureboot 2>&1) ||
 		[[ $output != *"install-test: secureboot: Secure Boot is off in the installer: $root/code.fd and $root/vars.fd are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys. The screen then is $out/secureboot-install.ppm."* ]]; then
@@ -1783,21 +1935,59 @@ EOF
 	[[ $(grep -c '^qemu ' "$root/log") == 1 ]]
 	"${run[@]:0:7}" MOCK_INSECURE=1 "${run[@]:7}" uefi >/dev/null
 	: >"$root/log"
-	if output=$("${run[@]:0:7}" MOCK_SECURE=1 "${run[@]:7}" secureboot 2>&1) ||
-		[[ $output != *"install-test: secureboot: Secure Boot is off in the new system: $root/code.fd and $root/vars.fd are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys. The screen then is $out/secureboot-first-boot.ppm."* ]]; then
+	if output=$("${run[@]:0:7}" MOCK_SECURE='   6   0   0   0   0' "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: the new system does not say that Secure Boot is on: the firmware's SecureBoot variable, whose last byte is 1 when it is, has 6 0 0 0 0 there. See $out/secureboot-grub.log. The screen then is $out/secureboot-first-boot.ppm."* ]]; then
 		return 1
 	fi
-	if grep -q 'grub\|^guest restart' "$root/log"; then return 1; fi
-	: >"$root/log"
-	if output=$("${run[@]:0:7}" MOCK_MOVED=1 "${run[@]:7}" secureboot 2>&1) ||
-		[[ $output != *"install-test: secureboot: moving GRUB to Tare's name failed with 1 at: test -s /boot/efi/EFI/tare/shimx64.efi && test -s /boot/efi/EFI/tare/grubx64.efi && test -s /boot/efi/EFI/tare/grub.cfg. See $out/secureboot-grub.log."* ]]; then
+	if grep -q 'dpkg-reconfigure\|^guest restart\|^guest entries=' "$root/log"; then return 1; fi
+	if output=$("${run[@]:0:7}" MOCK_SECURE='od: SecureBoot: No such file or directory' "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"has od: SecureBoot: No such file or directory there. See $out/secureboot-grub.log."* ]]; then
 		return 1
 	fi
-	if grep -q 'rm -rf\|^guest restart' "$root/log"; then return 1; fi
 	if output=$("${run[@]:0:7}" MOCK_EFI='BOOT debian tare' "${run[@]:7}" secureboot 2>&1) ||
 		[[ $output != *"install-test: secureboot: the new system restarted with GRUB under Tare's name has not GRUB under Tare's name alone: the EFI partition's folders are BOOT debian tare. The screen then is $out/secureboot-grub-moved.ppm."* ]]; then
 		return 1
 	fi
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_FROM=3 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: the new system restarted after GRUB's package was set up again did not start from GRUB under Tare's name as the firmware's first boot entry. See $out/secureboot-grub.log. The screen then is $out/secureboot-grub-again.ppm."* ]]; then
+		return 1
+	fi
+	[[ $(grep -c '^guest restart' "$root/log") == 2 ]]
+	# And it fails on a system that is not Tare's all through, with any firmware: everything is asked, and what is
+	# not as it should be is named together, each with what was found. Here that is the name, the logos, a line
+	# of a package's script in the installer's log, and with UEFI the firmware's entry the system started from.
+	: >"$root/log"
+	if output=$("${run[@]:0:7}" MOCK_NAME='Debian GNU/Linux forky/sid' MOCK_LOGOS=/usr/share/desktop-base/debian-logos "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: the system it installed is not Tare's all through. Not as it should be: its name (found: Debian GNU/Linux forky/sid, with the ID debian); the vendor's logos (found: /usr/share/desktop-base/debian-logos). Its screen is $out/bios-first-boot.ppm."* ]]; then
+		return 1
+	fi
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	# The file of the checks has what was found in the place of each, and ends with what the test said.
+	# shellcheck disable=SC2016
+	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
+		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
+		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 19 ]]
+	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
+	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
+		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
+		return 1
+	fi
+	for name in "tare-release: grub-name failed, so GRUB keeps the name it had in the firmware." \
+		"tare-branding: Tare's boot screen could not be made" 'desktop-settings: not done: dock' \
+		'boot-theme: update-initramfs failed, so the computer starts with the boot screen it had.' \
+		'tare-desktop-settings: the settings of this computer could not be made' \
+		"debian-late: Tare's packages did not install: tare-release" \
+		'dpkg: error processing package tare-branding (--configure):'; do
+		if output=$("${run[@]:0:7}" MOCK_SAID="Dec 22 20:01:02 tare: $name" "${run[@]:7}" 2>&1) ||
+			[[ $output != *"Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: $name). Its screen"* ]]; then
+			return 1
+		fi
+	done
+	# What apt says of a package as it sets it up is no such line.
+	"${run[@]:0:7}" MOCK_SAID='Dec 22 20:01:02 tare: Setting up tare-release (0~dev) ...' "${run[@]:7}" >/dev/null
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
@@ -1811,8 +2001,9 @@ EOF
 	# to the end and the new system. With the tree's files the disc has the tree's scripts.
 	: >"$root/log"
 	output=$("${run[@]:0:7}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:7}")
-	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
-		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
+	diff -u <(printf 'install-test: bios: %s\n' "building Tare's packages from this tree..." \
+		'starting the machine saved before late, with X...' 'going on with late' \
+		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 5)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
 	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
 	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
@@ -1822,6 +2013,15 @@ EOF
 	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
 	cmp -s installers/install.sh "$out/files.iso.files/install.sh"
+	# The tree's packages are on the disc too: given none, the test built them itself, as the image's build does.
+	diff -u <(printf '%s.deb\n' tare-archive-keyring tare-branding tare-desktop-settings tare-release) \
+		<(ls "$out/files.iso.files/packages")
+	[[ $(dpkg-deb -f "$out/files.iso.files/packages/tare-release.deb" Package Version | xargs) == 'Package: tare-release Version: 0~dev' ]]
+	# An installer that cannot put them in the place of the image's ends the test.
+	if output=$("${run[@]:0:7}" MOCK_NO_PLACE=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *"install-test: bios: the installer could not put the tree's packages in the place of the image's, after 0:0"?": $iso has no /tare/packages, or nothing could be mounted over it. Its log is $out/bios-install.log. The screen then is $out/bios-install.ppm."* ]]; then
+		return 1
+	fi
 	# Not from a step that was not saved, nor with another firmware than the one saved with.
 	if output=$("${run[@]:0:7}" TARE_TEST_FROM=network "${run[@]:7}" 2>&1) ||
 		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with TARE_TEST_SAVE=network first."* ]]; then
@@ -1863,7 +2063,7 @@ EOF
 		return 1
 	fi
 	if output=$("${run[@]:0:7}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:7}" 2>&1) ||
-		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
+		[[ $output != *'install-test: bios: Tare starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
 		return 1
 	fi
 	# And on what it is given: a firmware or a step it does not know, Secure Boot with no firmware of OVMF's that

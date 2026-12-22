@@ -44,7 +44,7 @@ apt can fail to install the list, for example when Debian has renamed a package 
 
 ## Defaults it sets
 
-[`debian-late.sh`](../installers/debian-late.sh) sets these at the end of the install. A setting you change in Settings wins.
+These come with the package `tare-desktop-settings`, which [`debian-late.sh`](../installers/debian-late.sh) installs at the end of the install. A setting you change in Settings wins.
 
 | | | Where |
 |---|---|---|
@@ -52,7 +52,18 @@ apt can fail to install the list, for example when Debian has renamed a package 
 | Screen | Blanks after 15 minutes idle, instead of GNOME's 5 | `/etc/dconf/db/tare.d/20-power` |
 | Suspend | Not by itself while plugged in, at the login screen too. On battery, after 15 minutes | `/etc/dconf/db/tare.d/20-power` |
 
-It then runs [the desktop setup](desktop-setup.md).
+### Tare's packages
+
+`debian-late.sh` installs [Tare's four packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, and the desktop's settings.
+
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the four from beside the answers.
+
+All four are installed, or none. They are left out when:
+
+- One of the four is missing, or is damaged and cannot be read to its end.
+- The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
+
+The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
 ### VS Code
 
@@ -74,6 +85,7 @@ The image is the netinst image of Debian's stable release, checked against Debia
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists.
 - **The desktop setup's downloads**, some 3 MB: the signing keys of Mozilla's, GitHub's and Microsoft's repositories, the files of the two Flatpak remotes, GNOME's extensions, and Tare's icons. Anything not there, such as an extension for a newer GNOME Shell than the image was built for, is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
+- **Tare's packages**, in `/tare/packages`: the four that are [installed before the desktop setup](#tares-packages).
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 
@@ -93,4 +105,4 @@ Debian's other menu entries are left out. The expert, automated and high-contras
 
 - **Installer.** GNOME's font, [Adwaita Sans](../installers/AdwaitaSans-Regular.ttf) (from adwaita-fonts 51.0), and dark colours with a brass accent, under Tare's banner with [its mark](../logos/tare-logo.svg). A [fontconfig rule](../installers/debian-installer-fonts.conf) puts the font ahead of the installer's own, and the colours are added to its [GTK settings](../installers/debian-installer-gtkrc). Debian's own dark theme is not used: it is its high-contrast one, with large print, and it installs the MATE desktop.
 - **Resolution.** With UEFI, the boot menu and the installer use full HD where the screen has it, 4K screens included, and otherwise the screen's own resolution. With a BIOS, the installer uses 1024 by 768. Debian's own use 800 by 600. The [menu's background](../logos/tare-menu.png) is cut to the screen and not stretched.
-- **Boot screen.** `debian-late.sh` makes and sets a Plymouth theme, `tare`: Plymouth's spinner with [Tare's mark](../logos/tare-boot.png) in brass. The mark is at the foot of the screen, under the maker's logo, or in the middle where the firmware has no logo (a virtual machine, a BIOS).
+- **Boot screen.** The package `tare-branding` makes and sets a Plymouth theme, `tare`, when it is installed: Plymouth's spinner with [Tare's mark](../logos/tare-boot.png) in brass. The mark is at the foot of the screen, under the maker's logo, or in the middle where the firmware has no logo (a virtual machine, a BIOS).

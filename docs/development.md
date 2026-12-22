@@ -5,20 +5,40 @@
 | Command | What it does | Needs |
 |---|---|---|
 | `make check` | Checks syntax and style | ShellCheck, shfmt, actionlint |
-| `make test` | Runs the tests | No network and no virtual machine |
-| `make iso` | Runs the two above and builds the installer image | `make setup`, the tools of `make check`, a network |
+| `make test` | Runs the tests | `make setup`. No network and no virtual machine |
+| `make packages` | Builds [Tare's packages](#tares-packages) | `make setup` |
+| `make iso` | Runs the three above and builds the installer image | `make setup`, the tools of `make check`, a network |
 | `make boot-test` | Starts the image and checks its first screens | `make setup`, an image |
 | `make install-test` | Installs the image and starts the new system | `make setup`, an image |
 
-`make setup` installs with apt what the last three need, QEMU and xorriso among them. For `make check`, `tests/install-lint-tools.sh ~/.local/bin` installs the versions the Check workflow uses.
+`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU. `make test` needs debhelper because it builds the packages to test them. For `make check`, `tests/install-lint-tools.sh ~/.local/bin` installs the versions the Check workflow uses.
 
 To run one test, name it: `bash test test_debian_iso`.
 
 The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU emulates the processor.
 
+## Tare's packages
+
+Four Debian packages hold what makes an installed system Tare's. They are built from one source, [`packages`](../packages), with debhelper, and always have the same version.
+
+| Package | What it holds |
+|---|---|
+| `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Until the repository has an address and a key, the source is turned off and the package has no key |
+| `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
+| `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
+| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher |
+
+`make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) does the work.
+
+The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
+
+The image has the four in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
+
+Their tests install them in a folder made for the test, never in your system: `bash test test_packages_release`, and the other tests named `test_packages_`.
+
 ## Build the image
 
-`make iso` builds the image as a release does. It leaves in `dist`:
+`make iso` builds the packages and then the image, as a release does. It leaves in `dist`:
 
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
@@ -42,21 +62,22 @@ The pictures of the four screens go to `dist/boot-test`. With `/dev/kvm` it take
 
 ## Test the install
 
-`make install-test` ([`install-test.sh`](../installers/install-test.sh)) installs the image in a virtual machine with nobody at it, and then starts the system it made. With `/dev/kvm` it takes some five minutes: two for the packages and one and a half for the desktop setup.
+`make install-test` ([`install-test.sh`](../installers/install-test.sh)) installs the image in a virtual machine with nobody at it, starts the system it made, and checks that it is Tare's. With `/dev/kvm` it takes some five and a half minutes: about two and a half for Debian's packages, and under one for Tare's packages and the desktop setup.
 
-Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures.
+Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures. `bios-checks.log` (or `uefi-` or `secureboot-`) starts with the image's SHA-256 and has every command the test asked of the new system with its answer, and the test's last lines. With UEFI there is also a log of where the test found GRUB.
 
 ### Options
 
 | | |
 |---|---|
 | `FIRMWARE=uefi` | Installs with UEFI. The default is a BIOS |
-| `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh` instead of the image's |
+| `FIRMWARE=secureboot` | Installs with UEFI and Secure Boot on, and [tries GRUB under Tare's name](#secure-boot) |
+| `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages built from this tree, instead of the image's |
 | `SAVE=STEP` | Stops just before a step of `debian-hooks.sh`, saves the machine and ends. The steps are `connect`, `network`, `packages` and `late` |
 | `FROM=STEP` | Starts from the machine saved before that step, in seconds, and goes on to the end |
 | `TARE_TEST_NIC=1` | Gives the machine a network card. It has none otherwise, as the image needs none |
 
-With `FILES=tree` you can try a change to those four files without building the image again. `make iso` is then only for a change to what is on the image itself, such as its packages.
+With `FILES=tree` you can try a change to those four files or to Tare's packages without building the image again. `make iso` is then only for a change to the rest of the image, such as Debian's packages.
 
 To try a change to `debian-late.sh` or `install.sh` without waiting for the packages each time, save the machine once and start from there:
 
@@ -79,6 +100,32 @@ The test follows that log instead of waiting on the clock. It names each stage a
 It then starts the new system from the disk. Through QEMU's guest agent, which the installer puts in a system installed in QEMU, it checks that the system came up to its login screen, with the test's user and no failed unit.
 
 The disk is written without waiting for it to reach the real one, which is faster and safe only for a test.
+
+### What it checks
+
+The test asks the new system whether it is Tare's:
+
+- Its name, the logos, GRUB's menu and the boot screen.
+- The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
+- Tare's four packages, all set up, with none half installed.
+- The desktop setup's log: the last of its seven steps ran, and it ended well.
+- The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
+
+A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
+
+With UEFI, GRUB has to be in the folder `tare` of the EFI partition, with Debian's folder gone, and the firmware has to have started the system from Tare's entry, the first in its order.
+
+The test asks everything, and then names all that is wrong, each with what it found.
+
+### Secure Boot
+
+`make install-test FIRMWARE=secureboot` installs with Secure Boot on. It needs OVMF's firmware that has Secure Boot, with Microsoft's keys, which `make setup` installs. `TARE_OVMF_CODE` and `TARE_OVMF_VARS` name its two files when they are elsewhere.
+
+The new system has to say that Secure Boot is on. The test then restarts it, sets up GRUB's package again, as an update of it does, and restarts it once more. Each time the system has to reach its login screen with Secure Boot on, started from Tare's entry, with no folder of Debian's on the EFI partition.
+
+This shows that Debian's signed boot loader works from Tare's folder. `secureboot-grub.log` has what the test ran and found, and two more pictures show the screens after the restarts.
+
+QEMU starts the installer's kernel itself, and not through Debian's signed loader. For the installer alone, the firmware is told to start it as it is. The new system starts from its disk, where every part is checked.
 
 ## Test on GitHub
 
