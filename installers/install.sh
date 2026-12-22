@@ -440,6 +440,7 @@ dock-margin=6
 dock-theme='ash'
 dynamic-panel=true
 grid-button-position='END'
+grid-icon-color='#77767b'
 hide-mode='intelligent'
 hover-zoom=true
 hover-zoom-factor=1.3999999999999999
@@ -456,6 +457,7 @@ show-notification-badges=true
 show-on-all-monitors=true
 show-trash=true
 use-24h-clock=true
+use-old-grid-icon=true
 
 [org/gnome/shell/extensions/appindicator]
 compact-mode-enabled=true
