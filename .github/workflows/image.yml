@@ -22,17 +22,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # As the release builds it; the token is for GitHub's list of each shell tool's latest release.
+      # As the release builds it.
       - name: Build the image
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends xorriso cpio jq apt-utils debian-archive-keyring \
+          sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
             qemu-system-x86 ovmf netpbm
           mkdir dist
-          installers/fetch-setup.sh dist/install.sh
-          installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+          installers/build-debian-iso.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
       - name: Start the image with UEFI and with a BIOS
         run: |

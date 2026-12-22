@@ -46,28 +46,26 @@ jobs:
         run: |
           [[ "$RELEASE_BRANCH" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           printf 'RELEASE_TAG=%s\n' "${RELEASE_BRANCH#dev/}" >> "$GITHUB_ENV"
-      # What an install from Debian's own netinst image downloads: the answers, and from beside them the two scripts
-      # they run and the desktop setup, install.sh, which is the pinned release's.
-      - name: Get the desktop setup and the answers
+      # What an install from Debian's own netinst image downloads: the answers, and from beside them the scripts they
+      # run, with the desktop setup, install.sh.
+      - name: Collect the answers and the scripts
         run: |
-          installers/fetch-setup.sh dist/install.sh
-          cp installers/debian-preseed.cfg installers/debian-hooks.sh installers/debian-late.sh dist/
+          mkdir dist
+          cp installers/debian-preseed.cfg installers/debian-hooks.sh installers/debian-late.sh installers/install.sh dist/
           sh -n dist/debian-hooks.sh
           sh -n dist/debian-late.sh
+          bash -n dist/install.sh
       # The installer image for Debian testing: Debian's stable netinst, checked against its signed checksums, with
       # the answers, debian-hooks.sh, debian-late.sh and install.sh inside. Nothing from it runs here: xorriso reads
       # it and writes the image. It is built before the release is published, because a published release is
       # immutable, and an image that does not build stops the release. The image also gets the setup's own small
-      # downloads (shell tools, prompt, GNOME's extensions); the token is for GitHub's list of each tool's latest
-      # release, which a runner's shared address is often refused without one.
+      # downloads (keys, GNOME's extensions).
       - name: Build the image
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends xorriso cpio jq apt-utils debian-archive-keyring \
+          sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
             qemu-system-x86 ovmf netpbm
-          installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+          installers/build-debian-iso.sh dist/tare-amd64.iso
           (cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256)
       # The image, started in a virtual machine with UEFI and with a BIOS: its menu and the installer's first screen
       # are looked at, and kept as pictures with the report of what takes the image's room. An image that does not

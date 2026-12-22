@@ -3,69 +3,20 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
-# Tare's own names, in every file. The project whose install.sh sets the desktop up is named in two places alone:
-# its address in versions.env, and the variables that its install.sh reads. The word is in pieces, so that this
-# test does not find itself.
+# Tare's own names, in every file: no other project is named. And a clean system: what the installer image carries and
+# sets up has none of the programs that are not Tare's. The words are in pieces, so that this test does not find itself.
 test_tare_names() {
-	local word='tool''box' found
-	found=$(grep -rniE --exclude-dir=.git --exclude-dir=dist "$word" . |
-		grep -vE "^\./versions\.env:[0-9]+:SETUP_REPO=|LINUX_${word^^}_(PART|ENVIRONMENT|ITEMS|DOWNLOADS|@)") || true
+	local found
+	found=$(
+		grep -rniIE --exclude-dir=.git --exclude-dir=dist 'tool''box' . || true
+		grep -rniIwE 'claude|anthropic|codex|nvm|node|nodejs|golang|vitals|budslink|yaru|actionlint' installers || true
+	)
 	if [[ -n $found ]]; then
 		cut -c1-160 <<<"$found" >&2
 		return 1
 	fi
 	grep -Fq 'url=https://github.com/tare-OS/tare/releases/latest/download/debian-preseed.cfg' installers/debian-preseed.cfg
-	pass 'Tare names: its own variables, files, folders and preseed address'
-}
-
-# The setup's install.sh for the image: the pinned release's, checked, or the file SETUP names. curl is a
-# stand-in that gives the same asset for any address.
-test_fetch_setup() {
-	local root="$test_dir/fetch-setup" run sum
-	mkdir -p "$root/bin"
-	echo 'echo setup' >"$root/asset"
-	: >"$root/log"
-	cat >"$root/bin/curl" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$MOCK_LOG"
-while (($#)); do
-	[[ $1 != -o ]] || cp "$MOCK_ASSET" "$2"
-	shift
-done
-EOF
-	chmod +x "$root/bin/curl"
-	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ASSET="$root/asset" SETUP_REPO=owner/setup
-		SETUP_VERSION=v9.9.9)
-	sum=$(sha256sum "$root/asset" | cut -d' ' -f1)
-	"${run[@]}" SETUP_SHA256="$sum" bash installers/fetch-setup.sh "$root/out.sh"
-	cmp -s "$root/asset" "$root/out.sh"
-	grep -Fq 'https://github.com/owner/setup/releases/download/v9.9.9/install.sh' "$root/log"
-	# A file that is not the pinned one, or that is no whole script: nothing is written.
-	if "${run[@]}" SETUP_SHA256=0000 bash installers/fetch-setup.sh "$root/bad.sh" 2>"$root/err"; then return 1; fi
-	grep -Fqx 'fetch-setup: install.sh of v9.9.9 does not match SETUP_SHA256 in versions.env.' "$root/err"
-	[[ ! -e $root/bad.sh ]]
-	echo 'if true; then' >"$root/asset"
-	sum=$(sha256sum "$root/asset" | cut -d' ' -f1)
-	if "${run[@]}" SETUP_SHA256="$sum" bash installers/fetch-setup.sh "$root/bad.sh" 2>"$root/err"; then return 1; fi
-	grep -Fqx 'fetch-setup: install.sh of v9.9.9 is not a valid Bash script.' "$root/err"
-	[[ ! -e $root/bad.sh ]]
-	echo 'echo setup' >"$root/asset"
-	# SETUP names a file: it is taken with no download, and a missing one is an error, not the pinned release.
-	: >"$root/log"
-	"${run[@]}" SETUP="$root/asset" bash installers/fetch-setup.sh "$root/local.sh"
-	cmp -s "$root/asset" "$root/local.sh"
-	[[ ! -s $root/log ]]
-	if "${run[@]}" SETUP="$root/missing" bash installers/fetch-setup.sh "$root/none.sh" 2>"$root/err"; then return 1; fi
-	grep -Fqx "fetch-setup: $root/missing is not a file." "$root/err"
-	[[ ! -e $root/none.sh && ! -s $root/log ]]
-	# A versions.env that names no repository: that is the one message, and nothing is downloaded.
-	mkdir -p "$root/tree/installers"
-	cp installers/fetch-setup.sh "$root/tree/installers/"
-	printf '%s\n' SETUP_VERSION=v9.9.9 SETUP_SHA256=0000 >"$root/tree/versions.env"
-	if "${run[@]:0:4}" bash "$root/tree/installers/fetch-setup.sh" "$root/none.sh" 2>"$root/err"; then return 1; fi
-	[[ $(<"$root/err") == 'fetch-setup: SETUP_REPO is not set in versions.env.' ]]
-	[[ ! -e $root/none.sh && ! -s $root/log ]]
-	pass 'the setup from its pinned release, or from SETUP'
+	pass 'Tare names: its own variables, files, folders and preseed address, and no program that is not its own'
 }
 
 # The tools make check runs, for a machine that has none: a download that is not the pinned one stops it before
@@ -439,7 +390,7 @@ EOF
 
 # The answers for the Debian installer, and the scripts they run in it and at its end.
 test_debian_install() {
-	local root="$test_dir/debian-install" output boot_line early file country items code themes
+	local root="$test_dir/debian-install" output boot_line early file country given catalogs catalog code themes
 	mkdir -p "$root/bin"
 	# This machine's debconf checks the answers, but for the one that marks a question of the installer as seen:
 	# it does not have that question.
@@ -522,18 +473,18 @@ EOF
 		debconf-set-selections dconf plymouth-set-default-theme; do
 		ln -s mock "$root/bin/$command"
 	done
-	# Its system paths move into the test folder. install.sh is a stand-in that records the part and the items it
-	# was given.
+	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, and the folder
+	# of downloads it was given.
 	mkdir -p "$root/fs/tmp" "$root/fs/etc/systemd/system"
 	# shellcheck disable=SC2016
-	printf '%s\n' 'echo "install.sh $LINUX_TOOLBOX_PART $LINUX_TOOLBOX_ENVIRONMENT $LINUX_TOOLBOX_ITEMS${LINUX_TOOLBOX_DOWNLOADS:+ with $LINUX_TOOLBOX_DOWNLOADS}" >>"$MOCK_LOG"' \
-		'[ "${MOCK_FAIL:-}" != "$LINUX_TOOLBOX_PART" ]' >"$root/fs/tmp/tare-install.sh"
+	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' '[ -z "${MOCK_FAIL:-}" ]' \
+		>"$root/fs/tmp/tare-install.sh"
 	mkdir -p "$root/fs/etc/apt/preferences.d" "$root/fs/etc/apt/sources.list.d" "$root/fs/etc/default" "$root/fs/usr/share/i18n"
 	echo 'LANG="en_US.UTF-8"' >"$root/fs/etc/default/locale"
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
 		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
 	late_script() {
-		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/share/keyrings/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/plymouth/|/sys/firmware/)#$root/fs\\1#g" \
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/plymouth/|/sys/firmware/)#$root/fs\\1#g" \
 			installers/debian-late.sh >"$root/late.sh"
 		cp "$root/setup-stand-in" "$root/fs/tmp/tare-install.sh"
 		: >"$root/log"
@@ -569,15 +520,13 @@ EOF
 	grep -Fqx 'locale-gen ' "$root/log"
 	grep -Fqx "update-locale LC_NUMERIC=pt_PT.UTF-8 LC_TIME=pt_PT.UTF-8 LC_MONETARY=pt_PT.UTF-8 LC_PAPER=pt_PT.UTF-8 $(
 	)LC_MEASUREMENT=pt_PT.UTF-8 LC_NAME=pt_PT.UTF-8 LC_ADDRESS=pt_PT.UTF-8 LC_TELEPHONE=pt_PT.UTF-8" "$root/log"
-	# The setup's image part runs as root here, with the image's own list of items: the system's packages and
-	# files, and the desktop's settings as the defaults of every user, so nothing waits for a login.
-	items='packages shell prompt firefox libreoffice software gnome extensions look boot'
-	grep -Fqx "install.sh image desktop $items" "$root/log"
+	# The setup runs as root here, for every user, so nothing waits for a login.
+	grep -Fqx install.sh "$root/log"
 	# With the image's downloads beside it (debian-hooks.sh puts them there), the setup is told where they are.
 	late_script
 	mkdir "$root/fs/tmp/tare-downloads"
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
-	grep -Fqx "install.sh image desktop $items with $root/fs/tmp/tare-downloads" "$root/log"
+	grep -Fqx "install.sh with $root/fs/tmp/tare-downloads" "$root/log"
 	rmdir "$root/fs/tmp/tare-downloads"
 	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
 	# the release the system is, with its security and release updates, after the setup, and the pin that put
@@ -598,7 +547,7 @@ EOF
 	rm "$root/fs/etc/apt/sources.list"
 	late_script
 	code=0
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=image TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=1 TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
 	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
 	rm "$root/fs/etc/apt/sources.list" "$root/fs/etc/os-release"
 	# NumLock is on for every user, as a default in a system database of Tare's own, and at the
@@ -618,56 +567,47 @@ EOF
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
 		<(tail -n +2 "$root/fs/usr/share/gdm/dconf/95-tare")
 	[[ $(wc -l <"$root/fs/etc/dconf/profile/user") == 2 ]]
-	# VS Code and Claude Desktop are offered, not installed: each maker's key (Microsoft's checked against its
-	# fingerprint) and apt source, as the setup's own items write them, and an entry in Software's catalogue.
+	# VS Code is offered, not installed: Microsoft's key, checked against its fingerprint, its apt source, and an entry
+	# in Software's catalogue. Nothing else is.
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from https://packages.microsoft.com/keys/microsoft.asc' ]]
-	[[ $(<"$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc") == 'key from https://downloads.claude.ai/claude-desktop/key.asc' ]]
 	[[ $(stat -c %a "$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 644 ]]
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://packages.microsoft.com/repos/code' 'Suites: stable' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $root/fs/etc/apt/keyrings/packages.microsoft.asc") "$root/fs/etc/apt/sources.list.d/vscode.sources"
-	[[ $(<"$root/fs/etc/apt/sources.list.d/claude-desktop.list") == "deb [arch=amd64 signed-by=$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" ]]
+	[[ $(ls "$root/fs/etc/apt/keyrings") == packages.microsoft.asc && $(ls "$root/fs/etc/apt/sources.list.d") == vscode.sources ]]
 	grep -Fqx 'code code/add-microsoft-repo boolean false' "$root/log"
-	if grep -Eq '^apt-get .*install.* (code|claude-desktop)( |$)' "$root/log"; then
+	if grep -Eq '^apt-get .*install.* code( |$)' "$root/log"; then
 		return 1
 	fi
-	# Each its own catalogue, whose origin, the repository's address, is the source Software names, with the
-	# package's icon where Software looks for that origin's icons.
+	# A catalogue whose origin, the repository's address, is the source Software names, with the package's icon where
+	# Software looks for that origin's icons.
 	catalogs="$root/fs/var/lib/swcatalog"
-	catalog="$catalogs/xml/downloads.claude.ai.xml"
-	[[ $(ls "$catalogs/xml") == $'downloads.claude.ai.xml\npackages.microsoft.com.xml' ]]
-	grep -Fq '<components version="1.0" origin="packages.microsoft.com">' "$catalogs/xml/packages.microsoft.com.xml"
-	grep -Fq '<pkgname>code</pkgname>' "$catalogs/xml/packages.microsoft.com.xml"
-	grep -Fq '<components version="1.0" origin="downloads.claude.ai">' "$catalog"
-	grep -Fq '<pkgname>claude-desktop</pkgname>' "$catalog"
-	for icon in packages.microsoft.com/128x128/com.microsoft.VSCode.png downloads.claude.ai/128x128/com.anthropic.Claude.png; do
-		[[ $(head -c 8 "$catalogs/icons/$icon" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]]
-	done
+	catalog="$catalogs/xml/packages.microsoft.com.xml"
+	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml ]]
+	grep -Fq '<components version="1.0" origin="packages.microsoft.com">' "$catalog"
+	grep -Fq '<pkgname>code</pkgname>' "$catalog"
+	[[ $(head -c 8 "$catalogs/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]]
 	if command -v appstreamcli >/dev/null; then
-		appstreamcli validate --no-net "$catalogs"/xml/*.xml >/dev/null
+		appstreamcli validate --no-net "$catalog" >/dev/null
 	fi
-	# A key that is not Microsoft's leaves VS Code out, with nothing of it written, and Claude Desktop is offered;
-	# with no key at all, neither is, there is no catalogue, and the install goes on to the setup.
-	rm -rf "$root/fs/etc/apt/keyrings" "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
-	late_script
-	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_FINGERPRINT=0000 sh "$root/late.sh" 2>&1 >/dev/null)
-	[[ $output == 'debian-late: vscode is not offered in Software: its key, source or catalogue could not be written' ]]
-	[[ ! -e $root/fs/etc/apt/keyrings/packages.microsoft.asc && ! -e $root/fs/etc/apt/sources.list.d/vscode.sources ]]
-	[[ -s $root/fs/etc/apt/sources.list.d/claude-desktop.list && $(ls "$catalogs/xml") == downloads.claude.ai.xml ]]
-	[[ ! -e $catalogs/icons/packages.microsoft.com ]]
-	rm -rf "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
-	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
-	[[ ! -e $catalog && ! -e $root/fs/etc/apt/sources.list.d/claude-desktop.list ]]
-	grep -Fqx "install.sh image desktop $items" "$root/log"
-	# From the installer image, a key among its downloads (under the SHA-256 of its address) needs no network.
-	rm -rf "$root/fs/etc/apt/sources.list.d"/*
+	# A key that is not Microsoft's, or none at all, leaves it out, with nothing of it written, and the install goes on
+	# to the setup.
+	for given in MOCK_FINGERPRINT=0000 MOCK_NO_KEY=https; do
+		rm -rf "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
+		late_script
+		output=$(env "$given" PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>&1 >/dev/null)
+		[[ $output == 'debian-late: VS Code is not offered in Software: its key, source or catalogue could not be written' ]]
+		[[ ! -e $root/fs/etc/apt/keyrings/packages.microsoft.asc && ! -e $root/fs/etc/apt/sources.list.d/vscode.sources ]]
+		[[ ! -e $catalogs ]]
+		grep -Fqx install.sh "$root/log"
+	done
+	# From the installer image, the key is among its downloads (under the SHA-256 of its address): no network.
 	mkdir -p "$root/fs/tmp/tare-downloads"
-	echo 'key from the image' >"$root/fs/tmp/tare-downloads/$(printf '%s' https://downloads.claude.ai/claude-desktop/key.asc | sha256sum | cut -d' ' -f1)"
+	echo 'key from the image' >"$root/fs/tmp/tare-downloads/$(printf '%s' https://packages.microsoft.com/keys/microsoft.asc | sha256sum | cut -d' ' -f1)"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
-	[[ -s $root/fs/etc/apt/sources.list.d/claude-desktop.list && $(grep -c '<component ' "$catalog") == 1 ]]
-	[[ $(<"$root/fs/usr/share/keyrings/claude-desktop-archive-keyring.asc") == 'key from the image' ]]
-	rm -rf "$root/fs/tmp/tare-downloads" "$root/fs/usr/share/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$root/fs/var/lib/swcatalog"
+	[[ -s $root/fs/etc/apt/sources.list.d/vscode.sources && $(grep -c '<component ' "$catalog") == 1 ]]
+	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from the image' ]]
+	rm -rf "$root/fs/tmp/tare-downloads" "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
 	rm -rf "$root/fs/var/lib/tare"
 	[[ ! -e $root/fs/tmp/tare-install.sh && -s $root/fs/usr/local/share/tare/install.sh ]]
 	[[ ! -e $root/fs/etc/xdg && ! -e $root/fs/usr/local/libexec/tare/first-login ]]
@@ -708,8 +648,8 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
 	[[ $(echo "$themes"/tare/*) == "$themes/tare/lock.png $themes/tare/tare.plymouth $themes/tare/throbber-0001.png $themes/tare/watermark.png" ]]
 	[[ $(<"$themes/tare/watermark.png") == mark && $(<"$themes/tare/throbber-0001.png") == throbber ]]
-	diff -u <(printf '%s\n' 'plymouth-set-default-theme -R tare' "install.sh image desktop $items") \
-		<(grep -E '^(plymouth-set-default-theme|install\.sh) ' "$root/log")
+	diff -u <(printf '%s\n' 'plymouth-set-default-theme -R tare' install.sh) \
+		<(grep -E '^(plymouth-set-default-theme|install\.sh)' "$root/log")
 	[[ ! -e $root/fs/tmp/tare-boot.png ]]
 	grep -Fqx 'ModuleName=two-step' "$themes/tare/tare.plymouth"
 	grep -Fqx "ImageDir=$themes/tare" "$themes/tare/tare.plymouth"
@@ -726,7 +666,7 @@ EOF
 	echo mark >"$root/fs/tmp/tare-boot.png"
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_THEME_FAIL=1 MOCK_INSTALLED='' sh "$root/late.sh" 2>"$root/err"
 	grep -Fqx "debian-late: Tare's boot screen could not be set" "$root/err"
-	grep -Fqx "install.sh image desktop $items" "$root/log"
+	grep -Fqx install.sh "$root/log"
 	grep -Fqx 'WatermarkVerticalAlignment=.96' "$themes/tare/tare.plymouth"
 	[[ $(grep -c '^UseFirmwareBackground=true$' "$themes/tare/tare.plymouth") == 3 ]]
 	# Without Plymouth's spinner there is nothing to make it of: the install goes on, with the setup's own theme.
@@ -735,19 +675,19 @@ EOF
 	echo mark >"$root/fs/tmp/tare-boot.png"
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
 	grep -q '^apt-get install -y -q plymouth plymouth-themes$' "$root/log"
-	grep -Fqx "install.sh image desktop $items" "$root/log"
+	grep -Fqx install.sh "$root/log"
 	[[ ! -e $themes/tare && ! -e $root/fs/tmp/tare-boot.png ]]
 	if grep -q '^plymouth-set-default-theme' "$root/log"; then return 1; fi
 	rm -rf "$root/fs/sys"
 	unset -f late_script
-	pass 'Debian install: answers, installer hooks, GNOME apps left out and kept, formats, setup image part, boot screen'
+	pass 'Debian install: answers, installer hooks, GNOME apps left out and kept, formats, VS Code offered, setup, boot screen'
 }
 
 # The installer image: Debian's netinst, checked against its signed checksums, with the answers and the three
 # scripts in both initrds, the menus naming the setup, and md5sum.txt up to date. curl serves a fake
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
-	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name assets out subtitle
+	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -961,28 +901,20 @@ EOF
 	sum=$(sha256sum <"$root/netinst.iso" | cut -d' ' -f1)
 	printf '%s  %s\n' "$sum" debian-13.8.0-amd64-netinst.iso "${sum//[0-9]/a}" debian-edu-13.8.0-amd64-netinst.iso \
 		"${sum//[0-9]/b}" debian-mac-13.8.0-amd64-netinst.iso >"$root/cd/SHA256SUMS"
-	# The setup's own downloads: jq and Starship with their checksums, each maker's latest release as GitHub
-	# lists it (here one list for the four, each pattern picking its file), the GNOME Shell of Debian testing, and
-	# an extension's release for it. Hide Top Bar has none.
-	assets=
-	for file in sha256sum.txt jq-linux-amd64 starship-x86_64-unknown-linux-musl.tar.gz{.sha256,} repo-signing-key.gpg \
-		githubcli-archive-keyring.gpg microsoft.asc key.asc flathub.flatpakrepo flatpark.flatpakrepo \
-		shellcheck-v1.linux.x86_64.tar.gz ripgrep-1-x86_64-unknown-linux-musl.tar.gz shfmt_v1_linux_amd64 \
-		actionlint_1_linux_amd64.tar.gz {dhruva@narkagni,appindicatorsupport@rgcjonas.gmail.com,Bluetooth-Battery-Meter@maniacx.github.com,no-overview@fthx,Vitals@CoreCoding.com}'.shell-extension.zip?shell_version=51'; do
+	# The setup's own downloads: the keys, the Flatpak remotes, and each extension's release for the GNOME Shell of
+	# Debian testing. Hide Top Bar has none.
+	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc flathub.flatpakrepo flatpark.flatpakrepo \
+		{dhruva@narkagni,appindicatorsupport@rgcjonas.gmail.com,Bluetooth-Battery-Meter@maniacx.github.com,no-overview@fthx}'.shell-extension.zip?shell_version=51'; do
 		echo "the file $file" >"$root/cd/$file"
-		[[ $file != *_linux_* && $file != *linux.x86* && $file != ripgrep* ]] ||
-			assets+="{\"name\":\"$file\",\"browser_download_url\":\"https://example.test/$file\",\"digest\":\"sha256:$(sha256sum <"$root/cd/$file" | cut -d' ' -f1)\"},"
 	done
-	echo "{\"assets\":[${assets%,}]}" >"$root/cd/latest"
-	echo 'echo setup' >"$root/install.sh"
 	build=(env PATH="$root/bin:$PATH" MOCK_CD="$root/cd" MOCK_ISO="$iso" MOCK_OUT="$root/out" MOCK_LOG="$root/log"
 		TARE_NETINST="$root/netinst.iso" TARE_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
-		bash installers/build-debian-iso.sh "$root/install.sh" "$root/out.iso")
+		bash installers/build-debian-iso.sh "$root/out.iso")
 	output=$(MOCK_SIG=good "${build[@]}" 2>"$root/notices")
 	# Each stage as it starts, and the one notice.
 	diff -u <(printf 'build-debian-iso: %s\n' "Checking Debian's signed checksums of its stable images..." \
 		"Checking $root/netinst.iso against them..." "Adding the answers and Tare's look to the installer..." \
-		"Downloading the setup's files: shell tools, prompt, keys and Flatpak remotes..." \
+		"Downloading the setup's files: keys and Flatpak remotes..." \
 		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
 		'Downloading the packages of Debian testing for the image, about 1.2 GB...' \
 		'Downloading the packages of every language, about 0.5 GB...' 'Indexing the packages...' \
@@ -1009,7 +941,7 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* firefox .*dconf-cli$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship patch firefox .*dconf-cli$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
@@ -1057,13 +989,21 @@ EOF
 		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
 	done
 	# The setup's downloads are on it, each under the SHA-256 of its address, with a list of them, and md5sum.txt
-	# lists them all: the tools' files, GitHub's lists, and the extensions for the GNOME Shell of testing. What
-	# Debian said of GNOME Shell is not one of them.
-	[[ $(wc -l <"$root/out/tare/downloads/index.txt") == 23 && $(find "$root/out/tare/downloads" -type f | wc -l) == 24 ]]
-	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 24 ]]
-	for file in https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 https://example.test/shfmt_v1_linux_amd64 \
-		https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
-		https://api.github.com/repos/rhysd/actionlint/releases/latest \
+	# lists them all. What Debian said of GNOME Shell is not one of them.
+	diff -u - <(sed 's/^[0-9a-f]\{64\}  //' "$root/out/tare/downloads/index.txt" | LC_ALL=C sort) <<'EOF'
+https://cli.github.com/packages/githubcli-archive-keyring.gpg
+https://dl.flathub.org/repo/flathub.flatpakrepo
+https://dl.flatpark.org/flatpark.flatpakrepo
+https://extensions.gnome.org/download-extension/Bluetooth-Battery-Meter@maniacx.github.com.shell-extension.zip?shell_version=51
+https://extensions.gnome.org/download-extension/appindicatorsupport@rgcjonas.gmail.com.shell-extension.zip?shell_version=51
+https://extensions.gnome.org/download-extension/dhruva@narkagni.shell-extension.zip?shell_version=51
+https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51
+https://packages.microsoft.com/keys/microsoft.asc
+https://packages.mozilla.org/apt/repo-signing-key.gpg
+EOF
+	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 10 ]]
+	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 10 ]]
+	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
 		'https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51'; do
 		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
 		grep -Fqx "$name  $file" "$root/out/tare/downloads/index.txt"
@@ -1082,7 +1022,7 @@ EOF
 		cmp -s installers/debian-preseed.cfg "$root/initrd/preseed.cfg"
 		cmp -s installers/debian-hooks.sh "$root/initrd/tare/debian-hooks.sh"
 		cmp -s installers/debian-late.sh "$root/initrd/tare/debian-late.sh"
-		cmp -s "$root/install.sh" "$root/initrd/tare/install.sh"
+		cmp -s installers/install.sh "$root/initrd/tare/install.sh"
 		cmp -s logos/tare-boot.png "$root/initrd/tare/tare-boot.png"
 		grep -Fqx "$(md5sum <"$root/out/$file" | cut -d' ' -f1)  ./$file" "$root/out/md5sum.txt"
 		# The graphical one alone has the look: Adwaita Sans, the rule that puts it in front of the installer's own
@@ -1144,12 +1084,6 @@ EOF
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
-	# It stops at a tool's file that is not the one GitHub's list names.
-	echo other >"$root/cd/shfmt_v1_linux_amd64"
-	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) || [[ $output != *"shfmt_v1_linux_amd64 does not match GitHub's SHA-256 digest."* ]]; then
-		return 1
-	fi
-	echo 'the file shfmt_v1_linux_amd64' >"$root/cd/shfmt_v1_linux_amd64"
 	# It stops at a repository key that is not the one the scripts check for, and at a list apt could not get.
 	if output=$(MOCK_SIG=good MOCK_NO_KEY=7F38BBB59D064DBCB3D84D725612B36462313325 "${build[@]}" 2>&1) ||
 		[[ $output != *'does not have the fingerprint 7F38BBB59D064DBCB3D84D725612B36462313325.'* ]]; then
@@ -1574,14 +1508,13 @@ EOF
 	[[ $output == 'the hooks of the tree' && $(<"$root/guest/install-test/pause") == packages ]]
 	[[ $(<"$root/guest/tare/debian-late.sh") == "the tree's late" && ! -e $root/guest/tare/install.sh ]]
 	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
-		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1 TARE_TEST_SETUP="$root/setup.sh"
+		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1
 		bash installers/install-test.sh "$iso" "$out")
-	echo 'echo setup' >"$root/setup.sh"
 
 	# With UEFI, a network card and this tree's files: OVMF's firmware with settings of the test's own, and in
-	# the installer the tree's answers and scripts, with the install.sh that TARE_TEST_SETUP names.
+	# the installer the tree's answers and scripts.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" TARE_TEST_NIC=1 TARE_TEST_FILES=tree "${run[@]:8}" uefi)
+	output=$("${run[@]:0:7}" TARE_TEST_NIC=1 TARE_TEST_FILES=tree "${run[@]:7}" uefi)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with uefi in 0:0"?"; the disk is $out/disk.qcow2" ]]
 	grep -Fq "the tree's answers and scripts" <<<"$output"
 	grep -q "^qemu .* -nic user,model=virtio-net-pci -drive if=pflash,format=raw,readonly=on,file=$root/code.fd -drive if=pflash,format=qcow2,file=$out/vars.qcow2 -kernel $out/vmlinuz -initrd $out/initrd.gz -append --- quiet -serial file:$out/uefi-install.log\$" "$root/log"
@@ -1594,12 +1527,12 @@ EOF
 	cmp -s installers/debian-hooks.sh "$root/added/install-test/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$root/added/tare/debian-late.sh"
 	cmp -s logos/tare-boot.png "$root/added/tare/tare-boot.png"
-	cmp -s "$root/setup.sh" "$root/added/tare/install.sh"
+	cmp -s installers/install.sh "$root/added/tare/install.sh"
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" TARE_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:8}")
+	output=$("${run[@]:0:7}" TARE_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:7}")
 	[[ $(tail -n 1 <<<"$output") == "install-test: bios: the machine as it was before late is saved in $out: TARE_TEST_FROM=late goes on from there" ]]
 	added
 	[[ $(<"$root/added/install-test/pause") == late && $(grep -c '^qemu ' "$root/log") == 1 ]]
@@ -1607,7 +1540,7 @@ EOF
 	# And started from there: the saved machine, the disc of files with no further step to wait before, and on
 	# to the end and the new system. With the tree's files the disc has the tree's scripts.
 	: >"$root/log"
-	output=$("${run[@]:0:8}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:8}")
+	output=$("${run[@]:0:7}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:7}")
 	diff -u <(printf 'install-test: bios: %s\n' 'starting the machine saved before late, with X...' 'going on with late' \
 		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 4)
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:0"?"; the disk is $out/disk.qcow2" ]]
@@ -1618,65 +1551,61 @@ EOF
 	if grep -q '^qemu-img create' "$root/log"; then return 1; fi
 	cmp -s installers/debian-hooks.sh "$out/files.iso.files/debian-hooks.sh"
 	cmp -s installers/debian-late.sh "$out/files.iso.files/debian-late.sh"
-	cmp -s "$root/setup.sh" "$out/files.iso.files/install.sh"
+	cmp -s installers/install.sh "$out/files.iso.files/install.sh"
 	# Not from a step that was not saved, nor with another firmware than the one saved with.
-	if output=$("${run[@]:0:8}" TARE_TEST_FROM=network "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" TARE_TEST_FROM=network "${run[@]:7}" 2>&1) ||
 		[[ $output != *"$out/disk.qcow2 has no machine saved before network: run with TARE_TEST_SAVE=network first."* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" TARE_TEST_FROM=late "${run[@]:8}" uefi 2>&1) ||
+	if output=$("${run[@]:0:7}" TARE_TEST_FROM=late "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"$out has no machine saved from $iso with uefi"* ]]; then
 		return 1
 	fi
 
 	# It fails on a step of debian-hooks.sh that fails, on an installer with nothing new for too long, and on a
 	# machine that ends before the install does; the screen as it was is kept.
-	if output=$("${run[@]:0:8}" MOCK_FAIL=network "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_FAIL=network "${run[@]:7}" 2>&1) ||
 		[[ $output != *"install-test: bios: debian-hooks.sh network failed with 1 after 0:0"?": see $out/bios-install.log. The screen then is $out/bios-install.ppm."* ]]; then
 		return 1
 	fi
 	[[ -s $out/bios-install.ppm && ! -e $out/bios-first-boot.ppm && ! -e $out/bios-setup.log ]]
-	if output=$("${run[@]:0:8}" MOCK_STUCK=packages "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_STUCK=packages "${run[@]:7}" 2>&1) ||
 		[[ $output != *"install-test: bios: nothing new in the installer's log or on its screen for 3 seconds, after 0:0"?": it asks what the answers do not have, or it has stopped."* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" MOCK_CRASH=packages "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_CRASH=packages "${run[@]:7}" 2>&1) ||
 		[[ $output != *'install-test: bios: the machine ended after 0:0'?' before the install did: '* ]]; then
 		return 1
 	fi
 	# And on a new system that does not come up to its login screen, that is not the one asked for, or that has
 	# units that failed.
-	if output=$("${run[@]:0:8}" MOCK_ACTIVE=3 "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_ACTIVE=3 "${run[@]:7}" 2>&1) ||
 		[[ $output != *'install-test: bios: the new system did not reach its login screen in 3 seconds. Its jobs and failed units: gdm.service start running'* ]]; then
 		return 1
 	fi
 	[[ -s $out/bios-first-boot.ppm ]]
-	if output=$("${run[@]:0:8}" MOCK_NO_AGENT=1 "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_NO_AGENT=1 "${run[@]:7}" 2>&1) ||
 		[[ $output != *"install-test: bios: the new system's guest agent did not answer in 3 seconds"* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" MOCK_HOST=debian "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_HOST=debian "${run[@]:7}" 2>&1) ||
 		[[ $output != *'install-test: bios: the new system is not the one the answers ask for: no user tare on tare-test (debian).'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" MOCK_FAILED=$'cups.service\nfwupd.service' "${run[@]:7}" 2>&1) ||
 		[[ $output != *'install-test: bios: Debian GNU/Linux forky/sid starts to its login screen, with units that failed: cups.service fwupd.service.'* ]]; then
 		return 1
 	fi
-	# And on what it is given: a firmware or a step it does not know, no install.sh for the tree's files, no
+	# And on what it is given: a firmware or a step it does not know, no
 	# image, or an image that is not Tare's.
-	if output=$("${run[@]:0:8}" TARE_TEST_FILES=tree TARE_TEST_SETUP= "${run[@]:8}" 2>&1) ||
-		[[ $output != 'install-test: TARE_TEST_SETUP names no install.sh: make install-test FILES=tree sets it.' ]]; then
-		return 1
-	fi
 	if output=$("${run[@]}" coreboot 2>&1) || [[ $output != *'No firmware named coreboot: uefi or bios.'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" TARE_TEST_SAVE=early "${run[@]:8}" 2>&1) ||
+	if output=$("${run[@]:0:7}" TARE_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
 		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
 		return 1
 	fi
-	if output=$("${run[@]:0:8}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
+	if output=$("${run[@]:0:7}" bash installers/install-test.sh "$root/none.iso" "$out" 2>&1) ||
 		[[ $output != *"$root/none.iso is missing or empty."* ]]; then
 		return 1
 	fi

@@ -11,11 +11,10 @@
 # own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
 # boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
 # starts it. The menus have three entries: the install, the install in text mode and the rescue mode.
-# The desktop setup's own small downloads (shell tools, prompt, GNOME's extensions) are on the image as well, in
-# /tare/downloads, for the install to take in place of the network.
+# The desktop setup's own small downloads (keys, GNOME's extensions) are on the image as well, in /tare/downloads, for
+# the install to take in place of the network.
 #
-# Usage: installers/build-debian-iso.sh INSTALL_SH OUTPUT_ISO
-#   INSTALL_SH  the desktop setup, from fetch-setup.sh
+# Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
@@ -23,7 +22,7 @@
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
 # Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
 # it used and nothing else, so the image is the one a build without the folder makes.
-# Needs curl, gpg, gpgv, xorriso, cpio, gzip, jq, md5sum, sha256sum, apt and dpkg-deb.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, apt and dpkg-deb.
 set -euo pipefail
 
 readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
@@ -31,24 +30,20 @@ readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
 # it; the key itself is debian-cd-key.asc, beside this script.
 readonly cd_key_fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
 readonly title='Install Tare'
-# What the image carries of the setup's own downloads. The shell tools, as install.sh asks GitHub
-# for them: the maker's repository, and the pattern of the one file of its latest release, for amd64.
-readonly release_tools=('koalaman/shellcheck \.linux\.x86_64\.tar\.gz$'
-	'BurntSushi/ripgrep -x86_64-unknown-linux-musl\.tar\.gz$' 'mvdan/sh _linux_amd64$'
-	'rhysd/actionlint _linux_amd64\.tar\.gz$')
 # GNOME's extensions, the ones install.sh installs.
 readonly extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Bluetooth-Battery-Meter@maniacx.github.com
-	hidetopbar@mathieu.bidon.ca no-overview@fthx Vitals@CoreCoding.com)
+	hidetopbar@mathieu.bidon.ca no-overview@fthx)
 # The package pool's packages besides the ones the installer's own lists give (the base system, the standard
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
-# setup's image part installs. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+# setup, install.sh, installs. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl git gh make tar gzip gnupg firefox flatpak packagekit fwupd plymouth
-	plymouth-themes gnome-session gnome-software gnome-software-plugin-flatpak gnome-shell-extension-manager
-	gnome-themes-extra libjxl-tools dconf-cli)
+readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship patch firefox
+	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
+	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
+	gnome-themes-extra plymouth plymouth-themes dconf-cli)
 readonly bios_packages=(grub-pc)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
@@ -80,11 +75,10 @@ apt_progress() {
 	fi
 }
 
-(($# == 2)) || fail "usage: $0 INSTALL_SH OUTPUT_ISO"
-install_sh=$1 output=$2
-[[ -s $install_sh ]] || fail "$install_sh is missing or empty."
+(($# == 1)) || fail "usage: $0 OUTPUT_ISO"
+output=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip jq md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb; do
+for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -158,8 +152,7 @@ module_kernels=$(sed -n 's#^.*/[^/_]*-modules-\([^/_]*\)-di_[^/]*\.udeb$#\1#p' "
 # The answers and the three scripts, added to each initrd as a cpio archive of their own, owned by root.
 mkdir -p "$work/payload/tare"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
-cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$work/payload/tare/"
-cp "$install_sh" "$work/payload/tare/install.sh"
+cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$here/install.sh" "$work/payload/tare/"
 # With them, Tare's mark for the new system's boot screen, which debian-late.sh makes a Plymouth theme with.
 cp "$here/../logos/tare-boot.png" "$work/payload/tare/"
 files=(preseed.cfg tare tare/debian-hooks.sh tare/debian-late.sh tare/install.sh
@@ -266,49 +259,25 @@ replace /isolinux/gtk.cfg 'vga=788' 'vga=791'
 replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
 # The setup's own downloads, made now and put on the image in /tare/downloads, so that an install
-# takes them from there and not from the network: the shell tools, the prompt, GNOME's extensions, two
-# repositories' keys and the Flatpak remotes, some 20 MB.
-# Each file is named by the SHA-256 of its address, which is how install.sh looks for it; index.txt lists
-# them. They are today's releases, as "latest" names them now: GitHub's answer to that is saved too. An address
-# that is not here, or has changed since, is downloaded by the install as ever. The signing keys of the package
-# repositories and the files of the Flatpak remotes are here too: the scripts check each key's fingerprint, as
-# they do a key they download, so one that is replaced since stops the install the same way.
-# GH_TOKEN, when set, goes to api.github.com alone: without a login it allows 60 requests an hour per IP.
-stage "Downloading the setup's files: shell tools, prompt, keys and Flatpak remotes"
+# takes them from there and not from the network: the signing keys of the package repositories, the files of the
+# Flatpak remotes and GNOME's extensions. Each file is named by the SHA-256 of its address, which is how install.sh
+# looks for it; index.txt lists them. An address that is not here is downloaded by the install as ever. The scripts
+# check each key's fingerprint, as they do that of a key they download.
+stage "Downloading the setup's files: keys and Flatpak remotes"
 mkdir "$work/downloads"
 save() {
-	local name config=''
+	local name
 	name=$(printf '%s' "$1" | sha256sum)
-	saved=$work/downloads/${name%% *}
-	[[ $1 != https://api.github.com/* || -z ${GH_TOKEN:-} ]] || config="header = \"Authorization: Bearer $GH_TOKEN\""
-	# The token goes to curl on stdin (-K -), so other users cannot read it from the process list.
-	curl -fsSL --proto '=https' --retry 3 -K - -o "$saved" "$1" <<<"$config" || return 1
+	curl -fsSL --proto '=https' --retry 3 -o "$work/downloads/${name%% *}" "$1" || return 1
 	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
 }
-# jq and Starship, each with the checksum its step checks it against; the keys of the package repositories of
-# Mozilla, GitHub, Microsoft (VS Code) and Anthropic (Claude Desktop); and the files of the two Flatpak remotes.
-starship=https://github.com/starship/starship/releases/latest/download/starship-x86_64-unknown-linux-musl.tar.gz
-for url in https://github.com/jqlang/jq/releases/latest/download/sha256sum.txt \
-	https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64 "$starship.sha256" "$starship" \
-	https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-	https://packages.microsoft.com/keys/microsoft.asc https://downloads.claude.ai/claude-desktop/key.asc \
-	https://dl.flathub.org/repo/flathub.flatpakrepo https://dl.flatpark.org/flatpark.flatpakrepo; do
+# The keys of the package repositories of Mozilla, GitHub and Microsoft (VS Code), and the two Flatpak remotes.
+for url in https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	https://packages.microsoft.com/keys/microsoft.asc https://dl.flathub.org/repo/flathub.flatpakrepo \
+	https://dl.flatpark.org/flatpark.flatpakrepo; do
 	save "$url" || fail "Unable to download $url."
 done
-# The tools install.sh takes from each maker's latest release: GitHub's list of that release, and
-# the one file of it that the script picks, checked against the list's SHA-256 as the script checks it.
-for tool in "${release_tools[@]}"; do
-	url=https://api.github.com/repos/${tool%% *}/releases/latest
-	save "$url" || fail "Unable to download $url."
-	asset=$(jq -er --arg pattern "${tool#* }" '[.assets[] | select(.name | test($pattern))] |
-		if length == 1 then .[0] | [.browser_download_url, .digest] | @tsv
-		else error("expected one matching release asset") end' "$saved") ||
-		fail "The latest release of ${tool%% *} does not have one file that matches ${tool#* }."
-	IFS=$'\t' read -r url digest <<<"$asset"
-	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub did not provide a SHA-256 digest for ${tool%% *}."
-	save "$url" || fail "Unable to download $url."
-	[[ $(sha256sum <"$saved") == "${digest#sha256:}  -" ]] || fail "$url does not match GitHub's SHA-256 digest."
-done
+
 ### The package pool
 # The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror
 # has them while the image is built, in /pool beside the installer's own, with an index of their own in

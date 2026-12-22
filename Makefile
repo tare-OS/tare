@@ -1,10 +1,8 @@
-.PHONY: help check test fetch-setup setup iso boot-test install-test
+.PHONY: help check test setup iso boot-test install-test
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
-# The release of the desktop setup, install.sh, that the image carries.
-include versions.env
 SHELL_FILES := $(wildcard installers/*.sh tests/*.sh) test
 
 # The status tag, coloured only on a terminal and never with NO_COLOR set.
@@ -29,11 +27,6 @@ check: ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
 test: ## Run every test
 	@bash test
 
-# SETUP=FILE takes that install.sh in place of the pinned release's, here and in make iso and install-test.
-fetch-setup: ## Get the desktop setup for the image, dist/install.sh, from the release in versions.env
-	@SETUP=$(SETUP) installers/fetch-setup.sh dist/install.sh
-	@echo ' $(ok) dist/install.sh: the desktop setup $(if $(SETUP),from $(SETUP),$(SETUP_VERSION))'
-
 # What make iso, make boot-test and make install-test need, from apt: xorriso and the tools the image is built
 # with, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
 # machine's saved states) to start it.
@@ -48,8 +41,8 @@ setup: ## Install what make iso, boot-test and install-test need (xorriso, QEMU,
 # The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
 CACHE ?= dist/cache
 
-iso: check test fetch-setup ## Build the installer image for Debian testing, dist/tare-amd64.iso
-	@TARE_CACHE=$(CACHE) installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+iso: check test ## Build the installer image for Debian testing, dist/tare-amd64.iso
+	@TARE_CACHE=$(CACHE) installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
 
@@ -57,11 +50,10 @@ boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMW
 	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)
 	@echo ' $(ok) dist/boot-test: the menu and the installer, as the image shows them'
 
-# FIRMWARE=uefi in place of a BIOS; FILES=tree for this tree's answers and scripts in place of the image's, with
-# the install.sh of make fetch-setup; SAVE=late (or connect, network, packages) to save the machine before that step,
+# FIRMWARE=uefi in place of a BIOS; FILES=tree for this tree's answers and scripts in place of the image's;
+# SAVE=late (or connect, network, packages) to save the machine before that step,
 # and FROM=late to go on from it.
-install-test: fetch-setup ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
-	@TARE_TEST_FILES=$(FILES) TARE_TEST_SETUP=$(if $(FILES),dist/install.sh) \
-		TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
+install-test: ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
+	@TARE_TEST_FILES=$(FILES) TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
 		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'

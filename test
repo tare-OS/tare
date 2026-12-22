@@ -18,8 +18,7 @@ failed_check() {
 trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
 # Keep the developer's own settings out of the checks. Under make test, the make variables would
 # turn the tests' own make runs into sub-makes that print "Entering directory".
-unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP CLAUDE_CONFIG_DIR CODEX_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR GOBIN GOPATH \
-	"${!LINUX_TOOLBOX_@}" "${!TARE_@}" "${!SETUP@}"
+unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR "${!TARE_@}"
 
 pass() {
 	printf ' %s %s\n' "$ok_tag" "$1"
@@ -29,8 +28,11 @@ pass() {
 # The tests themselves.
 # shellcheck source=tests/iso.sh
 source tests/iso.sh
+# shellcheck source=tests/setup.sh
+source tests/setup.sh
 
-all_tests=(test_tare_names test_fetch_setup test_lint_tools test_debian_install test_debian_iso test_debian_boot test_debian_trial)
+all_tests=(test_tare_names test_lint_tools test_setup test_setup_failures test_setup_downloads test_setup_shell test_setup_theme
+	test_setup_dhruva test_setup_icons test_debian_install test_debian_iso test_debian_boot test_debian_trial)
 # With no argument every test runs; with the names of tests, those.
 (($#)) || set -- "${all_tests[@]}"
 tests=()

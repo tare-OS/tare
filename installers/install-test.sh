@@ -17,9 +17,9 @@
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
-# TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh and debian-late.sh from beside this script,
-#   and tare-boot.png from logos, in place of the image's: a change to any of them is tried without building the
-#   image again. TARE_TEST_SETUP=FILE is then required: the install.sh to use, from fetch-setup.sh.
+# TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
+#   script, and tare-boot.png from logos, in place of the image's: a change to any of them is tried without building the
+#   image again.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -51,9 +51,6 @@ for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 done
 files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
-setup=${TARE_TEST_SETUP:-}
-[[ $files == image || -f $setup ]] ||
-	fail 'TARE_TEST_SETUP names no install.sh: make install-test FILES=tree sets it.'
 for step in $save $from; do
 	[[ " $steps " == *" $step "* ]] || fail "No step named $step to save the machine before: ${steps// /, }."
 done
@@ -156,10 +153,9 @@ prepare() {
 	cat "$work/initrd.gz" "$work/add.gz" >"$out/initrd.gz"
 }
 
-# This tree's scripts, into the folder given: debian-late.sh and the mark, with the setup's install.sh.
+# This tree's scripts, into the folder given: debian-late.sh, install.sh and the mark.
 tree_files() {
-	cp "$here/debian-late.sh" "$here/../logos/tare-boot.png" "$1/"
-	cp "$setup" "$1/install.sh"
+	cp "$here/debian-late.sh" "$here/install.sh" "$here/../logos/tare-boot.png" "$1/"
 }
 
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
