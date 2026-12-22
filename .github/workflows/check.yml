@@ -22,25 +22,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The check tools come from linux-toolbox's own script, at the release the image carries (versions.env).
-      - name: Read the toolbox's version
-        id: toolbox
-        run: sed -n 's/^TOOLBOX_VERSION=/version=/p' versions.env >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: mordilloSan/linux-toolbox
-          ref: ${{ steps.toolbox.outputs.version }}
-          path: .toolbox
-          persist-credentials: false
+      # The versions and their checksums are in the script.
       - name: Install check tools
-        # The script asks GitHub's API for each tool's latest release. Without a token the runner's IP, which
-        # other jobs share, gets 60 requests an hour, and a run that comes after they are spent fails with 403.
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          LINUX_TOOLBOX_BIN_DIR="$RUNNER_TEMP" bash .toolbox/common/install-shell-tools.sh
-          rm -rf .toolbox
-          printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          tests/install-lint-tools.sh "$RUNNER_TEMP/bin"
+          printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check syntax and style
         run: make check
       # A pseudo-terminal whose input never ends: a prompt that ignores non-interactive mode hangs and fails the step.

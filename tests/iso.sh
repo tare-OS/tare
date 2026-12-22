@@ -69,6 +69,30 @@ EOF
 	pass 'the toolbox from its pinned release, or from TOOLBOX'
 }
 
+# The tools make check runs, for a machine that has none: a download that is not the pinned one stops it before
+# anything is installed. curl is a stand-in that gives another file. The Check workflow runs it for real.
+test_lint_tools() {
+	local root="$test_dir/lint-tools"
+	mkdir -p "$root/bin"
+	cat >"$root/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$MOCK_LOG"
+while (($#)); do
+	[[ $1 != -o ]] || echo another >"$2"
+	shift
+done
+EOF
+	chmod +x "$root/bin/curl"
+	if env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" bash tests/install-lint-tools.sh "$root/tools" 2>"$root/err"; then
+		return 1
+	fi
+	grep -Eqx 'install-lint-tools: [^ ]+ does not match its SHA-256\.' "$root/err"
+	[[ $(wc -l <"$root/log") == 1 && ! -e $root/tools ]]
+	if bash tests/install-lint-tools.sh 2>"$root/err"; then return 1; fi
+	grep -Fqx 'install-lint-tools: usage: tests/install-lint-tools.sh DIR' "$root/err"
+	pass 'lint tools: another file than the pinned one refused, nothing installed'
+}
+
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
 # stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
