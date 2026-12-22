@@ -259,6 +259,7 @@ The install test's Secure Boot mode (`installers/install-test.sh ISO OUT_DIR sec
 - With both taken away, the machine starts from the entry `tare` (the firmware's `BootCurrent`) to the login screen, with Secure Boot on. The only menu file on the EFI partition is then `/EFI/tare/grub.cfg`: the signed loader reads the one of the folder it was started from.
 - After GRUB's package is set up again, as an update of it does, there is still no `/EFI/debian`, and the machine starts the same way.
 - The installer also fills the removable path, `/EFI/BOOT`, with shim and the loader and no menu file. It stays, and the machine did not start from it.
+- A computer that has lost its entries starts from `/EFI/BOOT`. That works, with Secure Boot on too: shim's fallback there reads `/EFI/tare/BOOTX64.CSV`, makes an entry that points into `/EFI/tare`, puts it first and starts Tare from it. The entry it makes is named `debian`, because that file is Debian's and `grub-install` writes it again at every run. This is accepted (the owner, 2026-12-22): on that one path the firmware's menu says `debian`, and everything else says Tare. The next update of GRUB adds the entry `tare` again, and the one named `debian` stays beside it.
 
 Proposed here, to correct if wrong:
 
