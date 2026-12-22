@@ -33,7 +33,10 @@ if [[ -n ${TOOLBOX:-} ]]; then
 	cp -- "$TOOLBOX" "$new"
 	printf 'fetch-toolbox: %s is %s, not the pinned release\n' "$out" "$TOOLBOX"
 else
-	repo=$(setting TOOLBOX_REPO) version=$(setting TOOLBOX_VERSION) sum=$(setting TOOLBOX_SHA256)
+	# One to a line: a line with several stops only when the last of them fails.
+	repo=$(setting TOOLBOX_REPO)
+	version=$(setting TOOLBOX_VERSION)
+	sum=$(setting TOOLBOX_SHA256)
 	url=https://github.com/$repo/releases/download/$version/install.sh
 	curl -fsSL --proto '=https' --retry 3 -o "$new" "$url" || fail "Unable to download $url."
 	[[ $(sha256sum <"$new") == "$sum  -" ]] ||

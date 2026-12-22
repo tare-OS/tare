@@ -54,9 +54,17 @@ EOF
 	# TOOLBOX names a file: it is taken with no download, and a missing one is an error, not the pinned release.
 	: >"$root/log"
 	"${run[@]}" TOOLBOX="$root/asset" bash installers/fetch-toolbox.sh "$root/local.sh"
-	cmp -s "$root/asset" "$root/local.sh" && [[ ! -s $root/log ]]
+	cmp -s "$root/asset" "$root/local.sh"
+	[[ ! -s $root/log ]]
 	if "${run[@]}" TOOLBOX="$root/missing" bash installers/fetch-toolbox.sh "$root/none.sh" 2>"$root/err"; then return 1; fi
 	grep -Fqx "fetch-toolbox: $root/missing is not a file." "$root/err"
+	[[ ! -e $root/none.sh && ! -s $root/log ]]
+	# A versions.env that names no repository: that is the one message, and nothing is downloaded.
+	mkdir -p "$root/tree/installers"
+	cp installers/fetch-toolbox.sh "$root/tree/installers/"
+	printf '%s\n' TOOLBOX_VERSION=v9.9.9 TOOLBOX_SHA256=0000 >"$root/tree/versions.env"
+	if "${run[@]:0:4}" bash "$root/tree/installers/fetch-toolbox.sh" "$root/none.sh" 2>"$root/err"; then return 1; fi
+	[[ $(<"$root/err") == 'fetch-toolbox: TOOLBOX_REPO is not set in versions.env.' ]]
 	[[ ! -e $root/none.sh && ! -s $root/log ]]
 	pass 'the toolbox from its pinned release, or from TOOLBOX'
 }
@@ -191,7 +199,7 @@ EOF
 	fi
 	grep -q '^logger -t linux-toolbox No package list' "$root/log"
 	[[ ! -e $root/target/etc/apt/preferences.d/linux-toolbox-disc.pref ]]
-	# Network: Debian's own images are left alone, and keep the mirror the answers turn on. The toolbox's image,
+	# Network: Debian's own images are left alone, and keep the mirror the answers turn on. Tare's image,
 	# with a package pool, installs from the disc alone: the mirror is turned off, and the security and release
 	# updates with it, without a look at the network.
 	: >"$root/log"
@@ -216,7 +224,7 @@ EOF
 	if grep -q '^wget' "$root/log"; then
 		return 1
 	fi
-	# From the toolbox's image, with Wi-Fi and no cable: the question, new each time, and its answer. Without a
+	# From Tare's image, with Wi-Fi and no cable: the question, new each time, and its answer. Without a
 	# network, the installer's network step is told to set none up; with one, to go on as ever.
 	: >"$root/log"
 	# shellcheck disable=SC2086
@@ -436,7 +444,7 @@ test_debian_install() {
 		'debian-hooks.sh early') "$root/log"
 	rm -r "$root/image" "$root/log"
 	grep -Fqx 'd-i preseed/late_command string sh /linux-toolbox/debian-hooks.sh late' installers/debian-preseed.cfg
-	# Once the network is set up, before partitioning: the toolbox's image turns the mirror off. With Debian's own
+	# Once the network is set up, before partitioning: Tare's image turns the mirror off. With Debian's own
 	# image and no network at all, the install goes on without the mirror and does not ask.
 	grep -Fqx 'd-i partman/early_command string sh /linux-toolbox/debian-hooks.sh network' installers/debian-preseed.cfg
 	grep -Fqx 'd-i apt-setup/no_mirror boolean true' installers/debian-preseed.cfg
