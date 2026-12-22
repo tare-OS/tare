@@ -14,3 +14,13 @@ Description: apt source of Tare's packages, and its key
  Tare is a GNOME desktop built on Debian testing. This package has the address
  of Tare's package repository and the public key that signs it, so that Tare's
  own packages are updated with the rest of the system.
+
+Package: tare-release
+Architecture: all
+Depends: ${misc:Depends}
+Description: Tare's name for the system
+ Tare is a GNOME desktop built on Debian testing. This package gives the
+ system its name: the file that programs read it from, the text at the
+ console's login, the vendor that dpkg reports, and the name of GRUB, the boot
+ loader. Debian's own files are moved aside, and come back when the package is
+ removed.

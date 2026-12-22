@@ -6,3 +6,7 @@
 # xz, which Debian's own packages use: dpkg on Ubuntu, where a release is built, would take zstd.
 override_dh_builddeb:
 	dh_builddeb -- -Zxz
+
+# dpkg's vendor file is named for the vendor alone, tare, and dh_install does not rename.
+execute_after_dh_install:
+	install -D -m 644 release/origins-tare debian/tare-release/etc/dpkg/origins/tare

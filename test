@@ -35,7 +35,7 @@ source tests/packages.sh
 
 all_tests=(test_tare_names test_lint_tools test_setup test_setup_failures test_setup_downloads test_setup_shell test_setup_theme
 	test_setup_tare_icons test_setup_dhruva test_setup_overview test_setup_icons test_debian_install test_debian_iso test_debian_boot test_debian_trial
-	test_packages_keyring)
+	test_packages_keyring test_packages_release test_packages_grub_name)
 # With no argument every test runs; with the names of tests, those.
 (($#)) || set -- "${all_tests[@]}"
 tests=()

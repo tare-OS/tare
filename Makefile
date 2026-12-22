@@ -3,8 +3,9 @@
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
-# The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like.
-SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) test
+# The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like; grub-name is one they run.
+SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
+	packages/release/grub-name test
 
 # The status tag, coloured only on a terminal and never with NO_COLOR set.
 ifeq ($(NO_COLOR)$(if $(MAKE_TERMOUT),,plain),)
