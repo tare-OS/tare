@@ -1,9 +1,10 @@
-.PHONY: help check test setup iso boot-test install-test
+.PHONY: help check test setup packages iso boot-test install-test
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
-SHELL_FILES := $(wildcard installers/*.sh tests/*.sh) test
+# The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like.
+SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) test
 
 # The status tag, coloured only on a terminal and never with NO_COLOR set.
 ifeq ($(NO_COLOR)$(if $(MAKE_TERMOUT),,plain),)
@@ -27,16 +28,25 @@ check: ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
 test: ## Run every test
 	@bash test
 
-# What make iso, make boot-test and make install-test need, from apt: xorriso and the tools the image is built
-# with, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
+# What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
+# the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
 # machine's saved states) to start it.
-SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm
+SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
+	debhelper dpkg-dev fakeroot lintian librsvg2-bin
 
-setup: ## Install what make iso, boot-test and install-test need (xorriso, QEMU, OVMF), with apt
+setup: ## Install what make test, packages, iso, boot-test and install-test need (debhelper, xorriso, QEMU, OVMF), with apt
 	@command -v apt-get >/dev/null || { echo 'make setup needs apt (Debian, Ubuntu and their derivatives).' >&2; exit 1; }
 	@sudo apt-get install -y --no-install-recommends $(SETUP_PACKAGES)
 	@echo ' $(ok) setup: $(SETUP_PACKAGES)'
 	@[ -w /dev/kvm ] || echo ' /dev/kvm is not yours to use: make boot-test will emulate the processor, which is slow. Add yourself to the kvm group and log in again.'
+
+# The version the packages get: make packages TARE_VERSION=0.1.0.
+TARE_VERSION ?= 0~dev
+
+packages: ## Build Tare's own packages, dist/packages/*.deb
+	@rm -rf dist/packages
+	@packages/build.sh '$(TARE_VERSION)' dist/packages
+	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
 # The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
 CACHE ?= dist/cache

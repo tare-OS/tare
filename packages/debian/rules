@@ -1,0 +1,8 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+# xz, which Debian's own packages use: dpkg on Ubuntu, where a release is built, would take zstd.
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

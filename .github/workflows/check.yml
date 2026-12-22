@@ -29,6 +29,28 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check syntax and style
         run: make check
+      # The tests build Tare's packages.
+      - name: Install the package tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends debhelper dpkg-dev fakeroot lintian librsvg2-bin
       # A pseudo-terminal whose input never ends: a prompt that ignores non-interactive mode hangs and fails the step.
       - name: Test the image's scripts
         run: timeout 300 script -qec 'make test' /dev/null < <(sleep 600)
+
+  packages:
+    name: Debian packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the package tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends debhelper dpkg-dev fakeroot lintian librsvg2-bin
+      - name: Build the packages
+        run: packages/build.sh 0.1.0~check "$RUNNER_TEMP/packages"
+      - name: Check them with lintian
+        run: lintian --fail-on error "$RUNNER_TEMP"/packages/*.deb

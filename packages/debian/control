@@ -1,0 +1,16 @@
+Source: tare
+Section: misc
+Priority: optional
+Maintainer: Miguel Mariz <mordilloSan@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/tare-OS/tare
+
+Package: tare-archive-keyring
+Architecture: all
+Depends: ${misc:Depends}
+Description: apt source of Tare's packages, and its key
+ Tare is a GNOME desktop built on Debian testing. This package has the address
+ of Tare's package repository and the public key that signs it, so that Tare's
+ own packages are updated with the rest of the system.
