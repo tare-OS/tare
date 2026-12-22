@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tare: build the installer image for Debian testing with the toolbox's answers inside it. It is the
+# Tare: build the installer image for Debian testing with Tare's answers inside it. It is the
 # netinst image of Debian's stable release, whose installer is released as one tested piece, with
 # debian-preseed.cfg as the installer's own answers (preseed.cfg in both of its initrds, read before the network
 # starts), debian-hooks.sh, debian-late.sh and install.sh beside it in /linux-toolbox, and boot menus that name
-# the toolbox. In place of the stable release's packages the image has those of the new system (the package
+# Tare. In place of the stable release's packages the image has those of the new system (the package
 # pool, below), so the installer takes all of it from the image, with no mirror. The graphical installer gets GNOME's
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the

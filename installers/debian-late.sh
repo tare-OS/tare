@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tare: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
-# late), as root inside the new system, with the release's install.sh beside it in /tmp. Before it installs the
+# late), as root inside the new system, with linux-toolbox's install.sh beside it in /tmp. Before it installs the
 # software, the installer asks it for GNOME's packages without the apps the toolbox leaves out (debian-hooks.sh
 # packages): debian-late.sh packages.
 set -eu
@@ -637,21 +637,21 @@ done
 numlock='[org/gnome/desktop/peripherals/keyboard]
 numlock-state=true'
 mkdir -p /etc/dconf/db/linux_toolbox.d /etc/dconf/profile
-printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
+printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
 	>/etc/dconf/db/linux_toolbox.d/10-numlock
 # Power, beside it: the screen blanks after 15 minutes idle, not GNOME's 5, and the computer does not suspend by
 # itself while plugged in. On battery it still suspends after 15 minutes, GNOME's own default. The login screen
 # does not suspend on mains power either, so a computer left there stays reachable.
 no_ac_suspend='[org/gnome/settings-daemon/plugins/power]
 sleep-inactive-ac-type='"'nothing'"
-printf '%s\n' '# Written by linux-toolbox (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
+printf '%s\n' '# Written by Tare (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
 	'# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' "$no_ac_suspend" \
 	>/etc/dconf/db/linux_toolbox.d/20-power
 [ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
 grep -Fqx system-db:linux_toolbox /etc/dconf/profile/user || echo system-db:linux_toolbox >>/etc/dconf/profile/user
 ! command -v dconf >/dev/null || dconf update /etc/dconf/db
 if [ -d /usr/share/gdm/dconf ]; then
-	printf '%s\n' '# Written by linux-toolbox (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
+	printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
 		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-linux-toolbox
 fi
 
@@ -676,7 +676,7 @@ if [ -s "$boot_mark" ]; then
 		cp "$themes"/spinner/*.png "$themes/tare/"
 		install -m 644 "$boot_mark" "$themes/tare/watermark.png"
 		cat >"$themes/tare/tare.plymouth" <<EOF
-# Written by linux-toolbox (debian-late.sh): Plymouth's spinner with Tare's mark.
+# Written by Tare (debian-late.sh): Plymouth's spinner with Tare's mark.
 [Plymouth Theme]
 Name=Tare
 Description=Plymouth's spinner with Tare's mark
@@ -740,7 +740,7 @@ EOF
 	rm -f "$boot_mark"
 fi
 
-# The toolbox, from the release's install.sh: its image part, as root. That is the system part of the items below,
+# The toolbox, from its install.sh: its image part, as root. That is the system part of the items below,
 # with their settings (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login
 # or the first start to do. The other items, and Git setup, wait for a run of install.sh by hand: VS Code and
 # Claude Desktop among them, or Software Next, which needs the network and cannot install inside the installer.
