@@ -1,0 +1,7 @@
+# Written by Tare (tare-desktop-settings): screen blank after 15 minutes, no suspend when plugged in.
+# Your own setting wins.
+[org/gnome/desktop/session]
+idle-delay=uint32 900
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'

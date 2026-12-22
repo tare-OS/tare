@@ -1,5 +1,6 @@
 #!/usr/bin/make -f
 
+# dh also switches the user service of tare-desktop-settings on, for every user (dh_installsystemduser).
 %:
 	dh $@
 
@@ -7,6 +8,10 @@
 override_dh_builddeb:
 	dh_builddeb -- -Zxz
 
-# dpkg's vendor file is named for the vendor alone, tare, and dh_install does not rename.
+# The files that have another name on the computer than here, since dh_install does not rename: dpkg's vendor file,
+# which is named for the vendor alone, the settings of the login screen, and apt's setting, which /etc links to.
+settings := debian/tare-desktop-settings/usr/share
 execute_after_dh_install:
 	install -D -m 644 release/origins-tare debian/tare-release/etc/dpkg/origins/tare
+	install -D -m 644 settings/gdm-95-tare $(settings)/gdm/dconf/95-tare
+	install -D -m 644 settings/60tare-png-catalog-icons $(settings)/tare/apt-png-catalog-icons.conf

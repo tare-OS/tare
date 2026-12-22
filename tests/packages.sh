@@ -845,3 +845,110 @@ EOF
 	cmp "$fs/usr/share/backgrounds/tare/tare-wallpaper.svg" "$root/repo/logos/tare-wallpaper.svg"
 	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }
+
+# install_sh_extensions: the extensions that install.sh downloads, as a list of GNOME's settings has them.
+install_sh_extensions() {
+	sed -n '/^extensions=(/,/)$/p' installers/install.sh | sed 's/^extensions=(//; s/)$//' | xargs printf "'%s', " |
+		sed 's/, $//'
+}
+
+# systemd_stand_in DIR: deb-systemd-helper for PATH, in DIR: Debian's own, which makes the links of a service that is
+# switched on, in the folder DPKG_ROOT alone. With no DPKG_ROOT, which would be this computer, it does nothing and
+# fails. deb-systemd-invoke, which talks to the users' running systemd, is not there at all.
+systemd_stand_in() {
+	cat >"$1/deb-systemd-helper" <<EOF
+#!/bin/sh
+if [ -z "\$DPKG_ROOT" ]; then
+	echo 'deb-systemd-helper: the tests run this in a throwaway folder only' >&2
+	exit 64
+fi
+exec '$(type -P deb-systemd-helper)' "\$@"
+EOF
+	chmod +x "$1/deb-systemd-helper"
+}
+
+# The desktop's settings that are the same on every computer: where each file is, that programs which read /etc find
+# it there, and what an update does to a file or a service the person took away.
+test_packages_settings_files() {
+	local root="$test_dir/packages-settings" fs tools settings link name service=usr/lib/systemd/user/gtk3-theme-auto.service
+	local wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service
+	fs=$root/files tools=$root/tools
+	mkdir -p "$root"
+	build_packages
+	settings=$test_dir/packages/tare-desktop-settings_0.1.0~test_all.deb
+	dpkg-deb -x "$settings" "$fs"
+	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
+	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
+	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-png-catalog-icons ./etc/dconf/db/tare.d/10-numlock \
+		./etc/dconf/db/tare.d/20-power ./etc/dconf/db/tare.d/30-extensions ./etc/dconf/db/tare.d/40-look \
+		./etc/default/grub.d/tare-boot.cfg ./etc/skel/.config/gtk-4.0/gtk.css "./$service" \
+		./usr/libexec/tare/gtk3-theme-auto ./usr/libexec/tare/png-catalog-icons \
+		./usr/share/doc/tare-desktop-settings/changelog.gz ./usr/share/doc/tare-desktop-settings/copyright \
+		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings \
+		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
+		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
+		./usr/share/tare/dconf/40-look ./usr/share/tare/install.sh \
+		./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
+	# Two plain files in /etc; every other entry there is a link into /usr/share/tare that resolves.
+	diff -u <(printf '%s\n' etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css) \
+		<(cd "$fs" && find etc -type f | LC_ALL=C sort)
+	diff -u <(printf '%s\n' /etc/default/grub.d/tare-boot.cfg /etc/skel/.config/gtk-4.0/gtk.css) \
+		<(dpkg-deb --info "$settings" conffiles | LC_ALL=C sort)
+	while IFS= read -r link; do
+		[[ $(readlink "$fs/$link") == /usr/share/tare/* && -f $(in_fs "/$link") ]]
+	done < <(cd "$fs" && find etc -type l)
+	for name in 10-numlock 20-power 30-extensions 40-look; do
+		[[ $(readlink "$fs/etc/dconf/db/tare.d/$name") == "/usr/share/tare/dconf/$name" ]]
+	done
+	[[ $(readlink "$fs/etc/apt/apt.conf.d/60tare-png-catalog-icons") == /usr/share/tare/apt-png-catalog-icons.conf ]]
+	[[ -x $fs/usr/libexec/tare/png-catalog-icons && -x $fs/usr/libexec/tare/gtk3-theme-auto ]]
+	# Nothing still points at the scripts' old places. The packaged install.sh is left out: it has them for as long as
+	# it writes these files itself.
+	if grep -rI --exclude=install.sh '/usr/local/libexec/tare\|/usr/local/share/tare\|/etc/tare/' "$fs"; then return 1; fi
+	grep -Fqx 'rules=/var/lib/tare' "$fs/usr/libexec/tare/gtk3-theme-auto"
+	grep -Fq 'STARSHIP_CONFIG=/usr/share/tare/starship.toml' "$fs/usr/share/tare/bashrc"
+	grep -Fqx 'ExecStart=/usr/libexec/tare/gtk3-theme-auto' "$fs/$service"
+	# apt reads its setting, which runs the package's program.
+	mkdir "$root/apt"
+	ln -s "$fs/usr/share/tare/apt-png-catalog-icons.conf" "$root/apt/60tare-png-catalog-icons"
+	printf '%s\n' "Dir::Etc::parts \"$root/apt\";" 'Dir::Etc::main "/dev/null";' >"$root/apt.conf"
+	APT_CONFIG=$root/apt.conf apt-config dump --format '%v%n' APT::Update::Post-Invoke-Success |
+		grep -Fqx 'if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi'
+	# GNOME's defaults, as dconf reads them, with none of those that depend on the computer.
+	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
+	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
+	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
+	# The package's list of extensions is the one install.sh downloads.
+	[[ $(install_sh_extensions) == "'dhruva@narkagni', "* ]]
+	[[ $(sed -n 's/^enabled-extensions=//p' "$fs/usr/share/tare/dconf/30-extensions") == "[$(install_sh_extensions)]" ]]
+	cmp "$fs/usr/share/tare/install.sh" installers/install.sh
+
+	# Installed, the service is on for every user.
+	fs=$root/fs
+	dpkg_tools "$tools"
+	systemd_stand_in "$tools"
+	mkdir -p "$fs/var/lib/dpkg"
+	dpkg_in --force-depends -i "$settings"
+	if grep -F 'not found' "$fs.err"; then return 1; fi
+	[[ $(readlink "$fs/$wanted") == "/$service" ]]
+	# A deleted tare-boot.cfg stays deleted through an update, a gtk.css for new accounts that was changed stays as it
+	# is, without a question, which nobody is there to answer, and the service stays off for who switched it off.
+	rm "${fs:?}/etc/default/grub.d/tare-boot.cfg" "${fs:?}/${wanted:?}"
+	echo '/* mine */' >"$fs/etc/skel/.config/gtk-4.0/gtk.css"
+	dpkg_in --force-depends -i "$settings" </dev/null
+	[[ ! -e $fs/etc/default/grub.d/tare-boot.cfg && ! -L $fs/$wanted ]]
+	[[ $(<"$fs/etc/skel/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
+	# Installed anew, all is back; removed, the two plain files stay until the package is purged.
+	dpkg_in -P tare-desktop-settings
+	dpkg_in --force-depends -i "$settings"
+	[[ -e $fs/etc/default/grub.d/tare-boot.cfg && -L $fs/$wanted ]]
+	cmp "$fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/files/etc/skel/.config/gtk-4.0/gtk.css"
+	dpkg_in -r tare-desktop-settings
+	diff -u <(printf '%s\n' etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css) \
+		<(cd "$fs" && find etc -type f | LC_ALL=C sort)
+	dpkg_in -P tare-desktop-settings
+	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*') ]]
+	dpkg_in --audit
+	[[ ! -s $fs.log && ! -s $fs.err ]]
+	pass "The desktop's settings: each file in its place, links in /etc that resolve, and what was taken away left so"
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=GTK 3 apps and Tare's icons follow GNOME's light or dark style and accent colour
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/libexec/tare/gtk3-theme-auto
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

@@ -142,13 +142,13 @@ One rule decides what goes where. A file that is the same on every computer is i
 - The shell's settings and the prompt's (today `/etc/tare/bashrc` and `/etc/tare/starship.toml`).
 - The program that makes the app catalogue's icons PNG, and the apt setting that runs it.
 - The program and the user service with which GTK 3 apps follow GNOME's style and accent colour. The service is in systemd's folder for packages, and is switched on for every user.
-- The window buttons of GTK 4 apps, for new accounts (`/etc/skel/.config/gtk-4.0/gtk.css`).
+- The window buttons of GTK 4 apps, for new accounts (`/etc/skel/.config/gtk-4.0/gtk.css`), as a plain file: see below.
 - `/etc/default/grub.d/tare-boot.cfg`, the hidden GRUB menu and the boot screen's kernel options.
 - `install.sh` itself, as `/usr/share/tare/install.sh`, in place of the copy in `/usr/local/share/tare`. Every computer then has the current setup, to run again by hand.
 
-**Where its files are.** In `/usr`: the files in `/usr/share/tare`, the programs in `/usr/libexec/tare`. A package may not have files in `/usr/local`. A plain file in `/etc` is a conffile: it stays when the package is removed, and stops getting updates once someone has edited it. So where a program reads only `/etc` (GNOME's defaults, apt's setting, the files of a new account), the package has a link there to its file, as `tare-release` does. Bash and Starship are pointed at `/usr/share/tare` itself.
+**Where its files are.** In `/usr`: the files in `/usr/share/tare`, the programs in `/usr/libexec/tare`. A package may not have files in `/usr/local`. A plain file in `/etc` is a conffile: it stays when the package is removed, and stops getting updates once someone has edited it. So where a program reads only `/etc` (GNOME's defaults, apt's setting), the package has a link there to its file, as `tare-release` does. Bash and Starship are pointed at `/usr/share/tare` itself.
 
-One file is plain on purpose, `tare-boot.cfg`: its own text says to delete it to undo it, and dpkg leaves a deleted conffile deleted. It stays after the package is removed, until it is purged.
+Two files are plain on purpose. `tare-boot.cfg`: its own text says to delete it to undo it, and dpkg leaves a deleted conffile deleted. It stays after the package is removed, until it is purged. And `gtk.css` in `/etc/skel`, the folder a new account's home is copied from: a link there would be copied as a link, and the new account would have a `gtk.css` it cannot edit, pointing into `/usr/share/tare`. As a plain file each new account gets a file of its own, as the first account does from `install.sh`. The owner chose this on 2026-12-22.
 
 **Made on the computer**, by one script of the package that can run any number of times:
 
@@ -223,7 +223,7 @@ The address is written in one file. While it is `apt.example.org`:
   - the settings package's script, run twice, changes nothing the second time, and removing the package takes away what it made;
   - in a throwaway dpkg folder, installing and updating a stand-in for LibreOffice makes its launcher anew;
   - under dpkg that script ends without an error when one of its parts fails, and with one when `install.sh` calls it;
-  - the settings package has one plain file in `/etc`, `tare-boot.cfg`.
+  - the settings package has two plain files in `/etc`, `tare-boot.cfg` and the `gtk.css` of `/etc/skel`.
 - **In a virtual machine** (`make install-test`, BIOS and UEFI):
   - the system says it is Tare, `dpkg --audit` is clean, and `vendor-logos` points to Tare's;
   - GRUB's menu names Tare;

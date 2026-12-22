@@ -1,0 +1,78 @@
+#!/bin/sh
+# Written by Tare (tare-desktop-settings): GTK 3 apps follow GNOME's light or dark style and its accent colour. The colour goes
+# into a file beside your gtk.css for GTK 3, which gets one line that asks for it the first time the accent is
+# another than blue. A GTK 3 app takes the colour when it starts; one in a Flatpak sandbox does not read these files.
+# Another GTK 3 theme than Adwaita is your own choice: it stays, and without the colour, whose rules are Adwaita's.
+# Tare's icons are one theme for each accent, and follow it too.
+rules=/var/lib/tare
+css_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
+import='@import url("tare-accent.css");'
+apply() {
+	case "$(gsettings get org.gnome.desktop.interface color-scheme)" in
+	"'prefer-dark'") theme=Adwaita-dark file=$rules/gtk3-accent-dark.css ;;
+	*) theme=Adwaita file=$rules/gtk3-accent.css ;;
+	esac
+	# GNOME's accent colours, as its GTK 4 apps draw them. Blue is the theme's own.
+	case "$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null)" in
+	"'teal'") colour='#2190a4' ;;
+	"'green'") colour='#3a944a' ;;
+	"'yellow'") colour='#c88800' ;;
+	"'orange'") colour='#ed5b00' ;;
+	"'red'") colour='#e62d42' ;;
+	"'pink'") colour='#d56199' ;;
+	"'purple'") colour='#9141ac' ;;
+	"'slate'") colour='#6f8396' ;;
+	*) colour= ;;
+	esac
+	case "$(gsettings get org.gnome.desktop.interface gtk-theme)" in
+	"'$theme'") ;;
+	"'Adwaita'" | "'Adwaita-dark'") gsettings set org.gnome.desktop.interface gtk-theme "$theme" ;;
+	*) colour= ;;
+	esac
+	if [ -n "$colour" ] && [ -f "$file" ]; then
+		text="/* Tare: GTK 3 apps in GNOME's accent colour; written again when it or the style changes */
+@import url(\"$file\");
+@define-color tare_accent $colour;"
+	elif [ -e "$css_dir/tare-accent.css" ]; then
+		text='/* Tare: GTK 3 apps in their own colour; written again when the accent colour or the GTK 3 theme changes */'
+	else
+		return 0
+	fi
+	[ "$(cat "$css_dir/tare-accent.css" 2>/dev/null)" = "$text" ] || {
+		mkdir -p "$css_dir"
+		printf '%s\n' "$text" >"$css_dir/tare-accent.css"
+	}
+	# GTK 3 reads gtk.css: its first line asks for that file, and the rest of it stays as it is.
+	[ -z "$colour" ] || grep -qxF "$import" "$css_dir/gtk.css" 2>/dev/null || {
+		rest=$(cat "$css_dir/gtk.css" 2>/dev/null)
+		printf '%s\n' "$import" ${rest:+"$rest"} >"$css_dir/gtk.css"
+	}
+}
+# Another icon theme is your own choice and stays, and so do Tare's icons where the accent has no theme of theirs here.
+apply_icons() {
+	icons=$(gsettings get org.gnome.desktop.interface icon-theme)
+	case $icons in
+	"'Tare-blue'" | "'Tare-teal'" | "'Tare-green'" | "'Tare-yellow'" | "'Tare-orange'" | "'Tare-red'" | "'Tare-pink'" | \
+		"'Tare-purple'" | "'Tare-slate'") ;;
+	*) return 0 ;;
+	esac
+	accent=$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null | tr -d "'")
+	[ "$icons" != "'Tare-$accent'" ] || return 0
+	for folder in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/local/share/icons /usr/share/icons; do
+		if [ -f "$folder/Tare-$accent/index.theme" ]; then
+			gsettings set org.gnome.desktop.interface icon-theme "Tare-$accent"
+			return 0
+		fi
+	done
+}
+apply
+apply_icons
+gsettings monitor org.gnome.desktop.interface | while read -r key _; do
+	case $key in
+	color-scheme: | gtk-theme:) apply ;;
+	accent-color:)
+		apply
+		apply_icons
+		;;
+	esac
+done

@@ -1,0 +1,23 @@
+# shellcheck shell=bash
+# Written by Tare (tare-desktop-settings), which has /etc/bash.bashrc read it, before your ~/.bashrc: your own settings win.
+
+# Only for shells you type in.
+case $- in *i*) ;; *) return ;; esac
+
+# History: 50,000 lines in memory and 10,000 on disk, with their times. Each command is saved as it ends, so
+# every shell's commands reach the file; a shell that is open reads the others' at its next start.
+# shellcheck disable=SC2034
+HISTSIZE=50000 HISTFILESIZE=10000 HISTCONTROL=ignoreboth HISTTIMEFORMAT='%F %T '
+shopt -s histappend histverify
+case "${PROMPT_COMMAND-} ${STARSHIP_PROMPT_COMMAND-}" in
+*'history -a'*) ;;
+*) PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;;
+esac
+
+# The prompt: Starship with Tare's settings, or with your ~/.config/starship.toml when you have one.
+if command -v starship >/dev/null; then
+	if [ -z "${STARSHIP_CONFIG-}" ] && [ ! -e "$HOME/.config/starship.toml" ]; then
+		export STARSHIP_CONFIG=/usr/share/tare/starship.toml
+	fi
+	eval "$(starship init bash)"
+fi

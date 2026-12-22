@@ -34,3 +34,14 @@ Description: Tare's logos, boot screen and wallpaper
  boot screen, a Plymouth theme that is made on the computer from Plymouth's
  own, and its wallpaper, the default of the desktop and the lock screen. What a
  user chose instead stays.
+
+Package: tare-desktop-settings
+Architecture: all
+Depends: dconf-cli, libglib2.0-bin, gnome-themes-extra, ${misc:Depends}
+Description: Tare's settings for the GNOME desktop
+ Tare is a GNOME desktop built on Debian testing. This package has the settings
+ it gives every user, whose own win: those of GNOME, its extensions and its
+ login screen, the shell and its prompt, and the menu of GRUB, the boot loader,
+ which is hidden. With it, GTK 3 apps and Tare's icons follow GNOME's style and
+ accent colour, and the app catalogue's icons are made PNG, which GTK can draw.
+ Tare's setup script comes with it, to run again by hand.
