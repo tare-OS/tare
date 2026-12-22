@@ -178,13 +178,12 @@ flatpak)
 	remote-add) echo "${*: -2:1}" >>"$MOCK/remotes" ;;
 	esac
 	;;
-plymouth-set-default-theme) [[ $1 != -R ]] && cat "$MOCK/theme" 2>/dev/null || echo "$last" >"$MOCK/theme" ;;
 esac
 exit 0
 EOF
 	chmod +x "$root/bin/mock"
 	for command in apt-cache apt-get curl dconf dpkg dpkg-query flatpak gnome-extensions gnome-shell gpg gresource \
-		gsettings plymouth-set-default-theme sleep systemctl update-grub; do
+		gsettings sleep systemctl update-grub; do
 		ln -s mock "$root/bin/$command"
 	done
 }
@@ -205,7 +204,7 @@ test_setup() {
 	diff -u <(printf '%s\n' ca-certificates curl dconf-cli firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnome-themes-extra gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		patch plymouth plymouth-themes ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		patch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -311,9 +310,8 @@ EOF
 	grep -Fqx 'ConditionUser=!@system' "$root/fs/etc/systemd/user/gtk3-theme-auto.service"
 	grep -Fqx 'ExecStart=/usr/local/libexec/tare/gtk3-theme-auto' "$root/fs/etc/systemd/user/gtk3-theme-auto.service"
 	[[ -x $root/fs/usr/local/libexec/tare/gtk3-theme-auto && -x $root/fs/usr/local/libexec/tare/png-catalog-icons ]]
-	# With no theme of Tare's own, the boot screen is the maker's logo.
-	diff -u <(printf '%s\n' 'plymouth-set-default-theme -R bgrt' 'update-grub ') \
-		<(grep -E '^(plymouth-set-default-theme -R|update-grub) ' "$root/log" | sed 's/^update-grub$/& /')
+	# GRUB's menu is written anew, for the options that hide it. The boot screen itself is the package tare-branding's.
+	[[ $(grep -c '^update-grub' "$root/log") == 1 ]]
 
 	# Run again: nothing is installed, downloaded or written, and what is missing comes back.
 	before=$(cd "$root/fs" && find . -type f -exec md5sum {} + | sort)
@@ -322,14 +320,9 @@ EOF
 	"${run[@]}" >/dev/null
 	[[ ! -e $root/packages && ! -e $root/addresses ]]
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
-	if grep -Eq '^(update-grub|plymouth-set-default-theme -R|flatpak remote-add|gnome-extensions) ' "$root/log"; then
+	if grep -Eq '^(update-grub|flatpak remote-add|gnome-extensions) ' "$root/log"; then
 		return 1
 	fi
-	# Tare's own boot screen, where debian-late.sh has made it, is the one set.
-	mkdir -p "$root/fs/usr/share/plymouth/themes/tare"
-	touch "$root/fs/usr/share/plymouth/themes/tare/tare.plymouth"
-	"${run[@]}" >/dev/null
-	grep -Fqx 'plymouth-set-default-theme -R tare' "$root/log"
 	pass 'the setup: its steps, and every package, download and file it adds'
 }
 

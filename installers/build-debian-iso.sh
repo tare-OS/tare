@@ -8,15 +8,19 @@
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
 # tare-*.png files in logos, drawn from its tare-logo.svg). The menu and the installer take the screen's
-# own resolution, up to full HD, in place of Debian's 800 by 600, and the new system gets Tare's mark for its
-# boot screen (tare-boot.png). Debian's signed boot loader and kernel stay as they are, so Secure Boot still
-# starts it. The menus have three entries: the install, the install in text mode and the rescue mode.
+# own resolution, up to full HD, in place of Debian's 800 by 600. Debian's signed boot loader and kernel stay as
+# they are, so Secure Boot still starts it. The menus have three entries: the install, the install in text mode
+# and the rescue mode.
 # The desktop setup's own small downloads (keys, GNOME's extensions, Tare's icons) are on the image as well, in
-# /tare/downloads, for the install to take in place of the network.
+# /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
+# /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, and its apt
+# source, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
+# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh writes them. Without it they are
+# built here, first of all, with the version TARE_VERSION, or 0~dev: that needs what packages/build.sh needs.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
@@ -36,15 +40,18 @@ readonly extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Blue
 # The package pool's packages besides the ones the installer's own lists give (the base system, the standard
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
-# setup, install.sh, installs. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+# setup, install.sh, installs, with what Tare's own packages depend on (packages/debian/control), which apt takes
+# from the disc as it installs them. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
 readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship patch firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
-	gnome-themes-extra plymouth plymouth-themes dconf-cli)
+	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 readonly bios_packages=(grub-pc)
+# Tare's own packages that go on the image, the ones debian-late.sh installs.
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -88,6 +95,25 @@ if [[ -n $cache ]]; then
 	mkdir -p "$cache/packages"
 	cache=$(cd -- "$cache" && pwd)
 fi
+
+# Tare's own packages, first: a build of them that fails, or a folder without one of them, stops here, before
+# anything is downloaded. On the image each has its name alone, without its version.
+packages=${TARE_PACKAGES:-}
+if [[ -n $packages ]]; then
+	stage "Taking Tare's packages from $packages"
+else
+	stage "Building Tare's packages"
+	packages=$work/packages
+	# It says itself what is wrong.
+	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
+fi
+mkdir -p "$work/disc/tare/packages"
+for name in "${tare_packages[@]}"; do
+	built=("$packages/${name}"_*.deb)
+	[[ ${#built[@]} == 1 && -s ${built[0]} ]] ||
+		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
+	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
+done
 
 download() {
 	local show=-s
@@ -153,10 +179,7 @@ module_kernels=$(sed -n 's#^.*/[^/_]*-modules-\([^/_]*\)-di_[^/]*\.udeb$#\1#p' "
 mkdir -p "$work/payload/tare"
 cp "$here/debian-preseed.cfg" "$work/payload/preseed.cfg"
 cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$here/install.sh" "$work/payload/tare/"
-# With them, Tare's mark for the new system's boot screen, which debian-late.sh makes a Plymouth theme with.
-cp "$here/../logos/tare-boot.png" "$work/payload/tare/"
-files=(preseed.cfg tare tare/debian-hooks.sh tare/debian-late.sh tare/install.sh
-	tare/tare-boot.png)
+files=(preseed.cfg tare tare/debian-hooks.sh tare/debian-late.sh tare/install.sh)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
 # DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
 # Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme.
@@ -344,6 +367,12 @@ printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing
 update_lists deb.debian.org_debian_dists_testing_InRelease
 codename=$(sed -n 's/^Codename: //p' "$apt_dir/lists/deb.debian.org_debian_dists_testing_InRelease")
 [[ $codename =~ ^[a-z]+$ ]] || fail "Debian's package lists for testing do not name its codename."
+# Tare's packages are for one Debian, by its codename (packages/repository.conf): the system's name file has it, and
+# so has Tare's apt source. Once Debian's testing is the next one, an install would leave them out.
+# shellcheck source=../packages/repository.conf
+suite=$(. "$here/../packages/repository.conf" && printf '%s' "$suite")
+[[ $codename == "$suite" ]] ||
+	fail "Debian testing is $codename, and Tare's packages are for $suite (packages/repository.conf): an install from this image would leave them out."
 gnome=$(TARE_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
 	fail "Unable to work out GNOME's packages without the apps Tare leaves out."
 printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \

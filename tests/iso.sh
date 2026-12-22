@@ -58,7 +58,8 @@ chroot)
 		[[ -n ${MOCK_LIST:-} ]] && echo "$MOCK_LIST"
 	else
 		[[ ! -e $1/tmp/tare-downloads/index.txt ]] || echo 'chroot: has the downloads' >>"$MOCK_LOG"
-		[[ ! -e $1/tmp/tare-boot.png ]] || echo 'chroot: has the boot mark' >>"$MOCK_LOG"
+		[[ ! -s $1/tmp/tare-packages/tare-release.deb ]] ||
+			echo "chroot: has tare-release.deb, $(<"$1/tmp/tare-packages/tare-release.deb")" >>"$MOCK_LOG"
 		[[ ! -e $1/etc/apt/apt.conf.d/00tare-disc ]] || echo "chroot: $(<"$1/etc/apt/apt.conf.d/00tare-disc")" >>"$MOCK_LOG"
 		[[ ! -e $1/etc/apt/sources.list ]] || sed 's/^/chroot sources: /' "$1/etc/apt/sources.list" >>"$MOCK_LOG"
 		# No way to answer the installer: no input, and descriptor 3 closed.
@@ -84,12 +85,14 @@ debconf-get)
 	esac
 	;;
 wget) exit "${MOCK_WGET_CODE:-0}" ;;
+# The installer's own fetch, from beside the answers: the file, unless MOCK_FETCH_FAIL is set.
+preseed_fetch) [[ -z ${MOCK_FETCH_FAIL:-} ]] && echo fetched >"$2" ;;
 log-output) shift 2 && exec "$@" ;;
 sleep) "$MOCK_SLEEP" 0.05 ;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip; do
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch; do
 		ln -s mock "$root/bin/$command"
 	done
 	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
@@ -264,9 +267,9 @@ EOF
 	"${run[@]}" MOCK_CODE=3 $1 "$root/image/debian-hooks.sh" late || code=$?
 	((code == 3))
 	[[ $(<"$root/target/tmp/debian-late.sh") == late && $(<"$root/target/tmp/tare-install.sh") == setup ]]
-	diff -u <(printf '%s\n' 'debconf-get debian-installer/country' chroot_setup) <(head -n 2 "$root/log")
+	diff -u <(printf '%s\n' 'debconf-get debian-installer/country' chroot_setup) <(grep -v '^preseed_fetch' "$root/log" | head -n 2)
 	grep -Fqx "chroot $root/target env DEBIAN_FRONTEND=noninteractive TARE_COUNTRY=PT sh /tmp/debian-late.sh" "$root/log"
-	if grep -q '^chroot: ' "$root/log"; then
+	if grep '^chroot: ' "$root/log" | grep -qv 'has tare-release.deb'; then
 		return 1
 	fi
 	diff -u <(
@@ -339,6 +342,26 @@ EOF
 		return 1
 	fi
 	rm -r "$root/finish-install.d"
+	# Tare's own packages, which debian-late.sh installs. So far the disc had none, as Debian's own image: each was
+	# fetched from beside the answers, while the script could still talk to the installer, which preparing the new
+	# system ends. The new system has them while the script runs, and not after.
+	diff -u <(printf "preseed_fetch %s.deb $root/target/tmp/tare-packages/%s.deb\n" tare-archive-keyring tare-archive-keyring \
+		tare-release tare-release tare-branding tare-branding) <(grep '^preseed_fetch' "$root/log")
+	[[ $(grep -E '^(preseed_fetch|chroot_setup)' "$root/log" | tail -n 1) == chroot_setup ]]
+	grep -Fqx 'chroot: has tare-release.deb, fetched' "$root/log"
+	[[ ! -e $root/target/tmp/tare-packages ]]
+	# One that cannot be fetched does not stop the install: the log names it, and debian-late.sh still runs, which
+	# says at its end what is missing.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_FETCH_FAIL=1 $1 "$root/image/debian-hooks.sh" late
+	diff -u <(printf "logger -t tare Tare's package %s.deb could not be fetched from beside the answers\n" \
+		tare-archive-keyring tare-release tare-branding) <(grep "^logger .*Tare's package" "$root/log")
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	if grep -q 'chroot: has tare-release.deb' "$root/log"; then
+		return 1
+	fi
+	[[ ! -e $root/target/tmp/tare-packages ]]
 	# The installer image has the setup's downloads on the disc: the new system has them while the script
 	# runs, and not after.
 	if grep -q downloads "$root/log"; then
@@ -346,11 +369,9 @@ EOF
 	fi
 	mkdir -p "$root/cdrom/tare/downloads"
 	echo index >"$root/cdrom/tare/downloads/index.txt"
-	# And Tare's mark for the boot screen, which is beside the scripts in the image alone.
-	if grep -q 'boot mark' "$root/log"; then
-		return 1
-	fi
-	echo mark >"$root/image/tare-boot.png"
+	# And Tare's packages: taken from the disc, with nothing fetched.
+	mkdir "$root/cdrom/tare/packages"
+	echo 'from the disc' >"$root/cdrom/tare/packages/tare-release.deb"
 	# So are Mozilla's and GitHub's lists and packages, put where apt keeps its own.
 	mkdir -p "$root/cdrom/tare/apt/lists" "$root/cdrom/tare/apt/archives" \
 		"$root/target/var/lib/apt/lists" "$root/target/var/cache/apt/archives"
@@ -361,8 +382,11 @@ EOF
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
 	grep -Fqx 'chroot: has the downloads' "$root/log"
 	[[ ! -e $root/target/tmp/tare-downloads && -e $root/cdrom/tare/downloads/index.txt ]]
-	grep -Fqx 'chroot: has the boot mark' "$root/log"
-	[[ ! -e $root/target/tmp/tare-boot.png ]]
+	grep -Fqx 'chroot: has tare-release.deb, from the disc' "$root/log"
+	[[ ! -e $root/target/tmp/tare-packages && -s $root/cdrom/tare/packages/tare-release.deb ]]
+	if grep -q '^preseed_fetch' "$root/log"; then
+		return 1
+	fi
 	[[ $(<"$root/target/var/lib/apt/lists/packages.mozilla.org_apt_dists_mozilla_InRelease") == list ]]
 	[[ $(<"$root/target/var/cache/apt/archives/firefox_1_amd64.deb") == deb ]]
 	# With the image's package pool, the disc is where apt in the new system reads it while the setup runs, and
@@ -380,7 +404,7 @@ EOF
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
 	diff -u <(printf '%s\n' "mount -o bind $root/cdrom $root/target/media/cdrom" 'chroot: APT::CDROM::NoMount "true";' \
-		"umount $root/target/media/cdrom") <(grep -E '^(mount|umount|chroot:)' "$root/log" | grep -Ev 'downloads|boot mark')
+		"umount $root/target/media/cdrom") <(grep -E '^(mount|umount|chroot:)' "$root/log" | grep -Ev 'downloads|tare-release')
 	[[ ! -e $root/target/etc/apt/apt.conf.d/00tare-disc ]]
 	[[ $(<"$root/target/var/lib/apt/lists/${cdrom}_Release") == 'Label: tare-disc' ]]
 	grep -Fqx 'chroot sources: deb [trusted=yes] cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' "$root/log"
@@ -390,7 +414,7 @@ EOF
 
 # The answers for the Debian installer, and the scripts they run in it and at its end.
 test_debian_install() {
-	local root="$test_dir/debian-install" output boot_line early file country given catalogs catalog code themes
+	local root="$test_dir/debian-install" output boot_line early file country given catalogs catalog code name packages
 	mkdir -p "$root/bin"
 	# This machine's debconf checks the answers, but for the one that marks a question of the installer as seen:
 	# it does not have that question.
@@ -455,8 +479,15 @@ apt-cache)
 		'  Depends: gnome-connections' '  Depends: nautilus' '  Suggests: gnome-boxes' ' |Recommends: firefox-esr' \
 		' |Recommends: firefox' '  Recommends: <gnome-www-browser>' '    firefox-esr'
 	;;
-apt-get) [[ -z ${MOCK_APT_FAIL:-} ]] ;;
-plymouth-set-default-theme) [[ -z ${MOCK_THEME_FAIL:-} ]] ;;
+# apt fails every time while MOCK_APT_FAIL is 1, and otherwise where it is asked for what MOCK_APT_FAIL names. Where
+# MOCK_APT names the real apt-get, that one is asked for Tare's packages, as far as downloading: what it says is in
+# the file MOCK_APT_SAID.
+apt-get)
+	if [[ -n ${MOCK_APT:-} && $* == 'install -y -q '*/tare-release.deb* ]]; then
+		exec "$MOCK_APT" --download-only "$@" >"$MOCK_APT_SAID" 2>&1
+	fi
+	[[ ${MOCK_APT_FAIL:-} != 1 && " $* " != *"${MOCK_APT_FAIL:-not asked for}"* ]]
+	;;
 dpkg-query) [[ " $MOCK_INSTALLED " != *" ${!#} "* ]] || echo 'ii ' ;;
 locale) printf '%s\n' C ${MOCK_LOCALES:-} ;;
 dpkg) echo amd64 ;;
@@ -469,22 +500,22 @@ EOF
 	chmod +x "$root/bin/mock"
 	mkdir -p "$root/fs/usr/lib/apt"
 	ln -s ../../../../bin/mock "$root/fs/usr/lib/apt/apt-helper"
-	for command in apt-cache dpkg-query apt-mark apt-get update-locale locale locale-gen systemctl plymouth dpkg gpg \
-		debconf-set-selections dconf plymouth-set-default-theme; do
+	for command in apt-cache dpkg-query apt-mark apt-get update-locale locale locale-gen systemctl dpkg gpg \
+		debconf-set-selections dconf; do
 		ln -s mock "$root/bin/$command"
 	done
 	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, and the folder
-	# of downloads it was given.
+	# of downloads it was given, and ends with the code MOCK_FAIL.
 	mkdir -p "$root/fs/tmp" "$root/fs/etc/systemd/system"
 	# shellcheck disable=SC2016
-	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' '[ -z "${MOCK_FAIL:-}" ]' \
+	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' 'exit "${MOCK_FAIL:-0}"' \
 		>"$root/fs/tmp/tare-install.sh"
 	mkdir -p "$root/fs/etc/apt/preferences.d" "$root/fs/etc/apt/sources.list.d" "$root/fs/etc/default" "$root/fs/usr/share/i18n"
 	echo 'LANG="en_US.UTF-8"' >"$root/fs/etc/default/locale"
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
 		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
 	late_script() {
-		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/plymouth/|/sys/firmware/)#$root/fs\\1#g" \
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/)#$root/fs\\1#g" \
 			installers/debian-late.sh >"$root/late.sh"
 		cp "$root/setup-stand-in" "$root/fs/tmp/tare-install.sh"
 		: >"$root/log"
@@ -506,6 +537,15 @@ EOF
 		return 1
 	fi
 	[[ -z $output && ! -e $root/fs/etc/apt/preferences.d/tare-installer.pref && -e $root/late.sh ]]
+	# Tare's own packages are in /tmp, as debian-hooks.sh leaves them: the ones this tree builds, each under its name
+	# alone, for the Debian the system is.
+	build_packages
+	packages="$root/fs/tmp/tare-packages"
+	mkdir "$packages"
+	for name in tare-archive-keyring tare-release tare-branding; do
+		cp "$test_dir/packages/${name}_0.1.0~test_all.deb" "$packages/$name.deb"
+	done
+	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
 	# At the end the pin goes. English in Portugal: the formats are Portugal's, and its locale is made when it is
 	# missing.
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-installer.pref"
@@ -522,6 +562,13 @@ EOF
 	)LC_MEASUREMENT=pt_PT.UTF-8 LC_NAME=pt_PT.UTF-8 LC_ADDRESS=pt_PT.UTF-8 LC_TELEPHONE=pt_PT.UTF-8" "$root/log"
 	# The setup runs as root here, for every user, so nothing waits for a login.
 	grep -Fqx install.sh "$root/log"
+	# Before it, Tare's packages are installed from their files, with one run of apt, which takes what they depend on
+	# from the sources the installer left: no list is updated first, so no address is tried.
+	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$packages/tare-archive-keyring.deb $packages/tare-release.deb $packages/tare-branding.deb" "$root/log"
+	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
+	if grep -q '^apt-get .*update' "$root/log"; then
+		return 1
+	fi
 	# With the image's downloads beside it (debian-hooks.sh puts them there), the setup is told where they are.
 	late_script
 	mkdir "$root/fs/tmp/tare-downloads"
@@ -531,7 +578,6 @@ EOF
 	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
 	# the release the system is, with its security and release updates, after the setup, and the pin that put
 	# the disc first goes. With a mirror there already, the sources stay as they are.
-	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
 	echo 'deb cdrom:[Debian]/ forky main' >"$root/fs/etc/apt/sources.list"
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-disc.pref"
 	late_script
@@ -549,7 +595,7 @@ EOF
 	code=0
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=1 TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
 	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
-	rm "$root/fs/etc/apt/sources.list" "$root/fs/etc/os-release"
+	rm "$root/fs/etc/apt/sources.list"
 	# NumLock is on for every user, as a default in a system database of Tare's own, and at the
 	# login screen, in the folder GDM makes its settings from. Without GDM, nothing is written for it.
 	[[ $(tail -n +2 "$root/fs/etc/dconf/db/tare.d/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
@@ -633,54 +679,109 @@ EOF
 			return 1
 		fi
 	done
-	# From the installer image, whose mark debian-hooks.sh left in /tmp: a boot screen of Tare's own, Plymouth's
-	# spinner with its pictures and the mark as its watermark, in the middle of the screen where the firmware has
-	# no logo. It is set before the setup runs, whose boot step leaves a theme of the system's own. No mark, as
-	# from Debian's own image, makes no theme.
-	themes="$root/fs/usr/share/plymouth/themes"
-	[[ ! -e $themes ]]
-	mkdir -p "$themes/spinner"
-	echo throbber >"$themes/spinner/throbber-0001.png"
-	echo lock >"$themes/spinner/lock.png"
-	echo "Plymouth's own" >"$themes/spinner/spinner.plymouth"
+	# Tare's packages are left out, all of them, where the system is another Debian than the one they are for (their
+	# codename is the one in tare-release's own system name file), where one is missing, as with no folder of them
+	# at all, and where one is damaged, be it at its start or at its end. The setup still runs, and the script ends
+	# with an error, one line that names what was wrong.
+	left_out() {
+		late_script
+		if PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>"$root/err"; then
+			return 1
+		fi
+		[[ $(<"$root/err") == "debian-late: Tare's packages are left out: $1" ]]
+		grep -Fqx install.sh "$root/log"
+		if grep -q '^apt-get install .*tare-' "$root/log"; then
+			return 1
+		fi
+	}
+	echo 'VERSION_CODENAME=duke' >"$root/fs/etc/os-release"
+	left_out 'they are for forky, and this system is Debian duke'
+	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
+	mv "$packages/tare-branding.deb" "$root/tare-branding.deb"
+	left_out 'tare-branding.deb is missing'
+	: >"$packages/tare-branding.deb"
+	left_out 'tare-branding.deb is missing'
+	head -c 1000 "$root/tare-branding.deb" >"$packages/tare-branding.deb"
+	left_out 'tare-branding.deb is damaged'
+	head -c -100 "$root/tare-branding.deb" >"$packages/tare-branding.deb"
+	left_out 'tare-branding.deb is damaged'
+	mv "$packages" "$root/tare-packages"
+	left_out 'tare-archive-keyring.deb is missing'
+	mv "$root/tare-packages" "$packages"
+	mv "$root/tare-branding.deb" "$packages/tare-branding.deb"
+	unset -f left_out
+	# So does it where apt does not install them: the error names the ones that are not installed.
 	late_script
-	echo mark >"$root/fs/tmp/tare-boot.png"
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
-	[[ $(echo "$themes"/tare/*) == "$themes/tare/lock.png $themes/tare/tare.plymouth $themes/tare/throbber-0001.png $themes/tare/watermark.png" ]]
-	[[ $(<"$themes/tare/watermark.png") == mark && $(<"$themes/tare/throbber-0001.png") == throbber ]]
-	diff -u <(printf '%s\n' 'plymouth-set-default-theme -R tare' install.sh) \
-		<(grep -E '^(plymouth-set-default-theme|install\.sh)' "$root/log")
-	[[ ! -e $root/fs/tmp/tare-boot.png ]]
-	grep -Fqx 'ModuleName=two-step' "$themes/tare/tare.plymouth"
-	grep -Fqx "ImageDir=$themes/tare" "$themes/tare/tare.plymouth"
-	grep -Fqx 'WatermarkVerticalAlignment=.45' "$themes/tare/tare.plymouth"
-	[[ $(grep -c '^UseFirmwareBackground=false$' "$themes/tare/tare.plymouth") == 3 ]]
-	# plymouth-set-default-theme reads a theme's module from a line that starts with ModuleName=, and Debian's
-	# initramfs hook its pictures' folder from the one line with ImageDir.
-	[[ $(grep -c 'ImageDir' "$themes/tare/tare.plymouth") == 1 ]]
-	# With the maker's logo in the firmware, that is in the middle and the mark at the foot of the screen. A theme
-	# that cannot be set does not stop the install, and the log says so.
-	mkdir -p "$root/fs/sys/firmware/acpi/bgrt"
-	touch "$root/fs/sys/firmware/acpi/bgrt/image"
-	late_script
-	echo mark >"$root/fs/tmp/tare-boot.png"
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_THEME_FAIL=1 MOCK_INSTALLED='' sh "$root/late.sh" 2>"$root/err"
-	grep -Fqx "debian-late: Tare's boot screen could not be set" "$root/err"
+	code=0
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='tare-archive-keyring tare-branding' MOCK_APT_FAIL=tare-release \
+		sh "$root/late.sh" 2>"$root/err" || code=$?
+	((code == 1))
+	[[ $(<"$root/err") == "debian-late: Tare's packages did not install: tare-release" ]]
+	grep -q '^apt-get install .*/tare-release\.deb ' "$root/log"
 	grep -Fqx install.sh "$root/log"
-	grep -Fqx 'WatermarkVerticalAlignment=.96' "$themes/tare/tare.plymouth"
-	[[ $(grep -c '^UseFirmwareBackground=true$' "$themes/tare/tare.plymouth") == 3 ]]
-	# Without Plymouth's spinner there is nothing to make it of: the install goes on, with the setup's own theme.
-	rm -r "$themes"
+	# A setup that fails too keeps its own exit code, and the packages are still named last.
 	late_script
-	echo mark >"$root/fs/tmp/tare-boot.png"
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>/dev/null
-	grep -q '^apt-get install -y -q plymouth plymouth-themes$' "$root/log"
+	code=0
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_APT_FAIL=tare-release MOCK_FAIL=7 \
+		sh "$root/late.sh" 2>"$root/err" || code=$?
+	((code == 7))
+	[[ $(tail -n 1 "$root/err") == "debian-late: Tare's packages did not install: tare-archive-keyring tare-release tare-branding" ]]
+	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
+	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
+	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
+	# on the network is one that cannot be reached. apt takes all that the three packages depend on from the disc,
+	# the packages from their files, and asks for nothing else. This computer's own apt settings play no part: apt
+	# would read /etc/apt/apt.conf and apt.conf.d after the test's file, and run the programs they name.
+	mkdir -p "$root/disc" "$root/apt/lists/partial" "$root/apt/cache/archives/partial"
+	for name in plymouth plymouth-themes dconf-gsettings-backend; do
+		mkdir -p "$root/disc/$name/DEBIAN"
+		printf '%s\n' "Package: $name" 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
+			"Description: stands in for $name" >"$root/disc/$name/DEBIAN/control"
+		dpkg-deb --root-owner-group -b "$root/disc/$name" "$root/disc/${name}_1_all.deb" >/dev/null
+		rm -r "$root/disc/$name"
+		dpkg-deb -f "$root/disc/${name}_1_all.deb"
+		printf 'Filename: ./%s\nSize: %s\nSHA256: %s\n\n' "${name}_1_all.deb" "$(stat -c %s "$root/disc/${name}_1_all.deb")" \
+			"$(sha256sum <"$root/disc/${name}_1_all.deb" | cut -d' ' -f1)"
+	done >"$root/disc/Packages"
+	: >"$root/apt/status"
+	echo "deb [trusted=yes] copy:$root/disc ./" >"$root/apt/sources.list"
+	printf '%s\n' 'Dir::Etc::parts "/dev/null";' 'Dir::Etc::main "/dev/null";' \
+		"Dir::Etc::SourceList \"$root/apt/sources.list\";" 'Dir::Etc::SourceParts "/dev/null";' \
+		'Dir::Etc::Preferences "/dev/null";' 'Dir::Etc::PreferencesParts "/dev/null";' \
+		"Dir::State::Lists \"$root/apt/lists\";" "Dir::State::status \"$root/apt/status\";" \
+		"Dir::Cache \"$root/apt/cache\";" 'APT::Architecture "amd64";' 'APT::Architectures { "amd64"; };' \
+		'APT::Sandbox::User "root";' 'Acquire::Languages "none";' 'Debug::NoLocking "true";' \
+		'Acquire::http::Proxy "http://127.0.0.1:9/";' 'Acquire::https::Proxy "http://127.0.0.1:9/";' >"$root/apt/apt.conf"
+	# As apt reads them: neither settings file is this computer's, no program is run before or after apt's work
+	# (Pre-Invoke, Post-Invoke and the like), and the proxies are the test's.
+	output=$(APT_CONFIG="$root/apt/apt.conf" apt-config dump)
+	grep -Fqx 'Dir::Etc::parts "/dev/null";' <<<"$output"
+	grep -Fqx 'Dir::Etc::main "/dev/null";' <<<"$output"
+	grep -Fqx 'Acquire::http::Proxy "http://127.0.0.1:9/";' <<<"$output"
+	grep -Fqx 'Acquire::https::Proxy "http://127.0.0.1:9/";' <<<"$output"
+	if grep -Eiq 'invoke|/etc/apt/apt\.conf' <<<"$output"; then
+		return 1
+	fi
+	APT_CONFIG="$root/apt/apt.conf" apt-get update -qq
+	echo 'deb https://packages.invalid/repos/code stable main' >>"$root/apt/sources.list"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_APT="$(command -v apt-get)" MOCK_APT_SAID="$root/apt.log" \
+		APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
+	[[ ! -s $root/err ]]
+	diff -u <(printf '%s\n' dconf-gsettings-backend_1_all.deb plymouth-themes_1_all.deb plymouth_1_all.deb) \
+		<(find "$root/apt/cache/archives" -name '*.deb' -printf '%f\n' | LC_ALL=C sort)
+	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 3 && $(grep -c "^Get:[0-9]* $packages/tare-" "$root/apt.log") == 3 ]]
+	[[ $(grep -c '^Get:' "$root/apt.log") == 6 ]]
+	if grep -Eq '^(Ign|Err|Hit|[EW]):|https?:' "$root/apt.log"; then
+		return 1
+	fi
 	grep -Fqx install.sh "$root/log"
-	[[ ! -e $themes/tare && ! -e $root/fs/tmp/tare-boot.png ]]
-	if grep -q '^plymouth-set-default-theme' "$root/log"; then return 1; fi
-	rm -rf "$root/fs/sys"
+	# The boot screen is the package tare-branding's: none of the three scripts makes a theme, or carries the mark.
+	if grep -q 'tare.plymouth\|tare-boot.png' installers/debian-late.sh installers/debian-hooks.sh installers/build-debian-iso.sh; then
+		return 1
+	fi
 	unset -f late_script
-	pass 'Debian install: answers, installer hooks, GNOME apps left out and kept, formats, VS Code offered, setup, boot screen'
+	pass "Debian install: answers, installer hooks, GNOME apps left out and kept, formats, VS Code offered, Tare's packages, setup"
 }
 
 # The installer image: Debian's netinst, checked against its signed checksums, with the answers and the three
@@ -688,6 +789,7 @@ EOF
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
 	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle icons
+	local built asked
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
@@ -702,15 +804,15 @@ gpg)
 	*) cat ;;
 	esac
 	;;
-# apt with the settings APT_CONFIG names: lists, addresses and packages for Debian testing (forky), Mozilla and
-# GitHub, and every call in the log.
+# apt with the settings APT_CONFIG names: lists, addresses and packages for Debian testing (forky, or the codename
+# MOCK_CODENAME), Mozilla and GitHub, and every call in the log.
 apt-get | apt-cache)
 	printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
 	lists=$(sed -n 's/^Dir::State::Lists "\(.*\)";$/\1/p' "$APT_CONFIG")
 	archives=$(sed -n 's/^Dir::Cache "\(.*\)";$/\1/p' "$APT_CONFIG")/archives
 	case $* in
 	update*)
-		echo 'Codename: forky' >"$lists/deb.debian.org_debian_dists_testing_InRelease"
+		echo "Codename: ${MOCK_CODENAME:-forky}" >"$lists/deb.debian.org_debian_dists_testing_InRelease"
 		# Each list gives a package's file with the checksum of what the download below gives.
 		sum() {
 			sha256sum | cut -d' ' -f1
@@ -777,8 +879,10 @@ apt-get | apt-cache)
 	esac
 	;;
 # tasksel-data's files, as a tar archive: the installer's tasks. A language has a task, one for its desktop and,
-# some, one for its GNOME; the tasks of the desktops the image does not have ask for one of those desktops.
+# some, one for its GNOME; the tasks of the desktops the image does not have ask for one of those desktops. Every
+# other package is read, and built, by the real dpkg-deb.
 dpkg-deb)
+	[[ $* == *tasksel-data_* ]] || exec "$MOCK_DPKG_DEB" "$@"
 	tasks=$(mktemp -d)
 	mkdir -p "$tasks/usr/share/tasksel/descs"
 	printf '%s\n' 'Task: desktop' 'Section: user' '' 'Task: gnome-desktop' 'Enhances: desktop' 'Section: user' '' \
@@ -912,15 +1016,19 @@ EOF
 	icons=tare-theme-$(sed -n 's/^icons_version=//p' installers/install.sh).tar.gz
 	echo "Tare's icons" >"$root/cd/$icons"
 	mkdir "$root/tree"
-	cp -R installers logos "$root/tree/"
+	cp -R installers logos packages "$root/tree/"
 	sum=$(sha256sum <"$root/cd/$icons")
 	sed -i "s/^icons_sha256=.*/icons_sha256=${sum%% *}/" "$root/tree/installers/install.sh"
+	# Tare's own packages are given to it, built: all four, of which the image takes three.
+	build_packages
 	build=(env PATH="$root/bin:$PATH" MOCK_CD="$root/cd" MOCK_ISO="$iso" MOCK_OUT="$root/out" MOCK_LOG="$root/log"
-		TARE_NETINST="$root/netinst.iso" TARE_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg"
+		MOCK_DPKG_DEB="$(command -v dpkg-deb)" TARE_NETINST="$root/netinst.iso"
+		TARE_DEBIAN_KEYRING="$root/debian-archive-keyring.gpg" TARE_PACKAGES="$test_dir/packages"
 		bash "$root/tree/installers/build-debian-iso.sh" "$root/out.iso")
 	output=$(MOCK_SIG=good "${build[@]}" 2>"$root/notices")
 	# Each stage as it starts, and the one notice.
-	diff -u <(printf 'build-debian-iso: %s\n' "Checking Debian's signed checksums of its stable images..." \
+	diff -u <(printf 'build-debian-iso: %s\n' "Taking Tare's packages from $test_dir/packages..." \
+		"Checking Debian's signed checksums of its stable images..." \
 		"Checking $root/netinst.iso against them..." "Adding the answers and Tare's look to the installer..." \
 		"Downloading the setup's files: keys, Flatpak remotes and Tare's icons..." \
 		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
@@ -949,12 +1057,12 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship patch firefox .*dconf-cli$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship patch firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*dconf-cli task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
@@ -1020,6 +1128,17 @@ EOF
 		cmp -s "$root/cd/${file##*/}" "$root/out/tare/downloads/$name"
 		grep -Fqx "$(md5sum <"$root/out/tare/downloads/$name" | cut -d' ' -f1)  ./tare/downloads/$name" "$root/out/md5sum.txt"
 	done
+	# Tare's own packages are on it, each under its name alone, and md5sum.txt lists them.
+	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-release.deb) <(ls "$out/tare/packages")
+	for name in tare-archive-keyring tare-branding tare-release; do
+		cmp -s "$test_dir/packages/${name}_0.1.0~test_all.deb" "$out/tare/packages/$name.deb"
+		grep -Fqx "$(md5sum <"$out/tare/packages/$name.deb" | cut -d' ' -f1)  ./tare/packages/$name.deb" "$out/md5sum.txt"
+		# What each depends on is asked of apt by name with the system's set, of a choice the first: an install
+		# takes it from the disc.
+		for asked in $(dpkg-deb -f "$out/tare/packages/$name.deb" Depends | tr ',' '\n' | sed 's/^ *//; s/[ |(].*//'); do
+			grep -q "^apt-get --print-uris -qq -y install ?priority(required) .* $asked\( .*\)\{0,1\}\$" "$root/log"
+		done
+	done
 	# The suite the answers name, which the disc's own packages are of.
 	grep -Fqx 'd-i mirror/suite string testing' installers/debian-preseed.cfg
 	# Each initrd keeps what it had, with the answers and the three scripts added; md5sum.txt has its new sum.
@@ -1033,7 +1152,7 @@ EOF
 		cmp -s installers/debian-hooks.sh "$root/initrd/tare/debian-hooks.sh"
 		cmp -s installers/debian-late.sh "$root/initrd/tare/debian-late.sh"
 		cmp -s "$root/tree/installers/install.sh" "$root/initrd/tare/install.sh"
-		cmp -s logos/tare-boot.png "$root/initrd/tare/tare-boot.png"
+		[[ $(ls "$root/initrd/tare") == $'debian-hooks.sh\ndebian-late.sh\ninstall.sh' ]]
 		grep -Fqx "$(md5sum <"$root/out/$file" | cut -d' ' -f1)  ./$file" "$root/out/md5sum.txt"
 		# The graphical one alone has the look: Adwaita Sans, the rule that puts it in front of the installer's own
 		# font, and the dark colours after the lines its gtkrc had.
@@ -1094,6 +1213,39 @@ EOF
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
+	# It stops where Debian's testing is no longer the Debian that Tare's packages are for (packages/repository.conf):
+	# an install would leave them out. And where the folder given does not have one of them.
+	if output=$(MOCK_SIG=good MOCK_CODENAME=duke "${build[@]}" 2>&1) ||
+		[[ $output != *"Debian testing is duke, and Tare's packages are for forky"* ]]; then
+		return 1
+	fi
+	mkdir "$root/few"
+	cp "$test_dir/packages"/tare-{archive-keyring,release}_*.deb "$root/few/"
+	if output=$(MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/few}" 2>&1) ||
+		[[ $output != *"$root/few does not have one package tare-branding"* ]]; then
+		return 1
+	fi
+	# Without a folder of them it builds them itself, before anything else, with the version TARE_VERSION, or 0~dev.
+	# The copy of the tree is no git clone, so the date of the packages is given.
+	built=("${build[@]/#TARE_PACKAGES=*/SOURCE_DATE_EPOCH=1798000000}")
+	rm -r "$out"
+	MOCK_SIG=good "${built[@]}" >/dev/null 2>"$root/notices"
+	[[ $(head -n 1 "$root/notices") == "build-debian-iso: Building Tare's packages..." ]]
+	diff -u <(printf '%s\n' tare-archive-keyring.deb tare-branding.deb tare-release.deb) <(ls "$out/tare/packages")
+	[[ $(dpkg-deb -f "$out/tare/packages/tare-release.deb" Package Version | xargs) == 'Package: tare-release Version: 0~dev' ]]
+	rm -r "$out"
+	MOCK_SIG=good TARE_VERSION=0.1.0~rc.1 "${built[@]}" >/dev/null 2>&1
+	[[ $(dpkg-deb -f "$out/tare/packages/tare-branding.deb" Package Version | xargs) == 'Package: tare-branding Version: 0.1.0~rc.1' ]]
+	# What that needs is asked for as packages/build.sh asks, and before anything is downloaded. Here the tools are
+	# the stand-ins and what the script itself runs first.
+	mkdir "$root/tools"
+	for file in env bash dirname mktemp rm cpio gzip md5sum sha256sum; do
+		ln -s "$(type -P "$file")" "$root/tools/$file"
+	done
+	if output=$(MOCK_SIG=good "${built[@]/#PATH=*/PATH=$root/bin:$root/tools}" 2>&1); then
+		return 1
+	fi
+	diff -u <(printf '%s\n' "build-debian-iso: Building Tare's packages..." 'build: debhelper is required: make setup') - <<<"$output"
 	# It stops at a repository key that is not the one the scripts check for, and at a list apt could not get.
 	if output=$(MOCK_SIG=good MOCK_NO_KEY=7F38BBB59D064DBCB3D84D725612B36462313325 "${build[@]}" 2>&1) ||
 		[[ $output != *'does not have the fingerprint 7F38BBB59D064DBCB3D84D725612B36462313325.'* ]]; then
@@ -1207,7 +1359,12 @@ EOF
 	fi
 	[[ ! -e $root/out.iso ]]
 	unset -f grub_menu
-	pass 'Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, refusals'
+	# make iso builds Tare's packages first, and gives the image those.
+	output=$(make -n iso)
+	grep -Fqx "packages/build.sh '0~dev' dist/packages" <<<"$output"
+	grep -Fqx 'TARE_CACHE=dist/cache TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso' <<<"$output"
+	[[ $(grep -E '^(packages/build\.sh |TARE_CACHE=)' <<<"$output" | head -n 1) == packages/build.sh* ]]
+	pass "Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, Tare's packages, refusals"
 }
 
 # The boot test of the image: QEMU is a stand-in that draws what the image would show, as the pictures its monitor

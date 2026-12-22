@@ -56,8 +56,9 @@ packages: ## Build Tare's own packages, dist/packages/*.deb
 # The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
 CACHE ?= dist/cache
 
-iso: check test ## Build the installer image for Debian testing, dist/tare-amd64.iso
-	@TARE_CACHE=$(CACHE) installers/build-debian-iso.sh dist/tare-amd64.iso
+# The image gets the packages that make packages has just built, with the version TARE_VERSION.
+iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
+	@TARE_CACHE=$(CACHE) TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
 

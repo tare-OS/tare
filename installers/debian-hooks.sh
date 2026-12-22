@@ -11,8 +11,9 @@
 #             disc, Debian's mirror is not used. The texts are given again
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
 #             leaves out
-#   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
-#             desktop..." and then each step of the setup under the installer's progress bar
+#   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
+#             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
+#             progress bar
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/tare
@@ -27,6 +28,10 @@ finish_parts=/usr/lib/finish-install.d
 finish_part=07preseed
 disc=/cdrom
 downloads=$disc/tare/downloads
+# Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
+# NAME.deb, and under the same names beside the answers, as files of a release.
+packages=$disc/tare/packages
+tare_packages='tare-archive-keyring tare-release tare-branding'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
@@ -217,6 +222,19 @@ late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
 	cp "$here/install.sh" /target/tmp/tare-install.sh
+	# Tare's own packages, for debian-late.sh to install: from the installation disc, and where the disc has none,
+	# as Debian's own image, each fetched from beside the answers. The installer's fetch talks to the installer,
+	# which this shell can do only until chroot_setup, below. One that cannot be fetched is left out and the
+	# install goes on: debian-late.sh says at its end what is missing.
+	rm -rf /target/tmp/tare-packages
+	if [ -d "$packages" ]; then
+		cp -R "$packages" /target/tmp/tare-packages || rm -rf /target/tmp/tare-packages
+	elif mkdir -p /target/tmp/tare-packages; then
+		for package in $tare_packages; do
+			preseed_fetch "$package.deb" "/target/tmp/tare-packages/$package.deb" ||
+				log "Tare's package $package.deb could not be fetched from beside the answers"
+		done
+	fi
 	# shellcheck disable=SC1091 # the installer's own libraries
 	. /usr/share/debconf/confmodule
 	# shellcheck disable=SC1091
@@ -231,10 +249,6 @@ late() {
 		bar=1
 	fi
 	progress ''
-	# Tare's mark for the boot screen, from the installer image: debian-late.sh makes the boot screen with it.
-	if [ -s "$here/tare-boot.png" ]; then
-		cp "$here/tare-boot.png" /target/tmp/tare-boot.png || true
-	fi
 	# The image's downloads (build-debian-iso.sh), for the setup to take in place of the network. They are
 	# on the installation disc, not in the installer's own memory; without them it downloads as ever.
 	if [ -d "$downloads" ]; then
@@ -302,7 +316,7 @@ late() {
 	if [ -n "$disc_trusted" ]; then
 		sed -i 's/^deb \[trusted=yes\] cdrom:/deb cdrom:/' /target/etc/apt/sources.list || true
 	fi
-	rm -rf /target/tmp/tare-downloads /target/tmp/tare-boot.png
+	rm -rf /target/tmp/tare-downloads /target/tmp/tare-packages
 	chroot_cleanup
 	exit "$code"
 }

@@ -988,15 +988,9 @@ Restart=on-failure
 WantedBy=graphical-session.target"
 
 # ---------- Step 8: boot screen ----------
-# Tare's boot screen where debian-late.sh has made it, and else the maker's logo, with GRUB's menu hidden. A computer
-# that GRUB does not start keeps its own kernel options.
+# GRUB's menu hidden, and the boot screen shown while the computer starts. The screen itself, with Plymouth and its
+# theme, is the package tare-branding's. A computer that GRUB does not start keeps its own kernel options.
 step_boot() {
-	local theme=bgrt
-	apt_install plymouth plymouth-themes
-	[[ ! -e $root/usr/share/plymouth/themes/tare/tare.plymouth ]] || theme=tare
-	# -R makes the initramfs anew, which has the theme.
-	[[ $(PATH=$PATH:/usr/sbin plymouth-set-default-theme 2>/dev/null) == "$theme" ]] ||
-		PATH=$PATH:/usr/sbin plymouth-set-default-theme -R "$theme"
 	if [[ -f $root/etc/default/grub ]]; then
 		changed=0
 		write_file /etc/default/grub.d/tare-boot.cfg "$boot_options"

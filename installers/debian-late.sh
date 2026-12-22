@@ -1,8 +1,8 @@
 #!/bin/sh
 # Tare: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
-# late), as root inside the new system, with the desktop setup, install.sh, beside it in /tmp. Before it installs the
-# software, the installer asks it for GNOME's packages without the apps Tare leaves out (debian-hooks.sh
-# packages): debian-late.sh packages.
+# late), as root inside the new system, with the desktop setup, install.sh, beside it in /tmp, and Tare's own
+# packages in /tmp/tare-packages. Before it installs the software, the installer asks it for GNOME's packages
+# without the apps Tare leaves out (debian-hooks.sh packages): debian-late.sh packages.
 set -eu
 setup=/usr/local/share/tare/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
@@ -389,93 +389,51 @@ if [ -d /usr/share/gdm/dconf ]; then
 		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-tare
 fi
 
-# Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
-# own, tare, set here: the setup's boot step then finds it and leaves it. It is Plymouth's spinner, with its pictures,
-# and Tare's mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware
-# has one, and in the middle of the screen where it has none (a virtual machine, a BIOS). With bgrt, Debian's
-# initramfs hook puts Debian's own logo at the foot, as it does for any such theme with no watermark.png.
-boot_mark=/tmp/tare-boot.png
-themes=/usr/share/plymouth/themes
-if [ -s "$boot_mark" ]; then
-	[ -e "$themes/spinner/throbber-0001.png" ] ||
-		DEBIAN_FRONTEND=noninteractive apt-get install -y -q plymouth plymouth-themes >/dev/null || true
-	if [ -e "$themes/spinner/throbber-0001.png" ]; then
-		firmware_logo=false
-		mark_height=.45
-		if [ -e /sys/firmware/acpi/bgrt/image ]; then
-			firmware_logo=true
-			mark_height=.96
+# Tare's own packages (packages/build.sh), which debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from
+# the installer image or from beside the answers: Tare's apt source, the system's name, and its logos, boot screen
+# and wallpaper. apt installs them from the files, before the setup, and takes what they depend on from the sources
+# the installer left: from the image that is the disc, with a network and without one. No list is updated for it.
+# Whatever goes wrong, the install goes on, with Debian's name and look, and this script ends with an error that
+# says what it was.
+packages=/tmp/tare-packages
+packages_failed=
+
+# install_packages NAME...: all of them, or none. None where a file is missing or cannot be read to its end, and
+# none where the system is another Debian than the one the packages are for. Their codename is the one in
+# tare-release's system name file, and the system's is read before that file takes its place: an install from
+# Debian's own image takes whatever its testing is that day, and the packages would call a later one by this
+# one's name. packages_failed is then what went wrong, in a line, and stays empty otherwise.
+install_packages() {
+	files=
+	for package; do
+		file=$packages/$package.deb
+		if [ ! -s "$file" ]; then
+			packages_failed="Tare's packages are left out: $package.deb is missing"
+			return 0
 		fi
-		mkdir -p "$themes/tare"
-		cp "$themes"/spinner/*.png "$themes/tare/"
-		install -m 644 "$boot_mark" "$themes/tare/watermark.png"
-		cat >"$themes/tare/tare.plymouth" <<EOF
-# Written by Tare (debian-late.sh): Plymouth's spinner with Tare's mark.
-[Plymouth Theme]
-Name=Tare
-Description=Plymouth's spinner with Tare's mark
-ModuleName=two-step
-
-[two-step]
-Font=Cantarell 12
-TitleFont=Cantarell Light 30
-ImageDir=$themes/tare
-DialogHorizontalAlignment=.5
-DialogVerticalAlignment=.382
-TitleHorizontalAlignment=.5
-TitleVerticalAlignment=.382
-HorizontalAlignment=.5
-VerticalAlignment=.7
-WatermarkHorizontalAlignment=.5
-WatermarkVerticalAlignment=$mark_height
-Transition=none
-TransitionDuration=0.0
-BackgroundStartColor=0x000000
-BackgroundEndColor=0x000000
-ProgressBarBackgroundColor=0x606060
-ProgressBarForegroundColor=0xe5a50a
-DialogClearsFirmwareBackground=true
-MessageBelowAnimation=true
-
-[boot-up]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[shutdown]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[reboot]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[updates]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Installing Updates...
-SubTitle=Do not turn off your computer
-
-[system-upgrade]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Upgrading System...
-SubTitle=Do not turn off your computer
-
-[firmware-upgrade]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Upgrading Firmware...
-SubTitle=Do not turn off your computer
-EOF
-		# -R also puts it in the initramfs, which shows it.
-		plymouth-set-default-theme -R tare >/dev/null ||
-			echo "debian-late: Tare's boot screen could not be set" >&2
+		if ! dpkg-deb -f "$file" Package >/dev/null 2>&1 || ! dpkg-deb -c "$file" >/dev/null 2>&1; then
+			packages_failed="Tare's packages are left out: $package.deb is damaged"
+			return 0
+		fi
+		files="$files $file"
+	done
+	theirs=$(dpkg-deb --fsys-tarfile "$packages/tare-release.deb" 2>/dev/null | tar -xO ./usr/lib/os-release 2>/dev/null |
+		sed -n 's/^VERSION_CODENAME=//p')
+	ours=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
+	if [ -z "$theirs" ] || [ "$theirs" != "$ours" ]; then
+		packages_failed="Tare's packages are left out: they are for ${theirs:-no Debian by name}, and this system is Debian ${ours:-with no codename}"
+		return 0
 	fi
-	rm -f "$boot_mark"
-fi
+	# shellcheck disable=SC2086 # one word per file
+	if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q $files; then
+		missing=
+		for package; do
+			installed "$package" || missing="$missing $package"
+		done
+		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
+	fi
+}
+install_packages tare-archive-keyring tare-release tare-branding
 
 # The setup, install.sh, as root: the programs and the settings of the desktop, as the defaults of every user, so
 # nothing is left for a login or the first start to do. It stays in the new system, to be run again by hand.
@@ -499,5 +457,9 @@ if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 fi
 
 rm -f -- "$0"
-# The setup's own exit code is the script's.
+# The setup's own exit code is the script's. Tare's packages left out are an error too, and the last thing said.
+if [ -n "$packages_failed" ]; then
+	echo "debian-late: $packages_failed" >&2
+	[ "$code" -ne 0 ] || code=1
+fi
 (exit "$code")
