@@ -88,6 +88,7 @@ jobs:
           installers/boot-test.sh dist/tare-amd64.iso dist/boot-test
       - name: Keep the pictures and the size report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boot-test
