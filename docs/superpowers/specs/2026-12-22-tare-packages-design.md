@@ -115,7 +115,7 @@ GRUB uses one setting, `GRUB_DISTRIBUTOR`, for two things: the text of its menu,
 
 **Wanted: Tare in both.** `GRUB_DISTRIBUTOR=Tare`. The menu's entries read "Tare GNU/Linux" (GRUB adds the last part itself), the folder is `/EFI/tare`, and the firmware's boot menu says "tare". The loader is still Debian's signed one.
 
-- This works only if the signed loader reads its menu file from the folder it was started from, and not only from the one built in. Debian's lists say GRUB 2.12 and later do, and `grub-install` writes that file into the folder it is given. It is not tested.
+- This works only if the signed loader reads its menu file from the folder it was started from, and not only from the one built in. Debian's lists say GRUB 2.12 and later do, and `grub-install` writes that file into the folder it is given. This was tested before anything else was built: see Decisions.
 - The installer installs GRUB before `tare-release` is there, as `/EFI/debian`. With UEFI, `tare-release` therefore installs GRUB again under the new name when it is first installed, the way Debian's own package script does. It checks that the new folder has the loader and its menu file and that the firmware's new entry is first, and only then takes away the old entry and the old folder. If any of that fails, the old ones stay, and the computer starts as before.
 - With a BIOS there is no folder, and only the menu changes.
 - Known limit: where the firmware has lost its entries and falls back on the loader's own list, the entry it makes is again called "debian". It starts the same loader.
@@ -144,7 +144,6 @@ One rule decides what goes where. A file that is the same on every computer is i
 - The program and the user service with which GTK 3 apps follow GNOME's style and accent colour. The service is in systemd's folder for packages, and is switched on for every user.
 - The window buttons of GTK 4 apps, for new accounts (`/etc/skel/.config/gtk-4.0/gtk.css`).
 - `/etc/default/grub.d/tare-boot.cfg`, the hidden GRUB menu and the boot screen's kernel options.
-- LibreOffice's icon.
 - `install.sh` itself, as `/usr/share/tare/install.sh`, in place of the copy in `/usr/local/share/tare`. Every computer then has the current setup, to run again by hand.
 
 **Where its files are.** In `/usr`: the files in `/usr/share/tare`, the programs in `/usr/libexec/tare`. A package may not have files in `/usr/local`. A plain file in `/etc` is a conffile: it stays when the package is removed, and stops getting updates once someone has edited it. So where a program reads only `/etc` (GNOME's defaults, apt's setting, the files of a new account), the package has a link there to its file, as `tare-release` does. Bash and Starship are pointed at `/usr/share/tare` itself.
@@ -154,8 +153,9 @@ One file is plain on purpose, `tare-boot.cfg`: its own text says to delete it to
 **Made on the computer**, by one script of the package that can run any number of times:
 
 - the dock's apps, which depend on what is installed, as one more file of GNOME's defaults;
+- Tare's icons and pointer as GNOME's defaults, where they are installed, as another such file;
 - the GTK 3 accent rules, read from the GTK 3 that is installed, in `/var/lib/tare`;
-- LibreOffice's launcher with Tare's icon, a copy of LibreOffice's own. It stays in `/usr/local/share/applications`, the one thing still written there, knowingly: no other folder's launchers win over a package's own for every user;
+- LibreOffice's launcher with Tare's icon, a copy of LibreOffice's own, and beside it a copy of that icon from Tare's icon theme, for an icon theme that has none of the name. Both are made only where Tare's icons are installed. They stay in `/usr/local/share`, the one place still written to there, knowingly: no other folder's launchers win over a package's own for every user;
 - the catalogue's icons as PNG, once, without waiting for apt's next update;
 - Tare's line in `/etc/dconf/profile/user` and in `/etc/bash.bashrc`, and the database of GNOME's defaults (`dconf update`);
 - `update-grub`, when the boot settings changed.
@@ -172,7 +172,7 @@ The package depends on `dconf-cli`, `libglib2.0-bin` and `gnome-themes-extra`, a
 
 Removing it takes away what the script made and the two lines; the links go with the package. Files in people's homes stay.
 
-**What is left of `install.sh`:** its steps for the packages, Firefox, LibreOffice, GNOME Software and the extensions, which now only install and download; `gtk.css` for the accounts that are there; and a last step that calls the package's script. Mozilla's and GitHub's repositories stay in the first step with their keys, and so does the pin that puts Mozilla's Firefox first, which is of no use without its repository. The steps for the shell, the look and the boot screen go. The installer's progress bar reads the number of steps from the script, so it follows.
+**What is left of `install.sh`:** its steps for the packages, Firefox, LibreOffice, GNOME Software and the extensions, which now only install and download; a step for Tare's icons and pointer, a download from a release of their own repository, which also colours Adwaita's folders; `gtk.css` for the accounts that are there; and a last step that calls the package's script. Mozilla's and GitHub's repositories stay in the first step with their keys, and so does the pin that puts Mozilla's Firefox first, which is of no use without its repository. The steps for the shell, the look and the boot screen go. The installer's progress bar reads the number of steps from the script, so it follows.
 
 ## Versions and the suite
 
@@ -202,7 +202,7 @@ Removing it takes away what the script made and the two lines; the links go with
 - The main key is made and kept offline by the owner, and is used only to certify. A signing subkey, valid for two years, is the only secret GitHub has.
 - The subkey is a secret of the `github-pages` environment, which only `main` may use. A merged pull request's run counts as `main`, and a run for an open one does not.
 - The release stops when the signing subkey in the package's public key has less than 90 days left, read from the public key alone. A renewed key has to reach computers through `tare-archive-keyring` before the old one ends.
-- Whoever gets the subkey can run code as root on every Tare computer. The README's release section says how to revoke it.
+- Whoever gets the subkey can run code as root on every Tare computer. `SECURITY.md` says how to revoke it.
 
 ### The placeholder
 
@@ -268,6 +268,7 @@ Proposed here, to correct if wrong:
 - `/etc/motd`, Debian's licence notice, stays.
 - The settings package stops at files: the programs, the extensions and the Flatpak remotes stay with `install.sh`, which the package has.
 - `v0.1.0` was tested in a virtual machine as it is now. After this work those tests are run again, with BIOS and with UEFI.
+- While this was being built, the branch gained Tare's icons and pointer, a download in `install.sh`'s look step, and LibreOffice's icon moved into them. The download stays a step of `install.sh`. The settings package's script names the icons and the pointer as GNOME's defaults and makes LibreOffice's launcher, both only where the icons are installed, and the package has no icon of its own.
 
 Settled after a reviewer read the draft, also to correct if wrong: the repository is set up with an empty signed index before any image names it; the release checks that index with the package's public key; GRUB's setting is a link that arrives with the system's name; an install whose Debian has another codename leaves the packages out; and the logo names without artwork are filled from the mark.
 
