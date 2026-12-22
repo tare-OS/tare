@@ -10,8 +10,10 @@
 # SOURCE_DATE_EPOCH, or else the commit's, so that a build can be repeated.
 # The apt source is turned on, with its key (keyring/tare-archive-keyring.asc), once there are both a key and an
 # address: one under example.org is a placeholder. Until then it is turned off and the package has no key.
+# tare-branding's pictures are made here from logos/: the mark under Debian's names for its logos, and the emblems.
 # TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
-# Needs dh (debhelper), dpkg-buildpackage (dpkg-dev), gpg for the key, and git for the commit's date.
+# Needs dh (debhelper), dpkg-buildpackage (dpkg-dev), rsvg-convert (librsvg2-bin), gpg for the key, and git
+# for the commit's date.
 set -euo pipefail
 export LC_ALL=C
 
@@ -24,6 +26,7 @@ fail() {
 readonly version=$1 out_dir=$2
 [[ $version =~ ^[0-9][0-9a-z.~+]*$ ]] || fail "Not a version for a package: '$version'."
 command -v dh >/dev/null || fail 'debhelper is required: make setup'
+command -v rsvg-convert >/dev/null || fail 'librsvg2-bin is required: make setup'
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 packages=${TARE_PACKAGES_DIR:-$repo/packages}
 date=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct)} ||
@@ -46,6 +49,35 @@ if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]
 		>"$source/keyring/tare-archive-keyring.gpg" || fail "Unable to read Tare's key."
 	echo 'keyring/tare-archive-keyring.gpg usr/share/keyrings' >>"$source/debian/tare-archive-keyring.install"
 fi
+
+# Tare's logos under the names of desktop-base's debian-logos. The names with text get the mark alone until there is
+# a logo with the name as an SVG, but for the one the login screen shows, which has a picture with the name.
+logos=$source/logos branding=$source/branding
+mkdir -- "$branding/logos" "$branding/emblems"
+for name in logo logo-text logo-text-version; do
+	cp -- "$logos/tare-logo.svg" "$branding/logos/$name.svg"
+	for size in 64 128 256; do
+		cp -- "$logos/tare-logo-$size.png" "$branding/logos/$name-$size.png"
+	done
+done
+cp -- "$logos/tare-boot.png" "$branding/logos/logo-text-version-64.png"
+# The emblems: the mark as it is, in one dark colour, and in white.
+cp -- "$logos/tare-logo.svg" "$branding/emblems/emblem-vendor.svg"
+sed 's/#e5a50a/#241f31/' "$logos/tare-logo.svg" >"$branding/emblems/emblem-vendor-symbolic.svg"
+sed 's/#e5a50a/#ffffff/' "$logos/tare-logo.svg" >"$branding/emblems/emblem-vendor-white.svg"
+for name in emblem-vendor emblem-vendor-symbolic emblem-vendor-white; do
+	for size in 64 128 256; do
+		rsvg-convert -w "$size" -h "$size" -o "$branding/emblems/$name-$size.png" "$branding/emblems/$name.svg" ||
+			fail "Unable to draw $name-$size.png."
+	done
+done
+# The light wallpaper, once there is one: until then the dark one is the light picture too.
+if [[ -e $logos/tare-wallpaper.svg ]]; then
+	sed -i '/^\[org\.gnome\.desktop\.background\]$/,/^$/s|^\(picture-uri=.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' \
+		"$branding/20_tare-branding.gschema.override"
+	echo 'logos/tare-wallpaper.svg usr/share/backgrounds/tare' >>"$source/debian/tare-branding.install"
+fi
+
 while IFS= read -r -d '' file; do
 	sed "s|@ADDRESS@|$address|g; s|@SUITE@|$suite|g; s|@ENABLED@|$enabled|g" "$file" >"${file%.in}"
 done < <(find "$source" -name '*.in' -print0)

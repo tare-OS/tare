@@ -1,0 +1,9 @@
+# Tare's wallpaper, the default of every user: the desktop's light and dark pictures, and the lock screen's. The
+# number puts it after desktop-base, which sets Debian's at 10. There is no light picture yet; once logos/ has
+# tare-wallpaper.svg, build.sh puts it in picture-uri of the desktop.
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg'
+picture-uri-dark='file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg'
+
+[org.gnome.desktop.screensaver]
+picture-uri='file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg'

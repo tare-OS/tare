@@ -67,12 +67,14 @@ test_packages_keyring() {
 # folder that is all of PATH there.
 
 # dpkg_tools DIR: a folder for PATH with dpkg, what dpkg needs and what the packages' scripts run, and nothing else.
-# No test reaches this computer's GRUB or firmware that way: grub-install, efibootmgr and update-grub are in it only
-# as the stand-ins of grub_stand_ins.
+# No test reaches this computer's GRUB, firmware or boot screen that way: grub-install, efibootmgr and update-grub are
+# in it only as the stand-ins of grub_stand_ins, and Plymouth's, the initramfs's and the alternatives' as those of
+# boot_stand_ins.
 dpkg_tools() {
 	local name file
 	mkdir -p "$1"
-	for name in sh dpkg dpkg-deb dpkg-split dpkg-divert rm tar diff ldconfig start-stop-daemon ln readlink sed cat mkdir; do
+	for name in sh dpkg dpkg-deb dpkg-split dpkg-divert rm tar diff ldconfig start-stop-daemon ln readlink sed cat mkdir \
+		cp mv; do
 		file=$(PATH=$PATH:/usr/sbin:/sbin type -P "$name")
 		ln -s "$file" "$1/$name"
 	done
@@ -510,4 +512,336 @@ test_packages_grub_name() {
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
 	pass "GRUB's name: moved to Tare's once, with UEFI, when the new folder and entry are sure; otherwise as it was"
+}
+
+# alternatives_stand_in DIR: update-alternatives for PATH, in DIR: dpkg's own, held to the folder DPKG_ROOT with
+# every path it writes to, so that what it is told is checked as it would be on a computer. With no DPKG_ROOT, which
+# would be this computer, it does nothing and fails.
+alternatives_stand_in() {
+	cat >"$1/update-alternatives" <<EOF
+#!/bin/sh
+if [ -z "\$DPKG_ROOT" ]; then
+	echo 'update-alternatives: the tests run this in a throwaway folder only' >&2
+	exit 64
+fi
+exec '$(PATH=$PATH:/usr/sbin:/sbin type -P update-alternatives)' --root "\$DPKG_ROOT" --log /dev/null "\$@"
+EOF
+	chmod +x "$1/update-alternatives"
+}
+
+# boot_stand_ins DIR: plymouth-set-default-theme and update-initramfs for PATH, in DIR, as far as Tare's scripts can
+# tell them from the real ones. They keep in DIR.state what a test looks at: log, each call that changes something on
+# a line; theme, the one that is chosen, or nothing; and fail, the one thing that is to go wrong.
+boot_stand_ins() {
+	mkdir -p "$1.state"
+	: >"$1.state/log"
+	: >"$1.state/theme"
+	: >"$1.state/fail"
+	cat >"$1/plymouth-set-default-theme" <<'EOF'
+#!/bin/sh
+# As the real one, it answers with Debian's theme when none is chosen or the chosen one is not there, and does not
+# choose one that is not there.
+state=${0%/*}.state
+theme_file() {
+	echo "$DPKG_ROOT/usr/share/plymouth/themes/$1/$1.plymouth"
+}
+if [ $# = 0 ]; then
+	theme=$(cat "$state/theme")
+	[ -n "$theme" ] && [ -e "$(theme_file "$theme")" ] || theme=ceratopsian
+	echo "$theme"
+	exit
+fi
+echo "plymouth-set-default-theme $*" >>"$state/log"
+if [ "$(cat "$state/fail")" = theme ]; then
+	echo 'plymouth-set-default-theme: failed' >&2
+	exit 1
+fi
+case $* in
+--reset) : >"$state/theme" ;;
+'-R '*)
+	[ -e "$(theme_file "$2")" ] || exit 1
+	echo "$2" >"$state/theme"
+	echo 'update-initramfs: Generating /boot/initrd.img'
+	;;
+*)
+	echo "plymouth-set-default-theme: not a call the tests know: $*" >&2
+	exit 64
+	;;
+esac
+EOF
+	cat >"$1/update-initramfs" <<'EOF'
+#!/bin/sh
+state=${0%/*}.state
+echo "update-initramfs${*:+ $*}" >>"$state/log"
+[ "$(cat "$state/fail")" != initramfs ]
+EOF
+	chmod +x "$1/plymouth-set-default-theme" "$1/update-initramfs"
+}
+
+# Tare's look before anybody logs in and on a new desktop: the logos and emblems in Debian's places, the boot screen
+# and the wallpaper. What the person chose in their place stays.
+test_packages_branding() {
+	local root="$test_dir/packages-branding" fs tools state branding files themes flat kind size file schemas
+	local args=() choose='plymouth-set-default-theme -R tare' rebuild='update-initramfs -u'
+	fs=$root/fs tools=$root/tools state=$root/tools.state files=$root/files themes=$root/fs/usr/share/plymouth/themes
+	mkdir -p "$root"
+	build_packages
+	branding=$test_dir/packages/tare-branding_0.1.0~test_all.deb
+	dpkg-deb -x "$branding" "$files"
+	[[ $(dpkg-deb -f "$branding" Architecture) == all ]]
+	# After Plymouth, debhelper adds the backend that GNOME's settings need.
+	[[ $(dpkg-deb -f "$branding" Depends) == 'plymouth, plymouth-themes, '*gsettings-backend ]]
+	[[ ! -e $files/etc ]]
+
+	# The pictures: Debian's twelve names for the logos, and the twelve emblems, each as big as its name says.
+	diff -u <(printf '%s\n' logo-128.png logo-256.png logo-64.png logo-text-128.png logo-text-256.png logo-text-64.png \
+		logo-text-version-128.png logo-text-version-256.png logo-text-version-64.png logo-text-version.svg logo-text.svg logo.svg) \
+		<(package_files tare-branding | sed -n 's#^\./usr/share/tare/logos/##p')
+	cmp "$files/usr/share/tare/logos/logo-text-version-64.png" logos/tare-boot.png
+	diff -u <(for kind in '' -symbolic -white; do
+		printf '%s\n' "emblem-vendor$kind-128.png" "emblem-vendor$kind-256.png" "emblem-vendor$kind-64.png" "emblem-vendor$kind.svg"
+	done | LC_ALL=C sort) <(package_files tare-branding | sed -n 's#^\./usr/share/tare/emblems/##p')
+	# png_size FILE: its width and height, from its header.
+	png_size() {
+		od -An -tu1 -j16 -N8 "$1" | awk '{print $3 * 256 + $4, $7 * 256 + $8}'
+	}
+	for size in 64 128 256; do
+		cmp "$files/usr/share/tare/logos/logo-$size.png" "logos/tare-logo-$size.png"
+		for kind in '' -symbolic -white; do
+			[[ $(png_size "$files/usr/share/tare/emblems/emblem-vendor$kind-$size.png") == "$size $size" ]]
+		done
+	done
+	cmp "$files/usr/share/tare/logos/logo.svg" logos/tare-logo.svg
+	cmp "$files/usr/share/tare/emblems/emblem-vendor.svg" logos/tare-logo.svg
+	cmp "$files/usr/share/icons/hicolor/scalable/apps/tare-logo.svg" logos/tare-logo.svg
+	cmp "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.svg" logos/tare-wallpaper-dark.svg
+	# The white emblem has no brass, the symbolic one a single colour.
+	if grep -qi e5a50a "$files"/usr/share/tare/emblems/emblem-vendor-{white,symbolic}.svg; then return 1; fi
+	grep -Fq '<circle cx="32" cy="32" r="28" fill="#ffffff"' "$files/usr/share/tare/emblems/emblem-vendor-white.svg"
+	grep -Fq '<circle cx="32" cy="32" r="28" fill="#241f31"' "$files/usr/share/tare/emblems/emblem-vendor-symbolic.svg"
+	mkdir -p "$root/dh"
+	ln -s "$(type -P true)" "$root/dh/dh"
+	if PATH="$root/dh" "$BASH" packages/build.sh 0.1.0 "$root/out" 2>"$root/err"; then return 1; fi
+	grep -Fqx 'build: librsvg2-bin is required: make setup' "$root/err"
+
+	# The alternative: Tare's folder at 60, with desktop-base's own twelve slave names.
+	flat=$(tr -s '\\\n\t' ' ' <packages/debian/tare-branding.postinst | tr -s ' ')
+	[[ $flat == *'update-alternatives --install /usr/share/images/vendor-logos vendor-logos /usr/share/tare/logos 60 '* ]]
+	for kind in '' -symbolic -white; do
+		for size in 64 128 256 scalable; do
+			[[ $flat == *"--slave /usr/share/icons/vendor/"*" emblem-vendor$kind-$size /usr/share/tare/emblems/"* ]]
+		done
+	done
+
+	# boot-theme on its own, in the unpacked package. The boot screen is Plymouth's spinner with its pictures, and
+	# Tare's mark as its watermark, in the middle of the screen where the firmware has no logo.
+	dpkg_tools "$tools"
+	dpkg_tools "$root/no-plymouth"
+	alternatives_stand_in "$tools"
+	alternatives_stand_in "$root/no-plymouth"
+	boot_stand_ins "$tools"
+	# plymouth_themes DIR: Plymouth's own themes there, as far as Tare's scripts look at them.
+	plymouth_themes() {
+		local name
+		for name in spinner bgrt ceratopsian; do
+			mkdir -p "$1/$name"
+			echo "Plymouth's own" >"$1/$name/$name.plymouth"
+		done
+		echo throbber >"$1/spinner/throbber-0001.png"
+		echo lock >"$1/spinner/lock.png"
+	}
+	# boot_theme ARGUMENT...: the script, at work in the unpacked package.
+	boot_theme() {
+		DPKG_ROOT=$files PATH=$tools sh packages/branding/boot-theme "$@"
+	}
+	# calls: what was run of Plymouth's and the initramfs's, in order, with tabs between. The log is then empty.
+	calls() {
+		paste -s "$state/log"
+		: >"$state/log"
+	}
+	local made=$files/usr/share/plymouth/themes/tare
+	plymouth_themes "$files/usr/share/plymouth/themes"
+	boot_theme make
+	[[ $(cd "$made" && echo *) == 'lock.png tare.plymouth throbber-0001.png watermark.png' ]]
+	cmp "$made/watermark.png" logos/tare-boot.png
+	[[ $(<"$made/throbber-0001.png") == throbber ]]
+	grep -Fqx 'ModuleName=two-step' "$made/tare.plymouth"
+	grep -Fqx 'ImageDir=/usr/share/plymouth/themes/tare' "$made/tare.plymouth"
+	grep -Fqx 'WatermarkVerticalAlignment=.45' "$made/tare.plymouth"
+	[[ $(grep -c '^UseFirmwareBackground=false$' "$made/tare.plymouth") == 3 ]]
+	# plymouth-set-default-theme reads a theme's module from a line that starts with ModuleName=, and Debian's
+	# initramfs hook its pictures' folder from the one line with ImageDir.
+	[[ $(grep -c 'ModuleName' "$made/tare.plymouth") == 1 ]]
+	[[ $(grep -c 'ImageDir' "$made/tare.plymouth") == 1 ]]
+	if grep -q '@' "$made/tare.plymouth"; then return 1; fi
+	# With the maker's logo in the firmware, that is in the middle and the mark at the foot of the screen.
+	mkdir -p "$files/sys/firmware/acpi/bgrt"
+	touch "$files/sys/firmware/acpi/bgrt/image"
+	boot_theme make
+	grep -Fqx 'WatermarkVerticalAlignment=.96' "$made/tare.plymouth"
+	[[ $(grep -c '^UseFirmwareBackground=true$' "$made/tare.plymouth") == 3 ]]
+	# It is made and removed without a word to Plymouth or the initramfs while it is not the one in use.
+	boot_theme remove
+	[[ $(ls "$files/usr/share/plymouth/themes") == $'bgrt\nceratopsian\nspinner' && -z $(calls) ]]
+	# No Plymouth spinner to build from: nothing is made, and it ends with 0.
+	rm -rf "$files/usr/share/plymouth/themes/spinner"
+	boot_theme make
+	[[ $(ls "$files/usr/share/plymouth/themes") == $'bgrt\nceratopsian' && -z $(calls) ]]
+	if boot_theme 2>"$root/err"; then return 1; fi
+	[[ $(<"$root/err") == 'boot-theme: usage: boot-theme make|remove' ]]
+
+	# The package, in a folder without Plymouth or desktop-base, as a container or the image's build: it is set up,
+	# and no boot screen is made. dpkg there does not have the packages it depends on.
+	mkdir -p "$fs/var/lib/dpkg/alternatives" "$fs/etc/alternatives"
+	tools=$root/no-plymouth dpkg_in --force-depends -i "$branding"
+	[[ ! -e $fs/usr/share/plymouth ]]
+	[[ $(readlink "$fs/etc/alternatives/vendor-logos") == /usr/share/tare/logos ]]
+	tools=$root/no-plymouth dpkg_in -P tare-branding
+	[[ -z $(find "$fs" -name '*tare*' -o -name '*vendor*') ]]
+	# Plymouth's programs without its spinner make none either, and none is chosen.
+	dpkg_in --force-depends -i "$branding"
+	[[ ! -e $fs/usr/share/plymouth && -z $(calls) ]]
+	dpkg_in -P tare-branding
+
+	# desktop-base, as far as Tare takes its place: its folder of logos and its emblems, at 50.
+	mkdir -p "$fs/usr/share/desktop-base/debian-logos" "$fs/usr/share/images"
+	for kind in '' -symbolic -white; do
+		for size in 64 128 256 scalable; do
+			case $size in scalable) file=scalable/emblems/emblem-vendor$kind.svg ;; *) file=${size}x$size/emblems/emblem-vendor$kind.png ;; esac
+			mkdir -p "$fs/usr/share/icons/vendor/${file%/*}"
+			echo "Debian's" >"$fs/usr/share/desktop-base/$kind-$size"
+			args+=(--slave "/usr/share/icons/vendor/$file" "emblem-vendor$kind-$size" "/usr/share/desktop-base/$kind-$size")
+		done
+	done
+	DPKG_ROOT=$fs PATH=$tools update-alternatives --quiet --install /usr/share/images/vendor-logos vendor-logos \
+		/usr/share/desktop-base/debian-logos 50 "${args[@]}"
+	# vendor WHOSE: the logos and the emblems that programs find are all WHOSE, Tare's or Debian's.
+	vendor() {
+		local link want
+		for link in "$fs"/usr/share/icons/vendor/*/emblems/*; do
+			want=${link##*/}
+			case $link in */scalable/*) ;; *x64/*) want=${want%.png}-64.png ;; *x128/*) want=${want%.png}-128.png ;; *) want=${want%.png}-256.png ;; esac
+			if [[ $1 == Tare ]]; then
+				cmp "$(in_fs "${link#"$fs"}")" "$fs/usr/share/tare/emblems/$want"
+			else
+				[[ $(<"$(in_fs "${link#"$fs"}")") == "Debian's" ]]
+			fi
+		done
+		[[ $(find "$fs/usr/share/icons/vendor" -type l | wc -l) == 12 ]]
+		case $1 in
+		Tare) [[ $(readlink "$fs/etc/alternatives/vendor-logos") == /usr/share/tare/logos ]] ;;
+		*) [[ $(readlink "$fs/etc/alternatives/vendor-logos") == /usr/share/desktop-base/debian-logos ]] ;;
+		esac
+	}
+	vendor Debian
+
+	# With Plymouth, a first install makes the boot screen and chooses it.
+	plymouth_themes "$themes"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
+	cmp "$themes/tare/watermark.png" "$(in_fs /usr/share/images/vendor-logos)/logo-text-version-64.png"
+	vendor Tare
+	# An update: the initramfs is built anew only when the boot screen has changed.
+	dpkg_in --force-depends -i "$branding"
+	[[ -z $(calls) && $(<"$state/theme") == tare ]]
+	vendor Tare
+	echo 'another throbber' >"$themes/spinner/throbber-0001.png"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$rebuild" && $(<"$themes/tare/throbber-0001.png") == 'another throbber' ]]
+	# An update when the person chose another theme, and Debian's logos: theirs stay. Tare's theme is kept up to date
+	# beside it, and the initramfs, which does not have it, is left alone.
+	echo bgrt >"$state/theme"
+	DPKG_ROOT=$fs PATH=$tools update-alternatives --quiet --set vendor-logos /usr/share/desktop-base/debian-logos
+	echo 'a third throbber' >"$themes/spinner/throbber-0001.png"
+	dpkg_in --force-depends -i "$branding"
+	[[ -z $(calls) && $(<"$state/theme") == bgrt && $(<"$themes/tare/throbber-0001.png") == 'a third throbber' ]]
+	vendor Debian
+	# Removed: so does theirs, and Tare's is gone.
+	dpkg_in -r tare-branding
+	[[ -z $(calls) && $(<"$state/theme") == bgrt && ! -e $themes/tare ]]
+	vendor Debian
+	# Installed again it is a first install, which chooses Tare's. Removed with it in use, Plymouth is back at its
+	# default before the initramfs is built, and nothing of Tare's is left.
+	DPKG_ROOT=$fs PATH=$tools update-alternatives --quiet --auto vendor-logos
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
+	vendor Tare
+	dpkg_in -r tare-branding
+	[[ $(calls) == "plymouth-set-default-theme --reset"$'\t'"$rebuild" && -z $(<"$state/theme") ]]
+	vendor Debian
+	[[ -z $(find "$fs" -name '*tare*') ]]
+	dpkg_in --audit
+	[[ ! -s $fs.log && ! -s $fs.err ]]
+
+	# What goes wrong with the boot screen is said in a line, and the package is set up, updated and removed.
+	echo theme >"$state/fail"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$choose" ]]
+	grep -Fqx "tare-branding: Tare's boot screen could not be set" "$fs.err"
+	echo tare >"$state/theme"
+	echo initramfs >"$state/fail"
+	echo throbber >"$themes/spinner/throbber-0001.png"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$rebuild" ]]
+	grep -Fqx 'boot-theme: update-initramfs failed, so the computer starts with the boot screen it had.' "$fs.err"
+	mkdir "$themes/spinner/folder.png"
+	dpkg_in --force-depends -i "$branding"
+	[[ -z $(calls) && $(ls "$themes") == $'bgrt\nceratopsian\nspinner\ntare' && $(<"$themes/tare/throbber-0001.png") == throbber ]]
+	grep -Fqx "tare-branding: Tare's boot screen could not be made" "$fs.err"
+	echo theme >"$state/fail"
+	dpkg_in -r tare-branding
+	grep -Fqx "boot-theme: Plymouth's theme could not be reset." "$fs.err"
+	[[ ! -e $themes/tare ]]
+	dpkg_in --audit
+	[[ ! -s $fs.log && ! -s $fs.err ]]
+
+	# The wallpaper: the default of the desktop, light and dark, and of the lock screen, over desktop-base's. GNOME's
+	# schemas are stood in for by the keys the settings are for.
+	schemas=$fs/usr/share/glib-2.0/schemas
+	local dark=file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg light=file:///usr/share/backgrounds/tare/tare-wallpaper.svg
+	mkdir -p "$schemas" "$root/config/glib-2.0/settings"
+	cat >"$schemas/desktop.gschema.xml" <<'EOF'
+<schemalist>
+	<schema id="org.gnome.desktop.background" path="/org/gnome/desktop/background/">
+		<key name="picture-uri" type="s"><default>''</default></key>
+		<key name="picture-uri-dark" type="s"><default>''</default></key>
+	</schema>
+	<schema id="org.gnome.desktop.screensaver" path="/org/gnome/desktop/screensaver/">
+		<key name="picture-uri" type="s"><default>''</default></key>
+	</schema>
+</schemalist>
+EOF
+	printf '%s\n' '[org.gnome.desktop.background]' "picture-uri='debian'" '[org.gnome.desktop.screensaver]' \
+		"picture-uri='debian'" >"$schemas/10_desktop-base.gschema.override"
+	# wallpapers: the desktop's light and dark pictures and the lock screen's, for somebody whose own settings are in
+	# $root/config, a file and not this computer's dconf.
+	wallpapers() {
+		local key
+		glib-compile-schemas --strict "$schemas"
+		for key in 'background picture-uri' 'background picture-uri-dark' 'screensaver picture-uri'; do
+			# shellcheck disable=SC2086 # a schema and a key
+			env -i PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}" HOME="$root" XDG_CONFIG_HOME="$root/config" \
+				GSETTINGS_BACKEND=keyfile gsettings --schemadir "$schemas" get org.gnome.desktop.$key
+		done
+	}
+	: >"$state/fail"
+	rmdir "$themes/spinner/folder.png"
+	dpkg_in --force-depends -i "$branding"
+	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
+	# A wallpaper the person chose stays through an update, and so does what they did not choose.
+	printf '%s\n' '[org/gnome/desktop/background]' "picture-uri='file:///home/me/mine.jpg'" >"$root/config/glib-2.0/settings/keyfile"
+	dpkg_in --force-depends -i "$branding"
+	diff -u <(printf "'%s'\n" file:///home/me/mine.jpg "$dark" "$dark") <(wallpapers)
+
+	# Once logos/ has a light wallpaper, that is the light picture alone.
+	mkdir -p "$root/repo/installers"
+	cp -R packages logos "$root/repo/"
+	cp installers/install.sh "$root/repo/installers/"
+	echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$root/repo/logos/tare-wallpaper.svg"
+	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/light"
+	rm "$root/config/glib-2.0/settings/keyfile"
+	dpkg_in --force-depends -i "$root/light/tare-branding_0.1.0_all.deb"
+	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
+	cmp "$fs/usr/share/backgrounds/tare/tare-wallpaper.svg" "$root/repo/logos/tare-wallpaper.svg"
+	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }

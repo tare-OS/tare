@@ -24,3 +24,13 @@ Description: Tare's name for the system
  console's login, the vendor that dpkg reports, and the name of GRUB, the boot
  loader. Debian's own files are moved aside, and come back when the package is
  removed.
+
+Package: tare-branding
+Architecture: all
+Depends: plymouth, plymouth-themes, ${misc:Depends}
+Description: Tare's logos, boot screen and wallpaper
+ Tare is a GNOME desktop built on Debian testing. This package has Tare's logo
+ for the login screen and the settings, in the place of Debian's, its icon, its
+ boot screen, a Plymouth theme that is made on the computer from Plymouth's
+ own, and its wallpaper, the default of the desktop and the lock screen. What a
+ user chose instead stays.
