@@ -10,7 +10,7 @@
 # SOURCE_DATE_EPOCH, or else the commit's, so that a build can be repeated.
 # The apt source is turned on, with its key (keyring/tare-archive-keyring.asc), once there are both a key and an
 # address: one under example.org is a placeholder. Until then it is turned off and the package has no key. A key file
-# that is not a whole public key, or that has a secret one, stops the build.
+# that is not one whole public key, or that has a secret one, stops the build.
 # tare-branding's pictures are made here from logos/: the mark under Debian's names for its logos, and the emblems.
 # TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
 # Needs dh (debhelper), dpkg-buildpackage (dpkg-dev), rsvg-convert (librsvg2-bin), gpg for the key, and git
@@ -59,12 +59,14 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 		! grep -Fqx -e '-----END PGP PUBLIC KEY BLOCK-----' "$source/$key"; then
 		fail "$key is not a whole public key."
 	fi
+	# apt would trust each of them.
+	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
 enabled=no
 if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]]; then
 	enabled=yes
-	gpg --homedir "$work" --batch --quiet --dearmor <"$source/keyring/tare-archive-keyring.asc" \
+	gpg --homedir "$work/gnupg" --batch --quiet --dearmor <"$source/keyring/tare-archive-keyring.asc" \
 		>"$source/keyring/tare-archive-keyring.gpg" || fail "Unable to read Tare's key."
 	echo 'keyring/tare-archive-keyring.gpg usr/share/keyrings' >>"$source/debian/tare-archive-keyring.install"
 fi

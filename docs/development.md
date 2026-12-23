@@ -195,7 +195,7 @@ The repository signs the files of the release as they are on GitHub. So the sett
 3. Under Pages, choose GitHub Actions as the source, set the custom domain and enforce HTTPS.
 4. On a computer that is kept offline, make the main key, which only certifies, and a signing subkey valid for two years.
 5. Add the secret `TARE_SIGNING_KEY` to the environment `github-pages`, and not to the repository, where any branch's workflow could read it. It holds [a copy of the signing subkey](#the-copy-of-the-signing-subkey) alone.
-6. Put the public key in `packages/keyring/tare-archive-keyring.asc` and the address in `packages/repository.conf`. In the same pull request, change the tests in `tests/packages.sh` that expect the placeholder, or its Check fails. Merge it to `main`. This writes the public key. Without the fingerprint it would write every key gpg has, and computers would trust them all:
+6. Put the public key in `packages/keyring/tare-archive-keyring.asc` and the address in `packages/repository.conf`. In the same pull request, change the tests in `tests/packages.sh` that expect the placeholder, or its Check fails. Merge it to `main`. This writes the public key. Without the fingerprint it would write every key gpg has, and `packages/build.sh` stops at a file with more than one:
 
    ```bash
    gpg --armor --export MAIN_KEY_FINGERPRINT >packages/keyring/tare-archive-keyring.asc
@@ -207,7 +207,7 @@ Steps 6 and 7 can be part of the first release: its merge brings the key, the ad
 
 ### The copy of the signing subkey
 
-GitHub signs with nobody there to type a passphrase, and an exported key keeps the one it has. So make a copy of the subkey without one, on the computer with the main key. Use a new terminal for all of this, and close it at the end:
+GitHub signs with nobody there to type a passphrase, and an exported key keeps the one it has. So make a copy of the subkey without one, on the computer with the main key. The copy stays in memory, but swap can write memory to the disk: turn swap off first, with `sudo swapoff -a`. Use a new terminal for all of this, and close it at the end:
 
 ```bash
 export GPG_TTY=$(tty)
@@ -244,18 +244,21 @@ Put it in the secret from the file, never as text in a command:
 gh secret set TARE_SIGNING_KEY --repo tare-OS/tare --env github-pages <"$copy/tare-signing-key.asc"
 ```
 
-If this computer has no network, carry the file on a USB stick, encrypted with a passphrase of its own. On the other computer, send it on without writing it anywhere, and then delete it from the stick:
+If this computer has no network, carry the file on a USB stick, encrypted with a passphrase of its own. On the other computer, send it on without writing it anywhere, and then delete it from the stick. When gpg cannot decrypt the file, nothing is sent and the secret stays as it was:
 
 ```bash
 gpg --output /PATH/TO/STICK/tare-signing-key.gpg --symmetric "$copy/tare-signing-key.asc"
 # On the computer with a network:
-gpg --decrypt /PATH/TO/STICK/tare-signing-key.gpg | gh secret set TARE_SIGNING_KEY --repo tare-OS/tare --env github-pages
+key=$(gpg --decrypt /PATH/TO/STICK/tare-signing-key.gpg) &&
+  printf '%s\n' "$key" | gh secret set TARE_SIGNING_KEY --repo tare-OS/tare --env github-pages
+unset key
 ```
 
-Then remove the copy. It was only ever in memory, in `/dev/shm`, so this is enough. From a disk, a deleted file can often be read back:
+Then remove the copy. With swap off it was only ever in memory, in `/dev/shm`, so this is enough. From a disk, a deleted file can often be read back, and so can what swap wrote there, unless the swap is encrypted. Turn swap on again afterwards, with `sudo swapon -a`:
 
 ```bash
-gpgconf --homedir "$copy" --kill all
+gpgconf --homedir "${copy:?}" --kill all
+gpgconf --homedir "${copy:?}" --remove-socketdir
 rm -r "$copy"
 ```
 

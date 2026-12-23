@@ -65,6 +65,8 @@ All four are installed, or none. They are left out when:
 
 The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
+To add them later, download the four `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest), run `sudo apt install ./tare-*.deb` in their folder, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+
 ### VS Code
 
 VS Code is offered in GNOME Software and not installed. Install it from there, or with `sudo apt install code`.

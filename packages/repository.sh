@@ -15,8 +15,9 @@
 # check and verify take the address, the suite and the public key from the tare-archive-keyring package in DEBS_DIR:
 # those are what computers get. TARE_REPOSITORY_URL=URL is where check looks, in place of the package's address.
 # Needs apt-ftparchive (apt-utils), gpg, gpgv, dpkg-deb and curl.
-# First of all, no trace of the commands, whoever asked for one: it would show the secret key.
-set +x
+# First of all, no trace of the commands and no export of every variable, whoever asked for one: the first would show
+# the secret key, and the second would give it to every program that this runs.
+set +x +a
 # Out of the environment before anything else runs: gpg alone gets the secret key, on its standard input.
 signing_key=${TARE_SIGNING_KEY:-}
 unset TARE_SIGNING_KEY

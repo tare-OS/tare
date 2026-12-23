@@ -85,7 +85,7 @@ All four are `Architecture: all`, built from one source, `packages/debian/`, wit
 ### `tare-archive-keyring`
 
 - `/usr/share/keyrings/tare-archive-keyring.gpg`: the public key.
-- `/etc/apt/sources.list.d/tare.sources`: `https://apt.example.org`, suite `forky`, component `main`, `Signed-By` that key.
+- `/etc/apt/sources.list.d/tare.sources`: `https://apt.example.org`, suite `forky`, component `main`, architecture `amd64`, `Signed-By` that key.
 
 ### `tare-release`
 
@@ -116,7 +116,7 @@ GRUB uses one setting, `GRUB_DISTRIBUTOR`, for two things: the text of its menu,
 **Wanted: Tare in both.** `GRUB_DISTRIBUTOR=Tare`. The menu's entries read "Tare GNU/Linux" (GRUB adds the last part itself), the folder is `/EFI/tare`, and the firmware's boot menu says "tare". The loader is still Debian's signed one.
 
 - This works only if the signed loader reads its menu file from the folder it was started from, and not only from the one built in. Debian's lists say GRUB 2.12 and later do, and `grub-install` writes that file into the folder it is given. This was tested before anything else was built: see Decisions.
-- The installer installs GRUB before `tare-release` is there, as `/EFI/debian`. With UEFI, `tare-release` therefore installs GRUB again under the new name when it is first installed, the way Debian's own package script does. It checks that the new folder has the loader and its menu file and that the firmware's new entry is first, and only then takes away the old entry and the old folder. If any of that fails, the old ones stay, and the computer starts as before.
+- The installer installs GRUB before `tare-release` is there, as `/EFI/debian`. With UEFI, `tare-release` therefore installs GRUB again under the new name when it is first installed, the way Debian's own package script does. It checks that the new folder has the loader and its menu file and that the firmware's new entry is first, and only then takes away the old entry and the old folder. If any of that fails, the old ones stay, and the computer starts as before. GRUB that was told not to change the firmware's entries (`grub2/update_nvram`) is left where it is, and takes Tare's name at its own next update.
 - With a BIOS there is no folder, and only the menu changes.
 - Known limit: where the firmware has lost its entries and falls back on the loader's own list, the entry it makes is again called "debian". It starts the same loader.
 
@@ -201,7 +201,7 @@ Removing it takes away what the script made and the two lines; the links go with
 
 - The main key is made and kept offline by the owner, and is used only to certify. A signing subkey, valid for two years, is the only secret GitHub has.
 - The subkey is a secret of the `github-pages` environment, which only `main` may use. A merged pull request's run counts as `main`, and a run for an open one does not.
-- The release stops when the signing subkey in the package's public key has less than 90 days left, read from the public key alone. A renewed key has to reach computers through `tare-archive-keyring` before the old one ends.
+- The release stops when the valid signing subkey that ends last, read from the package's public key alone, has less than 90 days left, and it takes a live index signed by any valid signing subkey of that key. Renewing moves the subkey's end date, as `SECURITY.md` describes, and the renewed key has to reach computers through `tare-archive-keyring` before the old date.
 - Whoever gets the subkey can run code as root on every Tare computer. `SECURITY.md` says how to revoke it.
 
 ### The placeholder
@@ -299,4 +299,4 @@ On Debian testing, with GRUB 2.14-5, base-files 14.2 and desktop-base 14.0.0~pre
 - GNOME's defaults database is made anew from a settings file that is a link when the link's target changes, and apt reads a settings file that is a link.
 - The reviewer ran apt against an address with no index: it ends with an error (exit 100), where an address that cannot be reached at all only warns.
 
-Not checked: a real install under the new name, and whether the signed loader of GRUB 2.14 starts from a folder other than `/EFI/debian`, which the first step tests. Some third-party install scripts look only at `ID` and may refuse `tare`.
+Checked since, in virtual machines: a real install under the new name, and the signed loader of GRUB 2.14 starting from `/EFI/tare` (see Decisions). Some third-party install scripts look only at `ID` and may refuse `tare`.

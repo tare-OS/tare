@@ -23,7 +23,7 @@ test_packages_keyring() {
 	[[ -z $(find "$test_dir/packages" -type f ! -name '*_0.1.0~test_all.deb') ]]
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.example.org' 'Suites: forky' 'Components: main' \
-		"Signed-By: $key" 'Enabled: no') "$root/fs/$source"
+		'Architectures: amd64' "Signed-By: $key" 'Enabled: no') "$root/fs/$source"
 	[[ ! -e $root/fs$key ]]
 	diff -u <(printf '%s\n' "./$source" ./usr/share/doc/tare-archive-keyring/changelog.gz \
 		./usr/share/doc/tare-archive-keyring/copyright ./usr/share/lintian/overrides/tare-archive-keyring) \
@@ -44,11 +44,12 @@ test_packages_keyring() {
 	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both"
 	dpkg-deb -x "$root/both/tare-archive-keyring_0.1.0_all.deb" "$root/both/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: forky' 'Components: main' \
-		"Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
+		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
 	mkdir -m 700 "$root/gnupg"
 	cmp <(gpg --homedir "$root/gnupg" --batch --dearmor <installers/debian-cd-key.asc) "$root/both/fs$key"
-	# A key file that is cut short, that has no key, or that has a secret key, alone or after the public one, is not
-	# packaged: the build stops, also while the address is the placeholder. The key is one made for this.
+	# A key file that is cut short, that has no key, that has a secret key, alone or after the public one, or that has
+	# a second public key, as an export of all that gpg has, is not packaged: the build stops, also while the address is
+	# the placeholder. The key is one made for this.
 	gpg --homedir "$root/gnupg" --batch --quiet --passphrase '' --quick-gen-key 'Test <test@tare.test>' ed25519 cert 1y \
 		2>/dev/null
 	gpg --homedir "$root/gnupg" --armor --export-secret-keys >"$root/secret.asc"
@@ -57,11 +58,14 @@ test_packages_keyring() {
 	head -n 20 installers/debian-cd-key.asc >"$root/cut.asc"
 	sed '$d' "$root/public.asc" >"$root/no-end.asc"
 	: >"$root/empty.asc"
-	for bad in secret two cut no-end empty; do
+	gpg --homedir "$root/gnupg" --batch --quiet --import installers/debian-cd-key.asc 2>/dev/null
+	gpg --homedir "$root/gnupg" --armor --export >"$root/all.asc"
+	for bad in secret two cut no-end empty all; do
 		cp "$root/$bad.asc" "$root/tree/keyring/tare-archive-keyring.asc"
 		if TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/bad" >"$root/err" 2>&1; then return 1; fi
 		case $bad in
 		secret | two) wanted='has a secret key: only the public one is for the package.' ;;
+		all) wanted="has more than one key: only Tare's is for the package." ;;
 		*) wanted='is not a whole public key.' ;;
 		esac
 		diff -u <(echo "build: keyring/tare-archive-keyring.asc $wanted") "$root/err"
@@ -108,12 +112,16 @@ dpkg_tools() {
 
 # dpkg_in ARGUMENT...: dpkg at work in $fs, with root's rights there alone. What it says is in $fs.log, and what it
 # and the packages' scripts say on stderr in $fs.err, in English whatever this computer's language is; both are shown
-# only when it fails. Its own log would be this computer's /var/log/dpkg.log, whatever --root says.
+# only when it fails. Its own log would be this computer's /var/log/dpkg.log, whatever --root says. A line of
+# fakeroot's own, which it prints there now and then and which changes nothing, is taken out.
 dpkg_in() {
-	if ! fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
-		--force-not-root "$@" >"$fs.log" 2>"$fs.err"; then
+	local code=0
+	fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
+		--force-not-root "$@" >"$fs.log" 2>"$fs.err" || code=$?
+	sed -i '/^libfakeroot internal error: /d' "$fs.err"
+	if ((code != 0)); then
 		cat "$fs.log" "$fs.err" >&2
-		return 1
+		return "$code"
 	fi
 }
 
@@ -1749,8 +1757,18 @@ test_packages_repository() {
 	# Traced, it does not show the key either.
 	TARE_SIGNING_KEY=$secret env SHELLOPTS=xtrace packages/repository.sh index "$debs" "$root/again" >"$root/traced" 2>&1
 	TARE_SIGNING_KEY=$secret bash -x packages/repository.sh index "$debs" "$root/again" >"$root/traced-too" 2>&1
-	grep -Fqx '+ set +x' "$root/traced"
-	grep -Fqx '+ set +x' "$root/traced-too"
+	grep -Fqx '+ set +x +a' "$root/traced"
+	grep -Fqx '+ set +x +a' "$root/traced-too"
+	# Nor does a program that it runs before gpg get the key, where the caller has every variable exported: a mktemp that
+	# writes down its environment.
+	mkdir "$root/exported"
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'env >>"$MOCK/environment"' "exec $(type -P mktemp) \"\$@\"" >"$root/exported/mktemp"
+	chmod +x "$root/exported/mktemp"
+	MOCK=$root PATH="$root/exported:$PATH" TARE_SIGNING_KEY=$secret env SHELLOPTS=allexport \
+		packages/repository.sh index "$debs" "$root/again" >>"$root/out" 2>&1
+	grep -Fqx "MOCK=$root" "$root/environment"
+	if grep -Fqf "$root/secret-lines" "$root/environment"; then return 1; fi
 	# The secret key never reaches a file of the site, the output or a program's arguments, in any form, and nothing was
 	# made in the HOME that the script was given.
 	mapfile -d '' -t leaks < <(find "$root/site" "$root/again" "$root/out" "$root/calls" "$root/traced" "$root/traced-too" \

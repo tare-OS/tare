@@ -89,7 +89,16 @@ for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cach
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+# The agent that gpg starts for its folder below stops first. Its sockets are not in that folder: GnuPG makes a folder
+# for them in /run/user, one for each GNUPGHOME.
+clean_up() {
+	if [[ -d ${work:?}/gnupg ]]; then
+		gpgconf --homedir "$work/gnupg" --kill all 2>/dev/null || true
+		gpgconf --homedir "$work/gnupg" --remove-socketdir 2>/dev/null || true
+	fi
+	rm -rf -- "$work"
+}
+trap clean_up EXIT
 cache=${TARE_CACHE:-}
 if [[ -n $cache ]]; then
 	mkdir -p "$cache/packages"

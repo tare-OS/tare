@@ -604,7 +604,8 @@ EOF
 	late_script
 	code=0
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=1 TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
-	((code == 1)) && [[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
+	((code == 1))
+	[[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
 	rm "$root/fs/etc/apt/sources.list"
 	# The desktop's settings are the package tare-desktop-settings's: the script writes none of GNOME's defaults, for
 	# every user or for the login screen, and makes no database of them.
@@ -924,6 +925,10 @@ gpgv)
 	[[ $MOCK_SIG != other ]] || fingerprint=0000000000000000000000000000000000000000
 	echo "[GNUPG:] VALIDSIG AEE99CA70C3EC4B31C7528430C5470136BD05CFB 2026-12-14 1 0 4 0 1 8 00 $fingerprint"
 	;;
+# Written down only while its folder is still there: the real one needs it.
+gpgconf)
+	if [[ $1 == --homedir && -d $2 ]]; then printf 'gpgconf %s\n' "$*" >>"$MOCK_LOG"; fi
+	;;
 xorriso)
 	printf '%s\n' "$*" >>"$MOCK_LOG"
 	while (($#)); do
@@ -941,7 +946,7 @@ xorriso)
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for file in curl gpg gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb; do
+	for file in curl gpg gpgconf gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb; do
 		ln -s mock "$root/bin/$file"
 	done
 	echo keyring >"$root/debian-archive-keyring.gpg"
@@ -1043,6 +1048,10 @@ EOF
 		"Downloading GNOME's extensions for GNOME Shell 51..." \
 		'no release of hidetopbar@mathieu.bidon.ca for GNOME Shell 51: the install downloads it' \
 		"Writing $root/out.iso...") "$root/notices"
+	# At the end the agent that gpg started for the build's own keys is stopped, and its sockets' folder taken away.
+	[[ $(grep -c '^gpgconf ' "$root/log") == 2 ]]
+	grep -Eqx 'gpgconf --homedir /[^ ]+/gnupg --kill all' "$root/log"
+	grep -Eqx 'gpgconf --homedir /[^ ]+/gnupg --remove-socketdir' "$root/log"
 	[[ $(head -n 1 <<<"$output") == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 5 packages of Debian testing (forky)" ]]
 	# Then what takes the image's room, which is beside the image too: its parts, and its largest packages, each
 	# with the packages on the image that depend on it or recommend it.
