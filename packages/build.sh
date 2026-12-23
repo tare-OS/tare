@@ -9,7 +9,8 @@
 # the @WORDS@ of every file that ends in .in, from repository.conf, and writes debian/changelog. The date is
 # SOURCE_DATE_EPOCH, or else the commit's, so that a build can be repeated.
 # The apt source is turned on, with its key (keyring/tare-archive-keyring.asc), once there are both a key and an
-# address: one under example.org is a placeholder. Until then it is turned off and the package has no key.
+# address: one under example.org is a placeholder. Until then it is turned off and the package has no key. A key file
+# that is not a whole public key, or that has a secret one, stops the build.
 # tare-branding's pictures are made here from logos/: the mark under Debian's names for its logos, and the emblems.
 # TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
 # Needs dh (debhelper), dpkg-buildpackage (dpkg-dev), rsvg-convert (librsvg2-bin), gpg for the key, and git
@@ -41,6 +42,24 @@ mkdir -p "$source/installers"
 cp -R -- "$packages/." "$source/"
 cp -R -- "$repo/logos" "$source/logos"
 cp -- "$repo/installers/install.sh" "$source/installers/"
+
+# The key is looked at also while the address is a placeholder. A key that is cut short makes gpg fail; the file's last
+# line tells when it was cut between two of its parts. For a secret key gpg starts its agent, whose sockets are not in
+# the temporary folder.
+if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
+	key=keyring/tare-archive-keyring.asc whole=yes
+	mkdir -m 700 "$work/gnupg"
+	keys=$(gpg --homedir "$work/gnupg" --batch --with-colons --show-keys "$source/$key" 2>/dev/null) || whole=no
+	gpgconf --homedir "$work/gnupg" --kill all 2>/dev/null || true
+	gpgconf --homedir "$work/gnupg" --remove-socketdir 2>/dev/null || true
+	if grep -Eq '^(sec|ssb):' <<<"$keys"; then
+		fail "$key has a secret key: only the public one is for the package."
+	fi
+	if [[ $whole == no ]] || ! grep -q '^pub:' <<<"$keys" ||
+		! grep -Fqx -e '-----END PGP PUBLIC KEY BLOCK-----' "$source/$key"; then
+		fail "$key is not a whole public key."
+	fi
+fi
 
 enabled=no
 if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]]; then

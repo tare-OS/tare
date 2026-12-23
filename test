@@ -10,7 +10,26 @@ else
 	ok_tag='[  OK  ]' fail_tag='[FAILED]'
 fi
 test_dir=$(mktemp -d)
-trap 'rm -rf "$test_dir"' EXIT
+# Every gpg of a test has its keys in a folder named gnupg below that one: this first one, or one of the test's own. A
+# call that names none is then not at work in the user's.
+mkdir -m 700 "$test_dir/gnupg"
+export GNUPGHOME=$test_dir/gnupg
+# stop_gpg DIR: stop the agent that gpg started for the GNUPGHOME in DIR, and take away its sockets' folder, which is in
+# /run/user. Only ever for a folder of the tests: without one, gpgconf does this to the user's own agent.
+stop_gpg() {
+	[[ $1 == "$test_dir"/* ]] || return 1
+	gpgconf --homedir "$1" --kill all
+	gpgconf --homedir "$1" --remove-socketdir
+}
+# However the run ends, also in the middle of a test, no agent of a test is left.
+clean_up() {
+	local home
+	while IFS= read -r -d '' home; do
+		stop_gpg "$home" 2>/dev/null || true
+	done < <(find "$test_dir" -type d -name gnupg -print0)
+	rm -rf "$test_dir"
+}
+trap clean_up EXIT
 # Most checks are bare commands that stop their test under set -e, so say which one failed.
 failed_check() {
 	printf ' %s %s, line %s: %s\n' "$fail_tag" "$1" "$2" "$3" >&2
@@ -38,7 +57,7 @@ all_tests=(test_tare_names test_lint_tools test_setup test_setup_failures test_s
 	test_setup_tare_icons test_setup_dhruva test_setup_overview test_debian_install test_debian_iso test_debian_boot test_debian_trial
 	test_packages_keyring test_packages_release test_packages_grub_name test_packages_branding
 	test_packages_settings_files test_packages_settings_script test_packages_settings_shell test_packages_settings_theme
-	test_packages_settings_catalog)
+	test_packages_settings_catalog test_packages_repository)
 # With no argument every test runs; with the names of tests, those.
 (($#)) || set -- "${all_tests[@]}"
 tests=()
