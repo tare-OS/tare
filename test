@@ -14,6 +14,8 @@ test_dir=$(mktemp -d)
 # call that names none is then not at work in the user's.
 mkdir -m 700 "$test_dir/gnupg"
 export GNUPGHOME=$test_dir/gnupg
+# dpkg and its tools colour their messages when the tests run at a terminal, also the ones a test reads from a file.
+export DPKG_COLORS=never
 # stop_gpg DIR: stop the agent that gpg started for the GNUPGHOME in DIR, and take away its sockets' folder, which is in
 # /run/user. Only ever for a folder of the tests: without one, gpgconf does this to the user's own agent.
 stop_gpg() {
