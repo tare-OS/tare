@@ -25,6 +25,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Require passing checks
         env:
@@ -41,11 +43,13 @@ jobs:
           persist-credentials: false
       # The PR's Check run already passed make check and make test; nothing downloaded runs in this job.
       - name: Validate tag
+        id: tag
         env:
           RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          [[ "$RELEASE_BRANCH" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          [[ "$RELEASE_BRANCH" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]]
           printf 'RELEASE_TAG=%s\n' "${RELEASE_BRANCH#dev/}" >> "$GITHUB_ENV"
+          printf 'tag=%s\n' "${RELEASE_BRANCH#dev/}" >> "$GITHUB_OUTPUT"
       # What an install from Debian's own netinst image downloads: the answers, and from beside them the scripts they
       # run, with the desktop setup, install.sh.
       - name: Collect the answers and the scripts
@@ -55,6 +59,23 @@ jobs:
           sh -n dist/debian-hooks.sh
           sh -n dist/debian-late.sh
           bash -n dist/install.sh
+      # Tare's own packages, built once: the image, the release and the repository get the same files. v0.1.0-rc.1 is
+      # version 0.1.0~rc.1, which apt sorts before 0.1.0. In the release each is named without its version, as an
+      # install from the network asks for it.
+      - name: Build the packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends debhelper dpkg-dev fakeroot librsvg2-bin \
+            apt-utils gnupg gpgv curl
+          version=${RELEASE_TAG#v}
+          packages/build.sh "${version/-/'~'}" dist/packages
+          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
+            cp dist/packages/"$name"_*_all.deb "dist/$name.deb"
+          done
+      # Before anything is published: the packages name a real address, their key has 90 days left, and the index at
+      # that address is signed by it. A release that fails here would leave computers without updates.
+      - name: Check the apt repository and its key
+        run: packages/repository.sh check dist/packages
       # The installer image for Debian testing: Debian's stable netinst, checked against its signed checksums, with
       # the answers, debian-hooks.sh, debian-late.sh and install.sh inside. Nothing from it runs here: xorriso reads
       # it and writes the image. It is built before the release is published, because a published release is
@@ -65,7 +86,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
             qemu-system-x86 ovmf netpbm
-          installers/build-debian-iso.sh dist/tare-amd64.iso
+          TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
           (cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256)
       # The image, started in a virtual machine with UEFI and with a BIOS: its menu and the installer's first screen
       # are looked at, and kept as pictures with the report of what takes the image's room. An image that does not
@@ -95,7 +116,8 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           files=(dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
-            dist/debian-hooks.sh dist/debian-late.sh)
+            dist/debian-hooks.sh dist/debian-late.sh dist/tare-archive-keyring.deb dist/tare-release.deb
+            dist/tare-branding.deb dist/tare-desktop-settings.deb)
           release_args=()
           [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
           # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub
@@ -107,3 +129,18 @@ jobs:
           fi
           # Without --title, a release with --notes has no name; name it after its tag.
           gh release create "$RELEASE_TAG" "${files[@]}" --title "$RELEASE_TAG" --target "$MERGE_SHA" "${release_args[@]}"
+
+  # The release's packages, in the apt repository that computers update from. A prerelease stays out of it. When this
+  # job fails it can be run again on its own.
+  repository:
+    name: Update the apt repository
+    needs: release
+    if: ${{ !contains(needs.release.outputs.tag, '-') }}
+    permissions:
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/repository.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    # A secret of the called job's environment is empty there unless the caller passes its secrets on.
+    secrets: inherit

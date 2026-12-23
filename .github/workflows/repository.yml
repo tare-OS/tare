@@ -1,0 +1,97 @@
+name: Repository
+
+# Tare's apt repository: the packages of a release and their signed index, published with GitHub Pages. The Release
+# workflow calls it after each release. Run it by hand to publish a release again, or, with no tag, the signed index
+# with no packages, which has to be there before the first release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release whose packages to publish, such as v0.1.0. Empty publishes an index with no packages.
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      tag:
+        description: The release whose packages to publish.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish the repository
+    # The secret key, TARE_SIGNING_KEY, is this environment's, and the environment is for main alone: GitHub gives it
+    # to no run of an open pull request or of another branch.
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # Not one for the contents: the checkout and the release's files are public.
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: repository
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A tag with a "-" is a prerelease: the repository never gets one, or every computer would. A run that Release
+      # started has that workflow's event, and never publishes an index with no packages.
+      - name: Validate tag
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -z "$TAG" && "$EVENT" != workflow_dispatch ]]; then
+            echo '::error::There is no tag. Only a run by hand can publish an index with no packages.'
+            exit 1
+          fi
+          if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::The tag is not that of a release, such as v0.1.0. A prerelease does not go in the repository.'
+            exit 1
+          fi
+      - name: Install the tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends apt-utils gnupg gpgv curl \
+            debhelper dpkg-dev fakeroot librsvg2-bin
+      # The index gets the packages of the folder packages. The folder trusted has the tare-archive-keyring that the
+      # index is checked with: the release's, and without a release one built here, which is not published.
+      - name: Get the packages
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir "$RUNNER_TEMP/packages" "$RUNNER_TEMP/trusted"
+          if [[ -z "$TAG" ]]; then
+            packages/build.sh 0~index "$RUNNER_TEMP/trusted"
+          else
+            for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
+              curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$RUNNER_TEMP/packages/$name.deb" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name.deb"
+            done
+            cp "$RUNNER_TEMP/packages/tare-archive-keyring.deb" "$RUNNER_TEMP/trusted/"
+          fi
+      # The only step with the secret key. The script takes it out of its environment and turns tracing off first.
+      - name: Write and sign the index
+        env:
+          TARE_SIGNING_KEY: ${{ secrets.TARE_SIGNING_KEY }}
+        run: packages/repository.sh index "$RUNNER_TEMP/packages" "$RUNNER_TEMP/site"
+      - name: Check the index with the key that computers have
+        run: packages/repository.sh verify "$RUNNER_TEMP/site" "$RUNNER_TEMP/trusted"
+      # Named after the attempt: the deployment refuses two artifacts with one name, and a job that is run again
+      # finds that of the attempt before.
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/site
+      - name: Publish the site
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

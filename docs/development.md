@@ -155,15 +155,110 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make merge-release
    ```
 
+The first release needs [some things set up](#before-the-first-release).
+
 `make rf-version` shows the installed gh-release-flow, and `make rf-upgrade` upgrades it.
 
 ### What merging does
 
-Merging creates the tag and publishes six files:
+Merging creates the tag and publishes ten files:
 
 - `tare-amd64.iso` and `tare-amd64.iso.sha256`.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb` and `tare-desktop-settings.deb`.
 
-A release is published only when the pull request's Check workflow passed, and the image was built and showed its menu and installer.
+The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
-When the image fails after the merge, nothing is published. If the cause was a passing one, such as a mirror, run the failed job again. Otherwise fix it on a new release branch.
+A release is published only when:
+
+- The pull request's Check workflow passed.
+- `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
+- The image was built and showed its menu and installer.
+
+When one of these fails after the merge, nothing is published. If the cause was a passing one, such as a mirror, run the failed job again. Otherwise fix it on a new release branch.
+
+### The apt repository
+
+Installed systems update Tare's packages from an apt repository on GitHub Pages. It has the packages of the newest release alone, and an index signed with Tare's key.
+
+After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's four packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+
+When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
+
+The repository signs the files of the release as they are on GitHub. So the setting for immutable releases has to stay on: without it, someone who can edit a release could change what gets signed. A run by hand with an older tag publishes that release's packages in place of the newer ones.
+
+### Before the first release
+
+`packages/repository.conf` still has a placeholder for the repository's address. Until it has a real one and the repository answers there, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
+
+1. Point the domain's `apt` name at `tare-os.github.io` with a CNAME record, and verify the domain in the organization's settings.
+2. In this repository's settings, create the environment `github-pages` and let only the branch `main` deploy to it. Do this before the workflows reach `main`: when a workflow names an environment that is missing, GitHub can make it with no such rule. If it is there already, check its rule.
+3. Under Pages, choose GitHub Actions as the source, set the custom domain and enforce HTTPS.
+4. On a computer that is kept offline, make the main key, which only certifies, and a signing subkey valid for two years.
+5. Add the secret `TARE_SIGNING_KEY` to the environment `github-pages`, and not to the repository, where any branch's workflow could read it. It holds [a copy of the signing subkey](#the-copy-of-the-signing-subkey) alone.
+6. Put the public key in `packages/keyring/tare-archive-keyring.asc` and the address in `packages/repository.conf`. In the same pull request, change the tests in `tests/packages.sh` that expect the placeholder, or its Check fails. Merge it to `main`. This writes the public key. Without the fingerprint it would write every key gpg has, and computers would trust them all:
+
+   ```bash
+   gpg --armor --export MAIN_KEY_FINGERPRINT >packages/keyring/tare-archive-keyring.asc
+   ```
+
+7. Run **Repository** by hand, on `main`, with no tag. It publishes the signed index with no packages.
+
+Steps 6 and 7 can be part of the first release: its merge brings the key, the address and the workflow to `main`, and the release stops at the check. Run **Repository**, and then the release's failed job again.
+
+### The copy of the signing subkey
+
+GitHub signs with nobody there to type a passphrase, and an exported key keeps the one it has. So make a copy of the subkey without one, on the computer with the main key. Use a new terminal for all of this, and close it at the end:
+
+```bash
+export GPG_TTY=$(tty)
+umask 077
+copy=$(mktemp -d -p /dev/shm) &&
+  gpg --export-secret-subkeys 'SUBKEY_FINGERPRINT!' | gpg --homedir "$copy" --import && {
+    gpg --homedir "$copy" --passwd MAIN_KEY_FINGERPRINT
+    gpg --homedir "$copy" --armor --export-secret-subkeys 'SUBKEY_FINGERPRINT!' >"$copy/tare-signing-key.asc"
+  }
+```
+
+The `!` leaves other subkeys out. gpg asks for the passphrase at the export, the import and `--passwd`, and then for a new one: leave that empty, and confirm it. When the import fails, the rest does not run. After an import that says `secret keys imported: 1`, `--passwd` says `error changing passphrase: No secret key` once. That is about the main key, whose secret is not in the copy, and does no harm.
+
+Whatever gpg said, look at the file:
+
+```bash
+gpg --homedir "$copy" --list-packets "$copy/tare-signing-key.asc" | grep -E 'secret|gnu-dummy|skey'
+```
+
+A good copy shows this. The number can differ, and an RSA key has more `skey` lines:
+
+```
+:secret key packet:
+	gnu-dummy, algo: 0, simple checksum, hash: 0
+:secret sub key packet:
+	skey[2]: [253 bits]
+```
+
+`gnu-dummy` stands for the main key's secret, which is not there. When there is nothing, when `gnu-dummy` is missing, or when a line says `protected`, which is a passphrase, do not use the file: clean up as below and start again.
+
+Put it in the secret from the file, never as text in a command:
+
+```bash
+gh secret set TARE_SIGNING_KEY --repo tare-OS/tare --env github-pages <"$copy/tare-signing-key.asc"
+```
+
+If this computer has no network, carry the file on a USB stick, encrypted with a passphrase of its own. On the other computer, send it on without writing it anywhere, and then delete it from the stick:
+
+```bash
+gpg --output /PATH/TO/STICK/tare-signing-key.gpg --symmetric "$copy/tare-signing-key.asc"
+# On the computer with a network:
+gpg --decrypt /PATH/TO/STICK/tare-signing-key.gpg | gh secret set TARE_SIGNING_KEY --repo tare-OS/tare --env github-pages
+```
+
+Then remove the copy. It was only ever in memory, in `/dev/shm`, so this is enough. From a disk, a deleted file can often be read back:
+
+```bash
+gpgconf --homedir "$copy" --kill all
+rm -r "$copy"
+```
+
+Whoever has the copy can sign the repository's index until the subkey is revoked. Its end date does not stop them, because renewing the subkey makes old copies good again. The copy cannot renew, add or revoke a key, which takes the main key. `packages/repository.sh` refuses a secret that has the main key's secret part.
+
+[SECURITY.md](../SECURITY.md#the-package-signing-key) says how to renew the key, and what to do when it leaks.

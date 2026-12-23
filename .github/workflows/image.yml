@@ -22,12 +22,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # As the release builds it.
+      # As the release builds it, but for the version of Tare's packages, which is 0~dev: the script builds them.
       - name: Build the image
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
-            qemu-system-x86 ovmf netpbm
+            qemu-system-x86 ovmf netpbm debhelper dpkg-dev fakeroot librsvg2-bin
           mkdir dist
           installers/build-debian-iso.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
