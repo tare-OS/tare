@@ -37,7 +37,7 @@ test: ## Run every test
 # the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
 # machine's saved states) to start it.
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
-	debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli
+	debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
 
 setup: ## Install what make test, packages, iso, boot-test and install-test need (debhelper, xorriso, QEMU, OVMF), with apt
 	@command -v apt-get >/dev/null || { echo 'make setup needs apt (Debian, Ubuntu and their derivatives).' >&2; exit 1; }
@@ -48,13 +48,14 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 # The version the packages get: make packages TARE_VERSION=0.1.0.
 TARE_VERSION ?= 0~dev
 
+# The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
+# top bar and the icons that three of the packages are made from; make iso CACHE= has none.
+CACHE ?= dist/cache
+
 packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages
-	@packages/build.sh '$(TARE_VERSION)' dist/packages
+	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
-
-# The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
-CACHE ?= dist/cache
 
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
 iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso

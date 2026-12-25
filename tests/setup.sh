@@ -5,12 +5,12 @@
 
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
-# $1/install.sh is the setup, with the checksum of a small stand-in for the release of Tare's icons, $1/icons.tar.gz.
+# $1/install.sh is the setup.
 # Of the package tare-desktop-settings, which is installed before the setup runs, the system has what the setup
 # uses: gtk.css for new accounts, the package's own file, and a stand-in for its script. The stand-ins for GNOME's,
 # GTK's and GRUB's commands are for that script's own test (tests/packages.sh): the setup runs none of them.
 setup_system() {
-	local root=$1 command theme sum
+	local root=$1 command
 	mkdir -p "$root/bin" "$root/fs/etc/default" "$root/fs/usr/share/applications" "$root/fs/home/ana" \
 		"$root/fs/home/rui/.config/gtk-4.0" "$root/fs/var/lib/daemon" "$root/fs/usr/lib/x86_64-linux-gnu" \
 		"$root/fs/etc/skel/.config/gtk-4.0" "$root/fs/usr/libexec/tare"
@@ -28,27 +28,7 @@ setup_system() {
 	echo '/* mine */' >"$root/fs/home/rui/.config/gtk-4.0/gtk.css"
 	mkdir -p "$root/fs/usr/share/icons/Adwaita/scalable/places"
 	echo blue >"$root/fs/usr/share/icons/Adwaita/scalable/places/folder.svg"
-	for theme in Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate}; do
-		mkdir -p "$root/icons/$theme/scalable/apps"
-		printf '%s\n' '[Icon Theme]' "Name=$theme" "X-Tare-Version=$(sed -n 's/^icons_version=//p' installers/install.sh)" \
-			>"$root/icons/$theme/index.theme"
-		echo "$theme" >"$root/icons/$theme/scalable/apps/app.svg"
-		echo "LibreOffice in $theme" >"$root/icons/$theme/scalable/apps/tare-libreoffice.svg"
-		ln -s app.svg "$root/icons/$theme/scalable/apps/other-name.svg"
-	done
-	echo 'the shades' >"$root/icons/shades"
-	# Its script for the folders: folders ADWAITA THEMES, with the shades beside it.
-	cat >"$root/icons/folders" <<'EOF'
-#!/usr/bin/env bash
-set -e
-[[ -s $1/scalable/places/folder.svg && -s $(dirname "$0")/shades ]]
-mkdir -p "$2/Tare-teal/scalable/places"
-echo "teal, not $(<"$1/scalable/places/folder.svg")" >"$2/Tare-teal/scalable/places/folder.svg"
-EOF
-	tar -C "$root/icons" -czf "$root/icons.tar.gz" .
-	rm -r "$root/icons"
-	sum=$(sha256sum <"$root/icons.tar.gz")
-	sed "s/^icons_sha256=.*/icons_sha256=${sum%% *}/" installers/install.sh >"$root/install.sh"
+	cp installers/install.sh "$root/install.sh"
 	# While MOCK_BAD_KEY names a key, no download holds it. Mozilla's Firefox is there once its source is.
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
@@ -131,18 +111,7 @@ curl)
 	done
 	[[ -z ${MOCK_NO_ADDRESS:-} || $url != *"$MOCK_NO_ADDRESS"* ]] || exit 22
 	echo "$url" >>"$MOCK/addresses"
-	case $url in
-	*/tare-theme/*) cp "$MOCK/${MOCK_ICONS_FILE:-icons.tar.gz}" "$out" ;;
-	*) echo "from $url" >"$out" ;;
-	esac
-	;;
-gnome-shell) echo 'GNOME Shell 51.2' ;;
-# Unpacked as root, an extension's files are root's alone.
-gnome-extensions)
-	umask 077
-	name=$(sed -n 's#^from https://.*/download-extension/\(.*\)\.shell-extension\.zip.*#\1#p' "$last")
-	mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$name"
-	echo '{}' >"$XDG_DATA_HOME/gnome-shell/extensions/$name/metadata.json"
+	echo "from $url" >"$out"
 	;;
 # Debian's dock, cut to a few launchers, and for the theme service the style, the theme, the accent and the icons.
 gsettings)
@@ -195,8 +164,8 @@ esac
 exit 0
 EOF
 	chmod +x "$root/bin/mock"
-	for command in apt-cache apt-get curl dconf dpkg dpkg-query flatpak gnome-extensions gnome-shell gpg gresource \
-		gsettings sleep systemctl update-grub; do
+	for command in apt-cache apt-get curl dconf dpkg dpkg-query flatpak gpg gresource gsettings sleep systemctl \
+		update-grub; do
 		ln -s mock "$root/bin/$command"
 	done
 }
@@ -212,30 +181,23 @@ test_setup() {
 		return 1
 	fi
 	output=$("${run[@]}" 2>&1)
-	diff -u <(printf ' [ INFO ] %s\n' '1/7 System packages' '2/7 Firefox' '3/7 LibreOffice' '4/7 GNOME Software' \
-		'5/7 GNOME extensions' "6/7 Tare's icons" '7/7 Desktop settings') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
+	diff -u <(printf ' [ INFO ] %s\n' '1/5 System packages' '2/5 Firefox' '3/5 LibreOffice' '4/5 GNOME Software' \
+		'5/5 Desktop settings') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	# The stand-ins for the extensions have none of the lines that the fixes go to.
-	if grep -E 'FAILED|NOTICE' <<<"$output" | grep -vE '(Dhruva|No overview): a fix does not fit'; then return 1; fi
+	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
 	diff -u <(printf '%s\n' ca-certificates curl firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		patch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
-https://extensions.gnome.org/download-extension/Bluetooth-Battery-Meter@maniacx.github.com.shell-extension.zip?shell_version=51
-https://extensions.gnome.org/download-extension/appindicatorsupport@rgcjonas.gmail.com.shell-extension.zip?shell_version=51
-https://extensions.gnome.org/download-extension/dhruva@narkagni.shell-extension.zip?shell_version=51
-https://extensions.gnome.org/download-extension/hidetopbar@mathieu.bidon.ca.shell-extension.zip?shell_version=51
-https://extensions.gnome.org/download-extension/no-overview@fthx.shell-extension.zip?shell_version=51
-https://github.com/tare-OS/tare-theme/releases/download/v1.1.0/tare-theme-1.1.0.tar.gz
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	# Every file but those in /usr/share, which are the packages' and Tare's icons (test_setup_tare_icons). Of those in
-	# /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
+	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
+	# top bar and icons are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/github-cli.gpg
 ./etc/apt/keyrings/mozilla.gpg
@@ -248,13 +210,6 @@ EOF
 ./etc/skel/.config/gtk-4.0/gtk.css
 ./home/ana/.config/gtk-4.0/gtk.css
 ./home/rui/.config/gtk-4.0/gtk.css
-./usr/local/share/gnome-shell/extensions/Bluetooth-Battery-Meter@maniacx.github.com/metadata.json
-./usr/local/share/gnome-shell/extensions/appindicatorsupport@rgcjonas.gmail.com/metadata.json
-./usr/local/share/gnome-shell/extensions/dhruva@narkagni/metadata.json
-./usr/local/share/gnome-shell/extensions/hidetopbar@mathieu.bidon.ca/metadata.json
-./usr/local/share/gnome-shell/extensions/no-overview@fthx/metadata.json
-./usr/local/share/tare/icons/folders
-./usr/local/share/tare/icons/shades
 EOF
 
 	# Every source is there before apt updates its lists, once: an update takes away the lists of a source that is
@@ -271,8 +226,7 @@ EOF
 	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
 	grep -q '^apt-get .* purge -y firefox-esr$' "$root/log"
 
-	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni/metadata.json") == 644 ]]
-	[[ $(stat -c %a "$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni") == 755 ]]
+	[[ ! -e $root/fs/usr/local/share/gnome-shell && $(ls "$root/fs/usr/share/icons") == Adwaita ]]
 	grep -Eq '^flatpak remote-add --system --if-not-exists flathub .*/flathub\.flatpakrepo$' "$root/log"
 	grep -Eq '^flatpak remote-add --system --if-not-exists flatpark .*/flatpark\.flatpakrepo$' "$root/log"
 
@@ -283,11 +237,10 @@ EOF
 	grep -Fq 'windowcontrols > button' "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	[[ $(<"$root/fs/home/rui/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
 	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/home/gone && ! -e $root/home ]]
-	# Then the package's script, strict, once, told where the system is, and with Tare's icons there for it to find:
-	# it makes them GNOME's defaults, and LibreOffice's launcher, only where they are.
+	# Then the package's script, strict, once, told where the system is.
 	[[ $(grep -c '^desktop-settings ' "$root/log") == 1 ]]
 	grep -Fqx 'desktop-settings --strict' "$root/log"
-	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
+	grep -q "^desktop-settings: in $root/fs, " "$root/log"
 	# The settings are that script's to make: the setup runs none of GNOME's, GTK's, systemd's or GRUB's commands for
 	# them, and leaves the file that Bash reads alone.
 	if grep -E '^(dconf|gsettings|gresource|systemctl|update-grub) ' "$root/log"; then return 1; fi
@@ -300,9 +253,7 @@ EOF
 	"${run[@]}" >/dev/null
 	[[ ! -e $root/packages && ! -e $root/addresses ]]
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
-	if grep -Eq '^(flatpak remote-add|gnome-extensions) ' "$root/log"; then
-		return 1
-	fi
+	if grep -q '^flatpak remote-add ' "$root/log"; then return 1; fi
 	grep -Fqx 'desktop-settings --strict' "$root/log"
 	# A gtk.css for new accounts that somebody took away is their choice: no account gets one, and nothing fails.
 	rm "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
@@ -324,18 +275,19 @@ test_setup_failures() {
 		[[ $output == ' [FAILED] Run it as root: sudo bash installers/install.sh' ]]
 	fi
 
-	# A key that is not Mozilla's: no Mozilla source, and no Firefox from anywhere else. An extension that has no
-	# release: the others are there, and the steps after it run, to the last.
-	if output=$(MOCK_BAD_KEY=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 MOCK_NO_ADDRESS=hidetopbar "${run[@]}" 2>&1); then
+	# A key that is not Mozilla's: no Mozilla source, and no Firefox from anywhere else. A Flatpak remote that cannot
+	# be downloaded: the steps after it run, to the last.
+	if output=$(MOCK_BAD_KEY=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 MOCK_NO_ADDRESS=flatpark "${run[@]}" 2>&1); then
 		return 1
 	fi
 	grep -Fq 'does not hold the key 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' <<<"$output"
-	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: System packages, Firefox, GNOME extensions' ]]
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: System packages, Firefox, GNOME Software' ]]
 	[[ ! -e $root/fs/etc/apt/sources.list.d/mozilla.sources && ! -e $root/fs/etc/apt/keyrings/mozilla.gpg ]]
 	if grep -Eq '^firefox' "$root/packages" || grep -q ' purge ' "$root/log"; then return 1; fi
 	grep -Fqx gh "$root/packages"
-	[[ $(find "$root/fs/usr/local/share/gnome-shell/extensions" -name metadata.json | wc -l) == 4 ]]
-	[[ -s $root/fs/usr/share/icons/Tare-yellow/index.theme && -s $root/fs/home/ana/.config/gtk-4.0/gtk.css ]]
+	grep -q '^flatpak remote-add --system --if-not-exists flathub ' "$root/log"
+	if grep -q '^flatpak remote-add --system --if-not-exists flatpark ' "$root/log"; then return 1; fi
+	[[ -s $root/fs/home/ana/.config/gtk-4.0/gtk.css ]]
 	grep -Fqx 'desktop-settings --strict' "$root/log"
 	# Debian's own Firefox is still there.
 	grep -q '^firefox-esr ' "$root/state"
@@ -343,7 +295,7 @@ test_setup_failures() {
 	# The next run, with all of it there, finishes the rest.
 	output=$("${run[@]}" 2>&1)
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	[[ $(find "$root/fs/usr/local/share/gnome-shell/extensions" -name metadata.json | wc -l) == 5 ]]
+	grep -q '^flatpak remote-add --system --if-not-exists flatpark ' "$root/log"
 	grep -q '^firefox 150' "$root/state"
 	if grep -q '^firefox-esr ' "$root/state"; then return 1; fi
 
@@ -371,7 +323,8 @@ test_setup_failures() {
 	if output=$("${run[@]}" 2>&1); then return 1; fi
 	grep -Fq ' [FAILED] The package tare-desktop-settings is not installed' <<<"$output"
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
-	[[ ! -e $root/fs/home/ana/.config && -s $root/fs/usr/share/icons/Tare-yellow/index.theme ]]
+	[[ ! -e $root/fs/home/ana/.config ]]
+	grep -Fqx gh "$root/packages"
 	if grep -q '^desktop-settings' "$root/log"; then return 1; fi
 	pass 'the setup: a step that fails is named, and the others still run'
 }
@@ -389,147 +342,11 @@ test_setup_downloads() {
 	mkdir "$root/downloads"
 	while read -r address; do
 		saved=$root/downloads/$(printf '%s' "$address" | sha256sum | cut -d' ' -f1)
-		case $address in
-		*/tare-theme/*) cp "$root/icons.tar.gz" "$saved" ;;
-		*) echo "from $address" >"$saved" ;;
-		esac
+		echo "from $address" >"$saved"
 	done <"$test_dir/setup-addresses"
 	TARE_DOWNLOADS="$root/downloads" "${run[@]}" >/dev/null
 	[[ ! -e $root/addresses ]]
-	[[ -s $root/fs/usr/local/share/gnome-shell/extensions/no-overview@fthx/metadata.json ]]
-	[[ -s $root/fs/usr/share/icons/Tare-yellow/index.theme ]]
+	[[ -s $root/fs/etc/apt/keyrings/mozilla.gpg ]]
+	grep -Eq '^flatpak remote-add --system --if-not-exists flatpark .*/flatpark\.flatpakrepo$' "$root/log"
 	pass "the setup: the installer image's downloads in place of the network"
-}
-
-# Tare's icons: a release of tare-OS/tare-theme, checked against the checksum the setup has, in /usr/share/icons, with
-# the folders in each accent made from the Adwaita of the computer. What is made of them, GNOME's defaults and
-# LibreOffice's launcher, is the package tare-desktop-settings's (test_packages_settings_script).
-test_setup_tare_icons() {
-	local root="$test_dir/setup-tare-icons" run output icons tools theme
-	setup_system "$root"
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
-	icons=$root/fs/usr/share/icons
-	tools=$root/fs/usr/local/share/tare/icons
-	# An archive that is not the one Tare knows: none of it is used, the step fails by name, and the last step still
-	# runs, without the icons.
-	echo 'something else' >"$root/other"
-	if output=$(MOCK_ICONS_FILE=other "${run[@]}" 2>&1); then return 1; fi
-	grep -Fq "is not the release of Tare's icons that the setup knows" <<<"$output"
-	grep -Fq " [FAILED] Tare's icons 1.1.0 are not installed" <<<"$output"
-	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" ]]
-	[[ $(ls "$icons") == Adwaita && ! -e $tools ]]
-	grep -Fqx "desktop-settings: in $root/fs, without Tare's icons" "$root/log"
-	# Nor when it cannot be downloaded.
-	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
-	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" && $(ls "$icons") == Adwaita ]]
-	# The next run has it: nine themes and the pointer, each whole, which every user can read.
-	"${run[@]}" >/dev/null
-	diff -u <(printf '%s\n' Adwaita Tare Tare-{blue,green,orange,pink,purple,red,slate,teal,yellow}) <(LC_ALL=C ls "$icons")
-	for theme in Tare Tare-blue Tare-yellow; do
-		[[ $(<"$icons/$theme/scalable/apps/other-name.svg") == "$theme" ]]
-	done
-	[[ $(stat -c %a "$icons/Tare-blue") == 755 && $(stat -c %a "$icons/Tare-blue/index.theme") == 644 ]]
-	[[ $(<"$icons/Tare-teal/scalable/places/folder.svg") == 'teal, not blue' ]]
-	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
-	# Run again after an update of Adwaita, it makes the folders again, with nothing to download.
-	rm "$root/addresses"
-	echo 'another blue' >"$icons/Adwaita/scalable/places/folder.svg"
-	"${run[@]}" >/dev/null
-	[[ ! -e $root/addresses && $(<"$icons/Tare-teal/scalable/places/folder.svg") == 'teal, not another blue' ]]
-	# A theme that is gone, or one of another release with a file this one does not have, is put right.
-	rm -r "$icons/Tare-red"
-	sed -i 's/^X-Tare-Version=.*/X-Tare-Version=0.9.0/' "$icons/Tare-blue/index.theme"
-	touch "$icons/Tare-blue/old.svg"
-	"${run[@]}" >/dev/null
-	[[ $(<"$root/addresses") == */tare-theme/* && -s $icons/Tare-red/index.theme && ! -e $icons/Tare-blue/old.svg ]]
-	if grep -rq '=0\.9\.0$' "$icons"; then return 1; fi
-	# While a newer release cannot be downloaded, the icons that are there stay, for the last step to find.
-	sed -i 's/^X-Tare-Version=.*/X-Tare-Version=0.9.0/' "$icons"/Tare*/index.theme
-	: >"$root/log"
-	if output=$(MOCK_NO_ADDRESS=tare-theme "${run[@]}" 2>&1); then return 1; fi
-	[[ $(tail -n 1 <<<"$output") == " [FAILED] Not finished: Tare's icons" ]]
-	[[ -s $icons/Tare-yellow/index.theme ]]
-	grep -Fqx "desktop-settings: in $root/fs, with Tare's icons" "$root/log"
-	# With no folder of Adwaita's to read, the setup says so and goes on: folders stay blue.
-	rm -r "$icons/Adwaita"
-	output=$("${run[@]}" 2>&1)
-	grep -Fq "Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour" <<<"$output"
-	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' && ! -e $icons/Tare-teal/scalable/places ]]
-	pass "the setup: Tare's icons and pointer, checked, with folders in each accent colour"
-}
-
-# The fixes to Dhruva: each goes into the release it fits, once, and one that does not fit is left out and named.
-test_setup_dhruva() {
-	local root="$test_dir/setup-dhruva" dhruva run output
-	setup_system "$root"
-	dhruva=$root/fs/usr/local/share/gnome-shell/extensions/dhruva@narkagni
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
-	# Dhruva as extensions.gnome.org ships it, cut to the lines that the fixes find there.
-	mkdir -p "$dhruva"
-	sed -n "/<<'DHRUVA_FIXES'\$/,/^DHRUVA_FIXES\$/p" installers/install.sh | sed '1d;$d' | awk -v dir="$dhruva" '
-		/^\+\+\+ b\// { file = dir "/" substr($0, 7); system("mkdir -p \"$(dirname \"" file "\")\""); next }
-		/^@@/ { body = 1; next }
-		/^(fix: |diff |index |--- )/ { body = 0; next }
-		body && !/^\+/ { print substr($0, 2) >>file }'
-	[[ $(find "$dhruva" -name '*.js' | wc -l) == 5 ]]
-	output=$("${run[@]}")
-	[[ $(grep -c 'Dhruva: ' <<<"$output") == 3 ]]
-	grep -Fq "_isTrash" "$dhruva/src/ui/context-menu/AppContextMenu.js"
-	[[ -z $(find "$dhruva" -name '*.orig' -o -name '*.rej') ]]
-	# Run again, they are there already.
-	output=$("${run[@]}")
-	if grep -Fq 'Dhruva: ' <<<"$output"; then return 1; fi
-	# A release that has other lines where a fix goes.
-	echo 'if (isTrash(this.app)) attachTrashActions(this);' >"$dhruva/src/ui/context-menu/AppContextMenu.js"
-	output=$("${run[@]}")
-	[[ $(grep -F 'Dhruva: ' <<<"$output") == *"NOTICE"*"does not fit"* ]]
-	[[ $(<"$dhruva/src/ui/context-menu/AppContextMenu.js") == 'if (isTrash(this.app)) attachTrashActions(this);' ]]
-	pass 'the setup: the fixes to Dhruva, where they fit'
-}
-
-# No overview: the fix for a login where GNOME comes to the extension after it has started goes into the release it
-# fits, once.
-test_setup_overview() {
-	local root="$test_dir/setup-overview" file run output
-	setup_system "$root"
-	file=$root/fs/usr/local/share/gnome-shell/extensions/no-overview@fthx/extension.js
-	run=(env MOCK="$root" PATH="$root/bin:$PATH" TARE_ROOT="$root/fs" HOME="$root/home" bash "$root/install.sh")
-	mkdir -p "${file%/*}"
-	# As extensions.gnome.org ships it.
-	cat >"$file" <<'EOF'
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-
-export default class NoOverviewExtension {
-    enable() {
-        Main.layoutManager.connectObject('startup-complete', () => Main.overview.hide(), this);
-    }
-
-    disable() {
-        Main.layoutManager.disconnectObject(this);
-    }
-}
-EOF
-	output=$("${run[@]}")
-	[[ $(grep -c 'No overview: ' <<<"$output") == 1 ]]
-	# It hides the overview at once where GNOME has started already, and else at its signal, as before.
-	diff -u - "$file" <<'EOF'
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-
-export default class NoOverviewExtension {
-    enable() {
-        // Tare: GNOME often says that it has started before it comes to this extension, and no signal comes then.
-        if (!Main.layoutManager._startingUp)
-            Main.overview.hide();
-        Main.layoutManager.connectObject('startup-complete', () => Main.overview.hide(), this);
-    }
-
-    disable() {
-        Main.layoutManager.disconnectObject(this);
-    }
-}
-EOF
-	# Run again, it is there already.
-	output=$("${run[@]}")
-	if grep -Fq 'No overview: ' <<<"$output"; then return 1; fi
-	pass 'the setup: the fix to No overview, for a login where GNOME starts first'
 }

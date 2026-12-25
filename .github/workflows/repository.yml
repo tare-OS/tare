@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends apt-utils gnupg gpgv curl \
-            debhelper dpkg-dev fakeroot librsvg2-bin
+            debhelper dpkg-dev fakeroot librsvg2-bin libglib2.0-bin unzip jq
       # The index gets the packages of the folder packages. The folder trusted has the tare-archive-keyring that the
       # index is checked with: the release's, and without a release one built here, which is not published.
       - name: Get the packages
@@ -70,7 +70,7 @@ jobs:
           if [[ -z "$TAG" ]]; then
             packages/build.sh 0~index "$RUNNER_TEMP/trusted"
           else
-            for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
+            for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme; do
               curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$RUNNER_TEMP/packages/$name.deb" \
                 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name.deb"
             done

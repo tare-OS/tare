@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
-            qemu-system-x86 ovmf netpbm debhelper dpkg-dev fakeroot librsvg2-bin
+            qemu-system-x86 ovmf netpbm debhelper dpkg-dev fakeroot librsvg2-bin libglib2.0-bin unzip jq curl
           mkdir dist
           installers/build-debian-iso.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.

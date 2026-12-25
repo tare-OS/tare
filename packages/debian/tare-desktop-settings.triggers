@@ -2,3 +2,5 @@
 # library. noawait: the package that changes one of them does not wait for Tare's to be set up.
 interest-noawait /usr/share/applications
 interest-noawait /usr/lib/x86_64-linux-gnu/libgtk-3.so.0
+# Tare's icons are the default only while they are installed: their package may come, or go, after this one.
+interest-noawait /usr/share/icons/Tare

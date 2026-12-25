@@ -11,10 +11,10 @@
 # own resolution, up to full HD, in place of Debian's 800 by 600. Debian's signed boot loader and kernel stay as
 # they are, so Secure Boot still starts it. The menus have three entries: the install, the install in text mode
 # and the rescue mode.
-# The desktop setup's own small downloads (keys, GNOME's extensions, Tare's icons) are on the image as well, in
+# The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
-# /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, and its apt
-# source, which debian-late.sh installs.
+# /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
+# desktop's settings, the dock, the top bar and the icons, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
@@ -45,14 +45,13 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship patch firefox
+readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
-	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -292,8 +291,8 @@ replace /isolinux/gtk.cfg 'vga=788' 'vga=791'
 replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 
 # The setup's own downloads, made now and put on the image in /tare/downloads, so that an install
-# takes them from there and not from the network: the signing keys of the package repositories, the files of the
-# Flatpak remotes, Tare's icons and GNOME's extensions. Each file is named by the SHA-256 of its address, which is how
+# takes them from there and not from the network: the signing keys of the package repositories and the files of the
+# Flatpak remotes. Each file is named by the SHA-256 of its address, which is how
 # install.sh looks for it; index.txt lists them. An address that is not here is downloaded by the install as ever. The scripts
 # check each key's fingerprint, as they do that of a key they download.
 stage "Downloading the setup's files: keys and Flatpak remotes"

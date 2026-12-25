@@ -108,11 +108,12 @@ extension() {
 }
 extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
 extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
-# The icons: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table.
+# The icons: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
+# release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
 icons=$(take tare-theme "tare-theme-$icons_version.tar.gz" \
 	"https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz" "$icons_sha256")
 mkdir -- "$source/icons"
-tar -xzf "$icons" --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
+tar -xzf "$icons" --touch --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
 [[ -e $source/icons/folders && -e $source/icons/shades && -e $source/icons/Tare/index.theme ]] ||
 	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
 chmod -R u=rwX,go=rX -- "$source/icons"

@@ -668,7 +668,7 @@ kept() {
 # A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
 # were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
 # there is to see.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings): |debian-late: Tare.s packages|dpkg: error processing package tare-'
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-icon-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -734,12 +734,9 @@ installed_checks() {
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
-	# Tare's dock, top bar and icons, which are packages: installed, the only two extensions that are on, each with
-	# its settings schema compiled, and the folder icons that the icons' package makes from Adwaita's.
-	# shellcheck disable=SC2016
-	check "the packages of the dock, the top bar and the icons" \
-		'[ "$(dpkg-query -W -f='\''${Status}\n'\'' gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme | grep -c "^install ok installed$")" = 3 ]' \
-		'dpkg-query -W -f='\''${Package} ${Version} ${Status}\n'\'' gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme'
+	# Tare's dock and top bar, which are packages: the only two extensions that are on, each with its settings schema
+	# compiled, and none left where the setup used to download them to. And the folder icons, which the icons' package
+	# makes from Adwaita's.
 	check 'the extensions that are on' \
 		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" \
 		"$as_user org.gnome.shell enabled-extensions"

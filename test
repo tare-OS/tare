@@ -41,6 +41,9 @@ trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
 # turn the tests' own make runs into sub-makes that print "Entering directory", and under make iso CACHE=DIR
 # those runs would take that folder for the Makefile's own.
 unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR CACHE "${!TARE_@}"
+# The dock, the top bar and the icons that three of the packages are made from are stand-ins, which tests/packages.sh
+# makes in this folder: a build of a test finds each of them there and downloads nothing.
+export TARE_SOURCES=$test_dir/sources
 
 pass() {
 	printf ' %s %s\n' "$ok_tag" "$1"
@@ -56,8 +59,9 @@ source tests/setup.sh
 source tests/packages.sh
 
 all_tests=(test_tare_names test_lint_tools test_setup test_setup_failures test_setup_downloads
-	test_setup_tare_icons test_setup_dhruva test_setup_overview test_debian_install test_debian_iso test_debian_boot test_debian_trial
+	test_debian_install test_debian_iso test_debian_boot test_debian_trial
 	test_packages_keyring test_packages_release test_packages_grub_name test_packages_branding
+	test_packages_extensions test_packages_icons
 	test_packages_settings_files test_packages_settings_script test_packages_settings_shell test_packages_settings_theme
 	test_packages_settings_catalog test_packages_repository)
 # With no argument every test runs; with the names of tests, those.

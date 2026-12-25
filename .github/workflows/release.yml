@@ -66,10 +66,10 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends debhelper dpkg-dev fakeroot librsvg2-bin \
-            apt-utils gnupg gpgv curl
+            libglib2.0-bin unzip jq apt-utils gnupg gpgv curl
           version=${RELEASE_TAG#v}
           packages/build.sh "${version/-/'~'}" dist/packages
-          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings; do
+          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme; do
             cp dist/packages/"$name"_*_all.deb "dist/$name.deb"
           done
       # Before anything is published: the packages name a real address, their key has 90 days left, and the index at
@@ -117,7 +117,8 @@ jobs:
         run: |
           files=(dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
             dist/debian-hooks.sh dist/debian-late.sh dist/tare-archive-keyring.deb dist/tare-release.deb
-            dist/tare-branding.deb dist/tare-desktop-settings.deb)
+            dist/tare-branding.deb dist/tare-desktop-settings.deb dist/gnome-shell-extension-tare-dock.deb
+            dist/gnome-shell-extension-tare-topbar.deb dist/tare-icon-theme.deb)
           release_args=()
           [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
           # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub

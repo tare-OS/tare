@@ -54,7 +54,7 @@ write_defaults() {
 	write_file "$defaults/$1" "# Written by Tare (desktop-settings): the defaults of every user, whose own settings win.
 $2"
 }
-# Tare's icons and its pointer, which are no package's: Tare's setup downloads them.
+# Tare's icons and its pointer, which are another package's, tare-icon-theme: they may be there or not.
 has_themes() {
 	[ -e "$themes/Tare-yellow/index.theme" ] && [ -e "$themes/Tare/index.theme" ]
 }
