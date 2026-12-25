@@ -407,7 +407,7 @@ install_packages() {
 		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
 	fi
 }
-install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme
 
 # The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
 # depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,

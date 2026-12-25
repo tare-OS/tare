@@ -1,8 +1,23 @@
 #!/usr/bin/make -f
 
 # dh also switches the user service of tare-desktop-settings on, for every user (dh_installsystemduser).
+include /usr/share/dpkg/pkg-info.mk
+# The releases the dock, the top bar and the icons are made from: names and values that make reads too.
+include sources.conf
+
 %:
 	dh $@
+
+# Each of the three has its own version before Tare's, and an extension needs the oldest GNOME Shell its
+# metadata.json lists. No newest one: GNOME switches an extension off by itself where it does not list its version.
+oldest_shell = $(shell jq -r '."shell-version" | map(tonumber) | min' extensions/$(1)/metadata.json)
+override_dh_gencontrol:
+	dh_gencontrol -pgnome-shell-extension-tare-dock -- -v$(dock_version)+tare$(DEB_VERSION) \
+		-Vtare:DockShell=$(call oldest_shell,tare-dock@tare-os)
+	dh_gencontrol -pgnome-shell-extension-tare-topbar -- -v$(topbar_version)+tare$(DEB_VERSION) \
+		-Vtare:TopbarShell=$(call oldest_shell,tare-topbar@tare-os)
+	dh_gencontrol -ptare-icon-theme -- -v$(icons_version)+tare$(DEB_VERSION)
+	dh_gencontrol --remaining-packages
 
 # xz, which Debian's own packages use: dpkg on Ubuntu, where a release is built, would take zstd.
 override_dh_builddeb:

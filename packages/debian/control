@@ -38,6 +38,7 @@ Description: Tare's logos, boot screen and wallpaper
 Package: tare-desktop-settings
 Architecture: all
 Depends: dconf-cli, libglib2.0-bin, gnome-themes-extra, ${misc:Depends}
+Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-icon-theme
 Description: Tare's settings for the GNOME desktop
  Tare is a GNOME desktop built on Debian testing. This package has the settings
  it gives every user, whose own win: those of GNOME, its extensions and its
@@ -45,3 +46,34 @@ Description: Tare's settings for the GNOME desktop
  which is hidden. With it, GTK 3 apps and Tare's icons follow GNOME's style and
  accent colour, and the app catalogue's icons are made PNG, which GTK can draw.
  Tare's setup script comes with it, to run again by hand.
+
+Package: gnome-shell-extension-tare-dock
+Architecture: all
+Depends: gnome-shell (>= ${tare:DockShell}~), ${misc:Depends}
+Description: Tare Dock, the dock of Tare's desktop
+ Tare is a GNOME desktop built on Debian testing. This package has Tare Dock,
+ an extension of GNOME Shell, for every user of the computer: a dock with
+ window previews, hover zoom and a music pill, which starts the session on
+ the desktop and not in GNOME's overview. It is the release of
+ https://github.com/tare-OS/tare-dock that the package's version names.
+
+Package: gnome-shell-extension-tare-topbar
+Architecture: all
+Depends: gnome-shell (>= ${tare:TopbarShell}~), ${misc:Depends}
+Description: Tare Topbar, the top bar of Tare's desktop
+ Tare is a GNOME desktop built on Debian testing. This package has Tare Topbar,
+ an extension of GNOME Shell, for every user of the computer: a see-through
+ top bar that hides when it is in the way, the tray icons of apps, and the
+ battery levels of Bluetooth devices. It is the release of
+ https://github.com/tare-OS/tare-topbar that the package's version names.
+
+Package: tare-icon-theme
+Architecture: all
+Depends: ${misc:Depends}
+Recommends: adwaita-icon-theme
+Description: Tare's icons and pointer
+ Tare is a GNOME desktop built on Debian testing. This package has its icon
+ themes, Tare and one for each of GNOME's accent colours, and its pointer.
+ Folders are Adwaita's, which this package colours in each accent whenever
+ Adwaita's icons change. It is the release of
+ https://github.com/tare-OS/tare-theme that the package's version names.

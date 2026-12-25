@@ -1,0 +1,3 @@
+# The folder icons are made from Adwaita's, so they are made again when Adwaita's change. noawait: the package that
+# changes them does not wait for Tare's.
+interest-noawait /usr/share/icons/Adwaita

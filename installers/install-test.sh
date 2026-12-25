@@ -56,7 +56,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -710,15 +710,15 @@ installed_checks() {
 	# file by its first bytes and reads it whole. GNOME shows a plain colour for one it cannot read, and says so
 	# only in the journal of a login.
 	check "the pictures' files" "$picture" "$picture"
-	# All four of Tare's packages are set up, not the one alone.
+	# All of Tare's packages are set up, not the one alone.
 	# shellcheck disable=SC2016
-	check "Tare's four packages" \
-		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"${tare_packages[*]}"' | grep -c '\'' install ok installed$'\'')" = 4 ]' \
+	check "Tare's packages" \
+		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"${tare_packages[*]}"' | grep -c '\'' install ok installed$'\'')" = '"${#tare_packages[@]}"' ]' \
 		'dpkg-query -W -f='\''${Package} ${Version} ${Status}\n'\'' '"${tare_packages[*]}"
-	# The setup: its last step is the desktop's settings, the seventh of seven, it ended well, and the script of
+	# The setup: its last step is the desktop's settings, the fifth of five, it ended well, and the script of
 	# tare-desktop-settings, which that step runs, named no part that it could not make.
 	check "the setup's log" \
-		"[ \"\$(grep '^ \\[ INFO \\] [0-9]*/[0-9]* ' $setup | tail -n 1)\" = ' [ INFO ] 7/7 Desktop settings' ] && [ \"\$(tail -n 1 $setup)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' $setup" \
+		"[ \"\$(grep '^ \\[ INFO \\] [0-9]*/[0-9]* ' $setup | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 $setup)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' $setup" \
 		"grep '^ \\[ INFO \\] [0-9]*/\\|^ \\[FAILED\\] \\|desktop-settings: ' $setup | tail -n 3; tail -n 1 $setup"
 	# The packages' scripts, as the installer's log has them, which is this computer's file, and as apt's own log
 	# has them in the new system.
@@ -734,6 +734,20 @@ installed_checks() {
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
+	# Tare's dock, top bar and icons, which are packages: installed, the only two extensions that are on, each with
+	# its settings schema compiled, and the folder icons that the icons' package makes from Adwaita's.
+	# shellcheck disable=SC2016
+	check "the packages of the dock, the top bar and the icons" \
+		'[ "$(dpkg-query -W -f='\''${Status}\n'\'' gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme | grep -c "^install ok installed$")" = 3 ]' \
+		'dpkg-query -W -f='\''${Package} ${Version} ${Status}\n'\'' gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme'
+	check 'the extensions that are on' \
+		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" \
+		"$as_user org.gnome.shell enabled-extensions"
+	check "the extensions' settings schemas" \
+		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
+		'ls -l /usr/share/gnome-shell/extensions/*/schemas /usr/local/share/gnome-shell 2>&1'
+	check 'the folder icons' '[ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' \
+		'ls -l /usr/share/icons/Tare-yellow/scalable/places 2>&1 | head -n 5'
 	check "GTK 3's accent rules" '[ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' \
 		'ls -l /var/lib/tare'
 	check "LibreOffice's launcher" "grep -Fqx Icon=tare-libreoffice $launcher" "grep '^Icon=' $launcher"

@@ -34,9 +34,9 @@ readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
 # it; the key itself is debian-cd-key.asc, beside this script.
 readonly cd_key_fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
 readonly title='Install Tare'
-# GNOME's extensions, the ones install.sh installs.
-readonly extensions=(dhruva@narkagni appindicatorsupport@rgcjonas.gmail.com Bluetooth-Battery-Meter@maniacx.github.com
-	hidetopbar@mathieu.bidon.ca no-overview@fthx)
+# Tare's two extensions of GNOME Shell, each with its package: the image is not built for a GNOME Shell that one of
+# them does not list.
+readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 # The package pool's packages besides the ones the installer's own lists give (the base system, the standard
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
@@ -51,7 +51,8 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shell
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
+	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -85,7 +86,7 @@ apt_progress() {
 (($# == 1)) || fail "usage: $0 OUTPUT_ISO"
 output=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb; do
+for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -295,7 +296,7 @@ replace /isolinux/txt.cfg 'vga=788' 'vga=791'
 # Flatpak remotes, Tare's icons and GNOME's extensions. Each file is named by the SHA-256 of its address, which is how
 # install.sh looks for it; index.txt lists them. An address that is not here is downloaded by the install as ever. The scripts
 # check each key's fingerprint, as they do that of a key they download.
-stage "Downloading the setup's files: keys, Flatpak remotes and Tare's icons"
+stage "Downloading the setup's files: keys and Flatpak remotes"
 mkdir "$work/downloads"
 save() {
 	local name
@@ -309,16 +310,6 @@ for url in https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.git
 	https://dl.flatpark.org/flatpark.flatpakrepo; do
 	save "$url" || fail "Unable to download $url."
 done
-# Tare's icons, the release that install.sh names, with the checksum it will ask for.
-icons_address='' icons_sha256=''
-# shellcheck disable=SC1090 # the three lines of install.sh
-source <(grep -E '^icons_(version|sha256|address)=' "$here/install.sh")
-[[ -n $icons_address && -n $icons_sha256 ]] || fail "install.sh no longer names the release of Tare's icons."
-save "$icons_address" || fail "Unable to download $icons_address."
-sum=$(printf '%s' "$icons_address" | sha256sum)
-[[ $(sha256sum <"$work/downloads/${sum%% *}") == "$icons_sha256  -" ]] ||
-	fail "${icons_address##*/} does not have the SHA-256 checksum in install.sh."
-
 ### The package pool
 # The system the image installs is on it: every package of Debian testing an install takes, as Debian's mirror
 # has them while the image is built, in /pool beside the installer's own, with an index of their own in
@@ -549,15 +540,18 @@ gzip -9nk "$index/binary-amd64/Packages"
 mv "$work/Release" "$disc/dists/$codename/Release"
 # debian-hooks.sh knows the image by this list of its packages, one "name version" a line.
 awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/tare/pool"
-# GNOME's extensions come in a release for each GNOME Shell: the one in the pool. An extension with no release
-# for it yet is left to the install.
+# Tare's dock and top bar each list the GNOME Shells they are for, and GNOME switches off one that does not list its
+# own: the image is not built with a GNOME Shell that either does not know.
 shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/tare/pool")
 [[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "The package pool has no GNOME Shell."
 shell_version=${BASH_REMATCH[1]}
-stage "Downloading GNOME's extensions for GNOME Shell $shell_version"
 for extension in "${extensions[@]}"; do
-	save "https://extensions.gnome.org/download-extension/$extension.shell-extension.zip?shell_version=$shell_version" ||
-		printf 'build-debian-iso: no release of %s for GNOME Shell %s: the install downloads it\n' "$extension" "$shell_version" >&2
+	package=gnome-shell-extension-${extension%@*}
+	listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/$package.deb" |
+		tar -xO "./usr/share/gnome-shell/extensions/$extension/metadata.json" | jq -r '."shell-version"[]') ||
+		fail "$package.deb has no metadata.json for $extension."
+	grep -Fqx "$shell_version" <<<"$listed" ||
+		fail "$extension is not for GNOME Shell $shell_version, which Debian testing has: it lists $(xargs <<<"$listed"). The image is not built without it."
 done
 
 # md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses

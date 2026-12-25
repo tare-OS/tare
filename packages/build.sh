@@ -63,6 +63,60 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
+# The dock, the top bar and the icons: each the release that sources.conf pins, by the SHA-256 of its archive. take
+# NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its version, and
+# downloaded only where it is not there. One that is there with another checksum stops the build, and stays as it is.
+# shellcheck source=sources.conf
+. "$packages/sources.conf"
+sources=${TARE_SOURCES:-$work/sources}
+mkdir -p -- "$sources"
+take() {
+	local file=$sources/$2
+	if [[ ! -e $file ]]; then
+		command -v curl >/dev/null || fail "curl is required to download $3: make setup"
+		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$file.part" "$3" ||
+			fail "Unable to download $3."
+		[[ $(sha256sum <"$file.part") == "$4  -" ]] || {
+			rm -f -- "$file.part"
+			fail "$3 does not have the SHA-256 checksum that packages/sources.conf pins for $1."
+		}
+		mv -- "$file.part" "$file"
+	fi
+	[[ $(sha256sum <"$file") == "$4  -" ]] ||
+		fail "$file does not have the SHA-256 checksum that packages/sources.conf pins for $1: it is not used."
+	printf '%s\n' "$file"
+}
+# extension NAME UUID VERSION SHA256: the zip of the release, unpacked as GNOME Shell will find it. The zip must be the
+# extension and the version it is taken for. Its settings schema is compiled here, with the defaults beside it: an
+# extension from a zip gets that from the tool that installs it, and one from a package from nobody.
+extension() {
+	local name=$1 uuid=$2 zip dir=$source/extensions/$2
+	command -v unzip >/dev/null || fail 'unzip is required: make setup'
+	command -v jq >/dev/null || fail 'jq is required: make setup'
+	command -v glib-compile-schemas >/dev/null || fail 'libglib2.0-bin is required: make setup'
+	zip=$(take "$name" "$name-$3.zip" "https://github.com/tare-OS/$name/releases/download/v$3/$uuid.zip" "$4")
+	mkdir -p -- "$dir"
+	unzip -q -- "$zip" -d "$dir" || fail "Unable to unpack $zip."
+	[[ $(jq -r '.uuid' "$dir/metadata.json") == "$uuid" ]] || fail "$zip is not the extension $uuid."
+	[[ $(jq -r '."version-name"' "$dir/metadata.json") == "$3" ]] ||
+		fail "$zip is not version $3 of $uuid: its metadata.json says $(jq -r '."version-name"' "$dir/metadata.json")."
+	glib-compile-schemas --strict "$dir/schemas" 2>"$work/schemas.err" || {
+		cat -- "$work/schemas.err" >&2
+		fail "The settings schema of $uuid does not compile."
+	}
+	chmod -R u=rwX,go=rX -- "$dir"
+}
+extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
+extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
+# The icons: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table.
+icons=$(take tare-theme "tare-theme-$icons_version.tar.gz" \
+	"https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz" "$icons_sha256")
+mkdir -- "$source/icons"
+tar -xzf "$icons" --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
+[[ -e $source/icons/folders && -e $source/icons/shades && -e $source/icons/Tare/index.theme ]] ||
+	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
+chmod -R u=rwX,go=rX -- "$source/icons"
+
 enabled=no
 if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]]; then
 	enabled=yes
