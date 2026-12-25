@@ -1,4 +1,4 @@
-.PHONY: help check test setup packages iso boot-test install-test
+.PHONY: help check test setup packages iso boot-test install-test clean
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
@@ -75,3 +75,8 @@ install-test: ## Install the built image in QEMU with nobody at it, and start th
 	@TARE_TEST_FILES=$(FILES) TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
 		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'
+
+# The cache stays, so the next build does not download it all again, and so does anything else in dist that no target makes.
+clean: ## Remove what the targets above build in dist; the downloads in dist/cache stay
+	@rm -rf dist/packages dist/boot-test dist/install-test dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/tare-amd64.sizes.txt
+	@echo ' $(ok) clean: dist, but for the downloads in dist/cache'

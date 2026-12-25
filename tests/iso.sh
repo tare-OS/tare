@@ -1384,6 +1384,11 @@ EOF
 	[[ $(grep -E '^(TARE_SOURCES=|TARE_CACHE=)' <<<"$output" | head -n 1) == TARE_SOURCES=* ]]
 	# The releases that three of the packages are made from are kept in the cache too, and with no cache not at all.
 	make -n packages CACHE= | grep -Fqx "packages/build.sh '0~dev' dist/packages"
+	# make clean takes away what the targets build, and leaves the cache and what else is in dist.
+	mkdir -p "$root/clean/dist/"{cache,packages,boot-test,install-test,other}
+	touch "$root/clean/dist/tare-amd64."{iso,iso.sha256,sizes.txt}
+	make -C "$root/clean" -f "$PWD/Makefile" clean >/dev/null
+	[[ $(ls "$root/clean/dist") == $'cache\nother' ]]
 	pass "Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, Tare's packages, refusals"
 }
 

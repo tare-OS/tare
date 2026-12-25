@@ -76,6 +76,8 @@ The netinst image and the packages are kept in `dist/cache` for the next build. 
 | `TARE_DEBIAN_KEYRING=FILE make iso` | Uses another Debian archive keyring than the one from `debian-archive-keyring` |
 | `TARE_CACHE=DIR` | Names the cache when you run `installers/build-debian-iso.sh` on its own. A release's build has no cache |
 
+`make clean` removes the image, the packages and the files of the two tests below, with any machine state `make install-test` saved. It keeps `dist/cache`. To remove the downloads too, delete that folder.
+
 ## Test that it starts
 
 `make boot-test` ([`boot-test.sh`](../installers/boot-test.sh)) starts the image in a virtual machine with no disk and no network, once with UEFI and once with a BIOS. It waits for the boot menu, presses Enter on **Install Tare**, and waits for the installer's first screen. It checks both screens for the resolution the image asks for, Tare's brass and the dark ground.
