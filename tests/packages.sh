@@ -15,7 +15,9 @@ checksum() {
 
 # extension_zip FILE NAME UUID VERSION SHELLS [DEFAULT]: the zip of an extension's release. SHELLS is the list of
 # GNOME Shell's versions in its metadata.json, as JSON. Its settings schema is not compiled, and has two keys; a file
-# beside it gives them Tare's defaults, or the one line DEFAULT.
+# beside it gives them Tare's defaults, or the one line DEFAULT. It has its licence, long enough for a package to
+# compress it as it does the real one: none with NO_LICENSE set, and an empty one with NO_LICENSE=empty. The top
+# bar's has a notice of the other projects' work too.
 extension_zip() {
 	local file=$1 name=$2 dir
 	dir=$(mktemp -d -p "$test_dir")
@@ -24,6 +26,11 @@ extension_zip() {
 		'{uuid: $uuid, name: "A stand-in", "version-name": $version, version: 9, "shell-version": $shells}' \
 		>"$dir/metadata.json"
 	echo "// $name" >"$dir/extension.js"
+	case ${NO_LICENSE-} in
+	'') seq -f "The licence of $name, line %g" 300 >"$dir/LICENSE" ;;
+	empty) : >"$dir/LICENSE" ;;
+	esac
+	[[ $name != tare-topbar ]] || echo "The notice of $name" >"$dir/NOTICE"
 	cat >"$dir/schemas/org.gnome.shell.extensions.$name.gschema.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
@@ -41,13 +48,15 @@ EOF
 		>"$dir/schemas/10_$name.gschema.override"
 	[[ -n ${6-} ]] || echo 'show-overview-at-login=false' >>"$dir/schemas/10_$name.gschema.override"
 	rm -f "$file"
-	(cd "$dir" && python3 -m zipfile -c "$file" metadata.json extension.js schemas)
+	(cd "$dir" && python3 -m zipfile -c "$file" ./*)
 	rm -r "$dir"
 }
 
 # icons_archive FILE: a small release of Tare's icons: a theme for the pointer and one for each accent, the table of
 # shades, and the script for the folders, folders ADWAITA THEMES, which here makes the teal one alone, from Adwaita's.
-# As in the release, every file is root's and dated 1970.
+# As in the release, every file is root's and dated 1970, each theme has the licence, and each theme of an accent the
+# notice of the drawings that are other projects' and the folder of their licences, which are long. With NO_LICENSE
+# set, the pointer's theme, from which the package takes the licence, has none.
 icons_archive() {
 	local dir theme
 	dir=$(mktemp -d -p "$test_dir")
@@ -57,6 +66,12 @@ icons_archive() {
 		echo "$theme" >"$dir/$theme/scalable/apps/app.svg"
 		echo "LibreOffice in $theme" >"$dir/$theme/scalable/apps/tare-libreoffice.svg"
 		ln -s app.svg "$dir/$theme/scalable/apps/other-name.svg"
+		[[ -n ${NO_LICENSE-} && $theme == Tare ]] || echo "The licence of Tare's icons" >"$dir/$theme/LICENSE"
+		[[ $theme != Tare-* ]] || {
+			mkdir "$dir/$theme/licenses"
+			echo 'The notice of the icons' >"$dir/$theme/NOTICE"
+			seq -f "Another project's licence, line %g" 300 >"$dir/$theme/licenses/GPL-3.0.txt"
+		}
 	done
 	echo 'the shades' >"$dir/shades"
 	cat >"$dir/folders" <<'EOF'
@@ -1019,7 +1034,7 @@ installed() {
 # schema compiled, for the GNOME Shell the zip names and every later one; and what stops the build: an archive that
 # is not the pinned one, a zip that is another extension or version, and a schema that does not compile.
 test_packages_extensions() {
-	local root="$test_dir/packages-extensions" fs tools name dir deb sources before file
+	local root="$test_dir/packages-extensions" fs tools name dir doc notice sources before file
 	local extensions=usr/share/gnome-shell/extensions address=https://github.com/tare-OS
 	mkdir -p "$root/bin" "$root/web"
 	build_packages
@@ -1035,8 +1050,12 @@ test_packages_extensions() {
 	[[ $(field dock Architecture) == all && $(field topbar Architecture) == all ]]
 	for name in dock topbar; do
 		dir=./$extensions/tare-$name@tare-os
-		diff -u <(printf '%s\n' "./usr/share/doc/gnome-shell-extension-tare-$name/changelog.gz" \
-			"./usr/share/doc/gnome-shell-extension-tare-$name/copyright" "$dir/extension.js" "$dir/metadata.json" \
+		# The zip's own files, and in the package's own folder its licence, compressed as a long one is, and the top
+		# bar's notice of the projects it joins.
+		doc=./usr/share/doc/gnome-shell-extension-tare-$name
+		[[ $name == topbar ]] && notice=("$doc/NOTICE" "$dir/NOTICE") || notice=()
+		diff -u <(printf '%s\n' "$doc/LICENSE.gz" "${notice[@]::1}" "$doc/changelog.gz" "$doc/copyright" "$dir/LICENSE" \
+			"${notice[@]:1}" "$dir/extension.js" "$dir/metadata.json" \
 			"$dir/schemas/10_tare-$name.gschema.override" "$dir/schemas/gschemas.compiled" \
 			"$dir/schemas/org.gnome.shell.extensions.tare-$name.gschema.xml") \
 			<(package_files "gnome-shell-extension-tare-$name")
@@ -1157,6 +1176,13 @@ EOF
 	echo 'no zip' >"$file"
 	pins "$sources" >"$root/tree/sources.conf"
 	stops "Unable to unpack $file."
+	# One without its licence.
+	NO_LICENSE=1 extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "$file has no LICENSE."
+	NO_LICENSE=empty extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "$file has no LICENSE."
 	# A schema that does not compile, here for a default of a key it does not have: what the compiler says, and whose
 	# schema it is.
 	extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]' 'no-such-key=1'
@@ -1169,6 +1195,10 @@ EOF
 	tar -czf "$file" -C "$root" bin
 	pins "$sources" >"$root/tree/sources.conf"
 	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
+	# And a release of them without its licence.
+	NO_LICENSE=1 icons_archive "$file"
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "$file has no Tare/LICENSE."
 	pass "The dock and the top bar: packages from the pinned zips, schemas compiled, and any other archive refused"
 }
 
@@ -1176,7 +1206,7 @@ EOF
 # installed, makes again when Adwaita changes, and takes away with itself. The desktop's settings have Tare's icons
 # as the default only while they are installed, in whichever order the two packages come.
 test_packages_icons() {
-	local root="$test_dir/packages-icons" fs tools icons settings name before
+	local root="$test_dir/packages-icons" fs tools icons settings name before topbar=extensions/tare-topbar@tare-os
 	local folder=usr/share/icons/Tare-teal/scalable/places/folder.svg defaults=etc/dconf/db/tare.d/46-icons
 	mkdir -p "$root"
 	setup_system "$root"
@@ -1187,11 +1217,30 @@ test_packages_icons() {
 	[[ -z $(dpkg-deb -f "$icons" Depends) && $(dpkg-deb -f "$icons" Recommends) == adwaita-icon-theme ]]
 	# No file has the date of the release's archive, 1970, which Debian's checks refuse in a package.
 	if dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep ' 1970-'; then return 1; fi
-	# The ten themes, a link in them still a link, the script for the folders with its table, and nothing else.
+	# The ten themes, a link in them still a link, the script for the folders with its table, the licence with the
+	# notice and the licences of the drawings that are other projects', compressed as long ones are, and nothing else.
+	# The copyright file, which is the same in all of Tare's packages, has a part for the dock, the top bar and each
+	# project in it, the icons and each of those drawings, and the text of every licence that a part names.
+	dpkg-deb --fsys-tarfile "$icons" | tar -xO ./usr/share/doc/tare-icon-theme/copyright >"$root/copyright"
+	for name in 'extensions/tare-dock@tare-os/*' "$topbar/"{'*',stylesheet.css,'locale/*','src/tray/*'} \
+		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
+		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
+		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' \
+		'icons/Tare-*/scalable/apps/'{org.gnome.Epiphany,org.freedesktop.MalcontentControl}.svg \
+		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
+		grep -Fxq -e "Files: $name" -e "       $name" "$root/copyright" || {
+			echo "No part for $name in the copyright file." >&2
+			return 1
+		}
+	done
+	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
+		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
 	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare\(-[a-z]*\)\?/index\.theme$') == 10 ]]
 	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
-	diff -u <(printf '%s\n' ./usr/share/doc/tare-icon-theme/changelog.gz ./usr/share/doc/tare-icon-theme/copyright \
-		./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
+	diff -u <(printf '%s\n' ./usr/share/doc/tare-icon-theme/LICENSE ./usr/share/doc/tare-icon-theme/NOTICE \
+		./usr/share/doc/tare-icon-theme/changelog.gz ./usr/share/doc/tare-icon-theme/copyright \
+		./usr/share/doc/tare-icon-theme/licenses/GPL-3.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
 		<(package_files tare-icon-theme | grep -v '^\./usr/share/icons/Tare\(-[a-z]*\)\?/')
 
 	fs=$root/dpkg tools=$root/tools

@@ -19,20 +19,42 @@ The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU e
 
 ## Tare's packages
 
-Four Debian packages hold what makes an installed system Tare's. They are built from one source, [`packages`](../packages), with debhelper, and always have the same version.
+Seven Debian packages hold what makes an installed system Tare's. They are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. The other three are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`.
 
 | Package | What it holds |
 |---|---|
 | `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Until the repository has an address and a key, the source is turned off and the package has no key |
 | `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
 | `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
-| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher |
+| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
+| `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
+| `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
+| `tare-icon-theme` | [Tare's icons and pointer](https://github.com/tare-OS/tare-theme). It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
 
 `make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) does the work.
 
 The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
 
-The image has the four in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
+### The dock, the top bar and the icons
+
+[`packages/sources.conf`](../packages/sources.conf) names the release each of the three is made from: its version, and the SHA-256 of its archive. A build downloads the three archives from their projects' releases on GitHub, over HTTPS, and stops at one with another checksum. `make packages` keeps them in `dist/cache/sources`, each under a name with its version, so it downloads each only once. `TARE_SOURCES=DIR` names another folder for `packages/build.sh`.
+
+The build also checks that each zip is the extension and the version it is taken for, and compiles its settings schema, with the defaults that come beside it. Each package depends on the oldest GNOME Shell its extension lists, and on no newest one: GNOME switches an extension off by itself where it does not list the running version. So the image's build stops while Debian testing has a GNOME Shell that the dock or the top bar does not list.
+
+To move to a newer dock, top bar or icons:
+
+1. Release it in its own repository.
+2. Download the release's archive and take its checksum, with `sha256sum`.
+3. Write the version and the checksum in its two lines of `packages/sources.conf`.
+4. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
+
+Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
+
+The tests make small stand-ins for the three archives, so they download nothing.
+
+### On the image
+
+The image has the seven in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
 
 Their tests install them in a folder made for the test, never in your system: `bash test test_packages_release`, and the other tests named `test_packages_`.
 
@@ -43,7 +65,7 @@ Their tests install them in a folder made for the test, never in your system: `b
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
 
-It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads (some 3 MB).
+It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the icons.
 
 The netinst image and the packages are kept in `dist/cache` for the next build. A build uses what still matches Debian's signed checksums and downloads the rest, so the image is the same as one built without the cache.
 
@@ -107,8 +129,9 @@ The test asks the new system whether it is Tare's:
 
 - Its name, the logos, GRUB's menu and the boot screen.
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
-- Tare's four packages, all set up, with none half installed.
-- The desktop setup's log: the last of its seven steps ran, and it ended well.
+- Tare's seven packages, all set up, with none half installed.
+- The desktop setup's log: the last of its five steps ran, and it ended well.
+- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that the icons' package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
@@ -180,7 +203,7 @@ When one of these fails after the merge, nothing is published. If the cause was 
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's four packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 

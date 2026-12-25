@@ -2,6 +2,8 @@
 
 Status: approved by the owner on 2026-12-22.
 
+A second design, [the dock, the top bar and the icons as packages](packages-extensions-design.md), added three packages to the four of this one, and took the extensions and the icons out of the desktop setup.
+
 `apt.example.org` stands for the package address everywhere below, until a domain is bought.
 
 ## Why

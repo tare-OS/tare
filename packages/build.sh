@@ -90,7 +90,7 @@ take() {
 # extension and the version it is taken for. Its settings schema is compiled here, with the defaults beside it: an
 # extension from a zip gets that from the tool that installs it, and one from a package from nobody.
 extension() {
-	local name=$1 uuid=$2 zip dir=$source/extensions/$2
+	local name=$1 uuid=$2 zip file dir=$source/extensions/$2
 	command -v unzip >/dev/null || fail 'unzip is required: make setup'
 	command -v jq >/dev/null || fail 'jq is required: make setup'
 	command -v glib-compile-schemas >/dev/null || fail 'libglib2.0-bin is required: make setup'
@@ -105,6 +105,12 @@ extension() {
 		fail "The settings schema of $uuid does not compile."
 	}
 	chmod -R u=rwX,go=rX -- "$dir"
+	# Its licence, and its notice of the other projects' work in it where it has one, go in the package's
+	# /usr/share/doc too, beside the copyright file that names them.
+	[[ -s $dir/LICENSE ]] || fail "$zip has no LICENSE."
+	for file in LICENSE NOTICE; do
+		[[ ! -e $dir/$file ]] || echo "extensions/$uuid/$file" >>"$source/debian/gnome-shell-extension-$name.docs"
+	done
 }
 extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
 extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
@@ -117,6 +123,13 @@ tar -xzf "$icons" --touch --no-same-owner --no-same-permissions -C "$source/icon
 [[ -e $source/icons/folders && -e $source/icons/shades && -e $source/icons/Tare/index.theme ]] ||
 	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
 chmod -R u=rwX,go=rX -- "$source/icons"
+# Their licence too, with the notice of the drawings that are other projects' and those projects' licences, which every
+# theme of an accent has: the yellow one's.
+[[ -s $source/icons/Tare/LICENSE ]] || fail "$icons has no Tare/LICENSE."
+echo icons/Tare/LICENSE >>"$source/debian/tare-icon-theme.docs"
+for file in NOTICE licenses; do
+	[[ ! -e $source/icons/Tare-yellow/$file ]] || echo "icons/Tare-yellow/$file" >>"$source/debian/tare-icon-theme.docs"
+done
 
 enabled=no
 if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]]; then

@@ -54,18 +54,18 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's four packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, and the desktop's settings.
+`debian-late.sh` installs [Tare's seven packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar and Tare's icons.
 
-The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the four from beside the answers.
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the seven from beside the answers.
 
-All four are installed, or none. They are left out when:
+All seven are installed, or none. They are left out when:
 
-- One of the four is missing, or is damaged and cannot be read to its end.
+- One of the seven is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
-The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
+The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar and Tare's icons. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
-To add them later, download the four `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest), run `sudo apt install ./tare-*.deb` in their folder, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the seven `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 
 ### VS Code
 
@@ -85,9 +85,9 @@ The image is the netinst image of Debian's stable release, checked against Debia
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists.
-- **The desktop setup's downloads**, some 3 MB: the signing keys of Mozilla's, GitHub's and Microsoft's repositories, the files of the two Flatpak remotes, GNOME's extensions, and Tare's icons. Anything not there, such as an extension for a newer GNOME Shell than the image was built for, is downloaded.
+- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's and Microsoft's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
-- **Tare's packages**, in `/tare/packages`: the four that are [installed before the desktop setup](#tares-packages).
+- **Tare's packages**, in `/tare/packages`: the seven that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 
