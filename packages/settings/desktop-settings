@@ -59,26 +59,16 @@ has_themes() {
 	[ -e "$themes/Tare-yellow/index.theme" ] && [ -e "$themes/Tare/index.theme" ]
 }
 
-# The apps of the dock: those that Debian's GNOME has there and that are installed, with Firefox in the place of
-# Firefox ESR, and LibreOffice.
+# The apps of the dock, in its order: a browser, files, office, a terminal, software and settings, those that are
+# installed. Firefox ESR has the place of Firefox where only that is there.
 do_dock() {
-	if ! favourites=$(GSETTINGS_BACKEND=memory gsettings get org.gnome.shell favorite-apps 2>/dev/null); then
-		# Without GNOME Shell there is no dock. With it, its settings should have been there to read.
-		[ ! -e "$root/usr/share/glib-2.0/schemas/org.gnome.shell.gschema.xml" ]
-		return
-	fi
+	browser=firefox.desktop
+	[ -e "$launchers/$browser" ] || browser=firefox-esr.desktop
 	apps=
-	while IFS= read -r app; do
-		if [ "$app" = firefox-esr.desktop ] && [ -e "$launchers/firefox.desktop" ]; then app=firefox.desktop; fi
-		[ -n "$app" ] && [ -e "$launchers/$app" ] || continue
-		case $apps in
-		*"'$app'"*) ;;
-		*) apps="$apps${apps:+, }'$app'" ;;
-		esac
-	done <<EOF
-$(printf '%s\n' "$favourites" | grep -o "'[^']*'" | tr -d "'")
-libreoffice-startcenter.desktop
-EOF
+	for app in "$browser" org.gnome.Nautilus.desktop libreoffice-startcenter.desktop org.gnome.Ptyxis.desktop \
+		org.gnome.Software.desktop org.gnome.Settings.desktop; do
+		if [ -e "$launchers/$app" ]; then apps="$apps${apps:+, }'$app'"; fi
+	done
 	# dconf cannot read an empty list, and would then make no database at all.
 	if [ -n "$apps" ]; then
 		write_defaults 45-dock "[org/gnome/shell]

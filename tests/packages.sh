@@ -1530,7 +1530,7 @@ test_packages_settings_script() {
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s\n' user-db:user system-db:tare) "$fs/etc/dconf/profile/user"
 	diff -u <(printf '%s\n' '[org/gnome/shell]' \
-		"favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop', 'libreoffice-startcenter.desktop']") \
+		"favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.Software.desktop', 'org.gnome.Settings.desktop']") \
 		<(tail -n +2 "$fs/$dconf/45-dock")
 	diff -u <(printf '%s\n' '[org/gnome/desktop/interface]' "icon-theme='Tare-yellow'" "cursor-theme='Tare'") \
 		<(tail -n +2 "$fs/$dconf/46-icons")
@@ -1581,7 +1581,7 @@ test_packages_settings_script() {
 	# Firefox, once it is there, has the place of Firefox ESR.
 	touch "$fs/usr/share/applications/firefox.desktop"
 	run
-	grep -Fq "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop'," "$fs/$dconf/45-dock"
+	grep -Fqx "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.Software.desktop', 'org.gnome.Settings.desktop']" "$fs/$dconf/45-dock"
 
 	# A part that fails: 0 for dpkg, 1 for install.sh, and its name for both. The other parts are still done.
 	rm "${fs:?}/${launcher:?}" "${fs:?}/etc/dconf/profile/user"

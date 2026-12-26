@@ -21,7 +21,7 @@ setup_system() {
 	echo 'LANG=pt_PT.UTF-8' >"$root/fs/etc/default/locale"
 	cp packages/settings/gtk.css "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
-	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.Nautilus,org.gnome.Software}.desktop
+	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.{Nautilus,Ptyxis,Settings,Software,TextEditor}}.desktop
 	printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'daemon:x:110:110::/var/lib/daemon:/usr/sbin/nologin' \
 		'ana:x:1000:1000:Ana:/home/ana:/bin/bash' 'rui:x:1001:1001:Rui:/home/rui:/bin/bash' \
 		'gone:x:1002:1002::/home/gone:/bin/bash' >"$root/fs/etc/passwd"
@@ -113,12 +113,9 @@ curl)
 	echo "$url" >>"$MOCK/addresses"
 	echo "from $url" >"$out"
 	;;
-# Debian's dock, cut to a few launchers, and for the theme service the style, the theme, the accent and the icons.
+# For the theme service: the style, the theme, the accent and the icons.
 gsettings)
 	case $* in
-	'get org.gnome.shell favorite-apps')
-		echo "['firefox-esr.desktop', 'org.gnome.Evolution.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop']"
-		;;
 	'get org.gnome.desktop.interface color-scheme') echo "'${MOCK_STYLE:-default}'" ;;
 	'get org.gnome.desktop.interface gtk-theme') echo "'${MOCK_GTK:-Adwaita}'" ;;
 	'get org.gnome.desktop.interface accent-color') echo "'${MOCK_ACCENT:-blue}'" ;;

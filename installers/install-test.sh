@@ -728,9 +728,9 @@ installed_checks() {
 	[[ -z $found ]] || wrong+=("the installer's log (found: $(one_line "$found"))")
 	check "apt's log" "[ -s $apt ] && ! grep -Eq '$script_errors' $apt" "grep -E '$script_errors' $apt | head -n 3; ls -l $apt"
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
-	# first account: the dock with Firefox and LibreOffice, Tare's icons, the rules that give GTK 3 apps the accent
+	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.
-	check 'the dock' "$as_user org.gnome.shell favorite-apps | grep -F \"'firefox.desktop'\" | grep -Fq \"'libreoffice-startcenter.desktop'\"" \
+	check 'the dock' "[ \"\$($as_user org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.Software.desktop', 'org.gnome.Settings.desktop']\" ]" \
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"

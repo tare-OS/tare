@@ -44,7 +44,7 @@ Its script, `/usr/libexec/tare/desktop-settings`, makes the settings that depend
 
 | | |
 |---|---|
-| The dock | Debian's own choice of apps, where they are installed, with Mozilla's Firefox and LibreOffice |
+| The dock | Firefox, Files, LibreOffice, Terminal, Software and Settings, where they are installed |
 | Icons and pointer | Tare's, as GNOME's defaults, while their package is installed |
 | Accent rules | The rules that give GTK 3 apps the accent, read from the GTK 3 that is installed |
 | LibreOffice's launcher | One launcher for all of LibreOffice, with Tare's icon |
