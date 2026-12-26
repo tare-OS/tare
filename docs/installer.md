@@ -85,7 +85,7 @@ The image is the netinst image of Debian's stable release, checked against Debia
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists.
-- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's and Microsoft's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
+- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's and NVIDIA's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
 - **Tare's packages**, in `/tare/packages`: the seven that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
 

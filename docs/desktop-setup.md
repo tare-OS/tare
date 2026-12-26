@@ -55,9 +55,28 @@ The boot screen itself, the logos and the wallpaper come with another package, `
 
 ## Where it comes from
 
-Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates.
+Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates. NVIDIA's apt repository is a source as well, with nothing installed from it ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver)).
 
 The dock, the top bar and the icons are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
+
+## CUDA and NVIDIA's driver
+
+Debian testing has no CUDA toolkit and only an old NVIDIA driver, in a section Tare does not turn on. So the setup adds NVIDIA's own apt repository as a source, on x86-64, and installs nothing from it:
+
+```sh
+sudo apt install cuda-toolkit                        # CUDA: the compiler and the libraries
+sudo apt install nvidia-driver linux-headers-amd64   # the driver, built for the running kernel
+sudo apt install nvidia-container-toolkit            # NVIDIA cards in containers
+```
+
+- **The driver needs the kernel's headers**, which it does not ask for itself. Without `linux-headers-amd64` it installs and its module is never built.
+- **With Secure Boot on**, the module that is built here is signed with a key of this computer, which the firmware has to be told about once. `sudo mokutil --import /var/lib/dkms/mok.pub` asks for a password, and the next start asks for it again to enrol the key.
+- **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. Nobody has tried the driver on Tare with an NVIDIA card.
+- **Debian's `dkms` stays** the one apt installs, though NVIDIA's repository has a newer one (`/etc/apt/preferences.d/nvidia.pref`). `firmware-nvidia-gsp`, where Debian's is installed, is updated to NVIDIA's: the driver asks for its own version of it.
+
+To do without the repository, remove `/etc/apt/sources.list.d/nvidia.sources`. Running the setup again puts it back.
+
+For AMD cards nothing is added: Debian testing has ROCm's parts as packages of its own, `hipcc`, `libamdhip64-dev`, `librocblas-dev` and `rocminfo` among them.
 
 ## Where it goes
 

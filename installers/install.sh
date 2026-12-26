@@ -10,7 +10,9 @@
 # desktop are not written here. They are the package tare-desktop-settings's, which is installed before the setup
 # runs, and whose script the last step runs, for the settings that depend on what is installed by then. Every package
 # comes from Debian, but for Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt
-# updates all of them. A step that fails does not stop the others: the setup then ends with an error that names it.
+# updates all of them. NVIDIA's apt repository is added as a source too, with nothing installed from it: CUDA and
+# NVIDIA's driver, which Debian testing does not have, are then an apt install away.
+# A step that fails does not stop the others: the setup then ends with an error that names it.
 #
 # TARE_DOWNLOADS=DIR  a folder of downloads made beforehand, each in a file named by the SHA-256 of its address, as
 #   the installer image has one (build-debian-iso.sh): what is there is not downloaded.
@@ -116,7 +118,8 @@ apt_install() {
 }
 
 # add_repository NAME KEY_ADDRESS FINGERPRINT ADDRESS SUITE: a maker's apt repository, with its signing key. Of what
-# the key's address gives, the one key with that fingerprint is taken; without it there, nothing is added.
+# the key's address gives, the one key with that fingerprint is taken; without it there, nothing is added. A suite
+# that ends in / is a folder of the address with the packages and their index in it, which has no components.
 add_repository() {
 	local name=$1 key=/etc/apt/keyrings/$1.gpg gpg=(gpg --homedir "$tmp_dir/gnupg" --batch --quiet)
 	if [[ ! -s $root$key ]]; then
@@ -130,10 +133,11 @@ add_repository() {
 		fi
 		install -D -m 644 "$tmp_dir/$name.gpg" "$root$key" || return 1
 	fi
+	local components=$'\nComponents: main'
+	[[ $5 != */ ]] || components=
 	write_file "/etc/apt/sources.list.d/$name.sources" "Types: deb
 URIs: $4
-Suites: $5
-Components: main
+Suites: $5$components
 Architectures: $(dpkg --print-architecture)
 Signed-By: $key"
 }
@@ -163,7 +167,7 @@ language_pack() {
 # prompt that the shell's settings in tare-desktop-settings start, and Extension Manager, which opens the settings of
 # Tare's dock and top bar. Those two and Tare's icons are packages of Tare's own, which debian-late.sh installs.
 step_packages() {
-	local bad=0
+	local bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before both repositories are there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
 	# and GitHub from the installer image.
@@ -178,6 +182,17 @@ step_packages() {
 	write_file /etc/apt/preferences.d/mozilla.pref 'Package: *
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000'
+	# NVIDIA's repository, for CUDA and NVIDIA's driver: a source and nothing installed. It is the one for Debian's
+	# stable release, the newest NVIDIA has, and for x86-64 alone. It has a dkms of its own, newer than Debian's:
+	# Debian's stays the one apt installs. No other package of Debian's can be kept ahead: NVIDIA's driver asks
+	# for its own version of each of the others.
+	if [[ $(dpkg --print-architecture) == amd64 ]]; then
+		add_repository nvidia "$nvidia_repository/8793F200.pub" 02182E60104FCDC26EAE1B8597A5D4CB8793F200 \
+			"$nvidia_repository/" / || bad=1
+		write_file /etc/apt/preferences.d/nvidia.pref 'Package: dkms dh-dkms dkms-*
+Pin: origin developer.download.nvidia.com
+Pin-Priority: 100'
+	fi
 	apt_update
 	apt_install git gh make jq ripgrep shellcheck shfmt starship fastfetch gnome-shell-extension-manager
 	# neofetch, as Debian has it. The programs it recommends draw pictures in a terminal, and Tare's mark is text.

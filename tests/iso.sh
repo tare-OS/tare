@@ -1034,7 +1034,8 @@ EOF
 	printf '%s  %s\n' "$sum" debian-13.8.0-amd64-netinst.iso "${sum//[0-9]/a}" debian-edu-13.8.0-amd64-netinst.iso \
 		"${sum//[0-9]/b}" debian-mac-13.8.0-amd64-netinst.iso >"$root/cd/SHA256SUMS"
 	# The setup's own downloads: the keys and the Flatpak remotes.
-	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc flathub.flatpakrepo flatpark.flatpakrepo; do
+	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc 8793F200.pub flathub.flatpakrepo \
+		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
 	# Tare's own packages are given to it, built: all seven. The build is of a copy of this tree, whose packages are
@@ -1141,14 +1142,16 @@ EOF
 	# lists them all: keys and Flatpak remotes. No extension and no icons are among them, which are packages.
 	diff -u - <(sed 's/^[0-9a-f]\{64\}  //' "$root/out/tare/downloads/index.txt" | LC_ALL=C sort) <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
+https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
 https://packages.microsoft.com/keys/microsoft.asc
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 6 ]]
-	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 6 ]]
-	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo; do
+	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 7 ]]
+	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 7 ]]
+	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
+		https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub; do
 		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
 		grep -Fqx "$name  $file" "$root/out/tare/downloads/index.txt"
 		cmp -s "$root/cd/${file##*/}" "$root/out/tare/downloads/$name"

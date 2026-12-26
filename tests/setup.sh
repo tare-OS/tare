@@ -189,6 +189,7 @@ test_setup() {
 		neowofetch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
+https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
 https://packages.mozilla.org/apt/repo-signing-key.gpg
@@ -198,9 +199,12 @@ EOF
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/github-cli.gpg
 ./etc/apt/keyrings/mozilla.gpg
+./etc/apt/keyrings/nvidia.gpg
 ./etc/apt/preferences.d/mozilla.pref
+./etc/apt/preferences.d/nvidia.pref
 ./etc/apt/sources.list.d/github-cli.sources
 ./etc/apt/sources.list.d/mozilla.sources
+./etc/apt/sources.list.d/nvidia.sources
 ./etc/bash.bashrc
 ./etc/default/locale
 ./etc/passwd
@@ -211,10 +215,17 @@ EOF
 
 	# Every source is there before apt updates its lists, once: an update takes away the lists of a source that is
 	# not there yet, which an install with no network has from the image.
-	[[ $(grep '^sources: ' "$root/log") == 'sources: github-cli.sources mozilla.sources' ]]
+	[[ $(grep '^sources: ' "$root/log") == 'sources: github-cli.sources mozilla.sources nvidia.sources' ]]
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \
 		'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/mozilla.gpg') "$root/fs/etc/apt/sources.list.d/mozilla.sources"
 	grep -Fqx 'URIs: https://cli.github.com/packages' "$root/fs/etc/apt/sources.list.d/github-cli.sources"
+	# NVIDIA's repository is one folder, with no components. Nothing is installed from it (the packages, above),
+	# and Debian's dkms stays ahead of the one it has.
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/' \
+		'Suites: /' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/nvidia.gpg') "$root/fs/etc/apt/sources.list.d/nvidia.sources"
+	[[ $(<"$root/fs/etc/apt/keyrings/nvidia.gpg") == 'key 02182E60104FCDC26EAE1B8597A5D4CB8793F200' ]]
+	diff -u <(printf '%s\n' 'Package: dkms dh-dkms dkms-*' 'Pin: origin developer.download.nvidia.com' 'Pin-Priority: 100') \
+		"$root/fs/etc/apt/preferences.d/nvidia.pref"
 	# Of each download, the one key that Tare knows.
 	[[ $(<"$root/fs/etc/apt/keyrings/mozilla.gpg") == 'key 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' ]]
 	[[ $(<"$root/fs/etc/apt/keyrings/github-cli.gpg") == 'key 7F38BBB59D064DBCB3D84D725612B36462313325' ]]
