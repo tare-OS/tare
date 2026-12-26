@@ -756,7 +756,7 @@ test_packages_branding() {
 	# In /etc, the defaults of fastfetch and neofetch alone, as links: a file there would stay when the package is
 	# removed, and the next install would not be a first one, which chooses the boot screen. Both show Tare's mark as
 	# text, and the size that neofetch's have for it is the mark's.
-	[[ -z $(dpkg-deb --info "$branding" conffiles 2>/dev/null) ]]
+	if dpkg-deb --info "$branding" conffiles >/dev/null 2>&1; then return 1; fi
 	diff -u <(printf '%s\n' ./etc/neowofetch/default.conf ./etc/xdg/fastfetch/config.jsonc) \
 		<(package_files tare-branding | grep '^\./etc/')
 	[[ $(readlink "$files/etc/neowofetch/default.conf") == /usr/share/tare/neowofetch.conf ]]
