@@ -16,6 +16,7 @@ for dir in "${DPKG_ROOT:-}"/var/lib/swcatalog/icons/*/*/; do
 	if [ ! -f "$1" ] || ! is_jxl "$1"; then
 		continue
 	fi
+	# shellcheck disable=SC2016 # the inner sh's own variables
 	find "$dir" -maxdepth 1 -name '*.jxl' -type f -print0 |
 		xargs -0 -r -n 16 -P "$(nproc)" sh -c '
 			for file; do
