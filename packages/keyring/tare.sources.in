@@ -1,0 +1,7 @@
+Types: deb
+URIs: https://@ADDRESS@
+Suites: @SUITE@
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/tare-archive-keyring.gpg
+Enabled: @ENABLED@

@@ -1,0 +1,251 @@
+#!/bin/sh
+# Tare: the desktop's settings that depend on the computer, made from what is installed on it. It can run any number
+# of times: what is right already is not written again, and what has nothing to be made from any more is taken away.
+# The package tare-desktop-settings runs it when it is set up and when the launchers in /usr/share/applications or
+# GTK 3's library change, and Tare's setup at its end.
+#
+# Usage: desktop-settings [--strict|--remove]
+#   --strict  ends with 1 when a part failed. Without it the script ends with 0, for dpkg: a package whose script
+#             fails stays half installed, and every later run of apt ends in an error.
+#   --remove  takes away what the script made, and its lines in the files of others. The catalogue's icons stay PNG.
+# A part that fails is named on stderr, and the others are still done.
+# Files are under DPKG_ROOT, which is empty on a real system; the commands are those of PATH. Nothing here is of an
+# account: a script that root runs at every update has no business there.
+set -e
+umask 022
+
+readonly root="${DPKG_ROOT:-}"
+readonly launchers="$root/usr/share/applications"
+readonly themes="$root/usr/share/icons"
+readonly defaults="$root/etc/dconf/db/tare.d"
+readonly profile="$root/etc/dconf/profile/user"
+readonly bashrc="$root/etc/bash.bashrc"
+readonly made="$root/var/lib/tare"
+readonly shared="$root/usr/local/share"
+readonly launcher="$shared/applications/libreoffice-startcenter.desktop"
+readonly icon_name=scalable/apps/tare-libreoffice.svg
+readonly icon="$shared/icons/hicolor/$icon_name"
+readonly note='# Tare: history and prompt for every user, whose own settings in ~/.bashrc win'
+readonly hook='if [ -r /usr/share/tare/bashrc ]; then . /usr/share/tare/bashrc; fi'
+# update-grub is in a folder that not every PATH of root's has.
+[ -n "$root" ] || PATH=$PATH:/usr/sbin:/sbin
+
+say() {
+	echo "desktop-settings: $1" >&2
+}
+# begin FILE: name in $new the file that is written and then moved to FILE, beside it. One that a cut-short write left
+# is removed, as is this one when the part fails. The name starts with a dot since dconf reads every other file of its
+# folder, and makes no database when one is broken.
+begin() {
+	new=${1%/*}/.${1##*/}.new
+	rm -f "$new"
+}
+# write_file FILE TEXT: write a file whole, unless it has that text already.
+write_file() {
+	begin "$1"
+	if [ -f "$1" ] && [ "$(cat "$1")" = "$2" ]; then return 0; fi
+	mkdir -p "${1%/*}"
+	printf '%s\n' "$2" >"$new"
+	chmod 644 "$new"
+	mv -f "$new" "$1"
+}
+# write_defaults NAME TEXT: settings of GNOME as the defaults of every user, in a file of Tare's own database.
+write_defaults() {
+	write_file "$defaults/$1" "# Written by Tare (desktop-settings): the defaults of every user, whose own settings win.
+$2"
+}
+# Tare's icons and its pointer, which are another package's, tare-icon-theme: they may be there or not.
+# The pointer is known by its cursors: it has no index.theme, which would list it as an icon theme.
+has_themes() {
+	[ -e "$themes/Tare-yellow/index.theme" ] && [ -d "$themes/Tare/cursors" ]
+}
+
+# The apps of the dock, in its order: a browser, files, office and a terminal, those that are installed. Firefox ESR
+# has the place of Firefox where only that is there.
+do_dock() {
+	browser=firefox.desktop
+	[ -e "$launchers/$browser" ] || browser=firefox-esr.desktop
+	apps=
+	for app in "$browser" org.gnome.Nautilus.desktop libreoffice-startcenter.desktop org.gnome.Ptyxis.desktop; do
+		if [ -e "$launchers/$app" ]; then apps="$apps${apps:+, }'$app'"; fi
+	done
+	# dconf cannot read an empty list, and would then make no database at all.
+	if [ -n "$apps" ]; then
+		write_defaults 45-dock "[org/gnome/shell]
+favorite-apps=[$apps]"
+	else
+		rm -f "$defaults/45-dock"
+	fi
+}
+
+# GTK 3's Adwaita has its blue written out in each rule, so GTK 3 apps do not follow GNOME's accent colour by
+# themselves. Its style sheets are inside GTK 3's library: the rules that carry the blue go from there into two
+# files, light and dark, for gtk3-theme-auto. When they cannot be read, those of before stay.
+do_accent() {
+	library=$(find "$root/usr/lib" -maxdepth 2 -name libgtk-3.so.0 2>/dev/null | sed -n 1p)
+	if [ -z "$library" ]; then
+		rm -f "$made/gtk3-accent.css" "$made/gtk3-accent-dark.css"
+		return
+	fi
+	light=$(accent_rules gtk-contained.css)
+	dark=$(accent_rules gtk-contained-dark.css)
+	write_file "$made/gtk3-accent.css" "$light"
+	write_file "$made/gtk3-accent-dark.css" "$dark"
+}
+# A sheet that gresource cannot read is an empty one, which fails here too.
+accent_rules() {
+	gresource extract "$library" "/org/gtk/libgtk/theme/Adwaita/$1" 2>/dev/null |
+		LC_ALL=C awk -f "$root/usr/share/tare/accent-rules.awk"
+}
+
+do_theme() {
+	if has_themes; then
+		write_defaults 46-icons "[org/gnome/desktop/interface]
+icon-theme='Tare-yellow'
+cursor-theme='Tare'"
+	else
+		rm -f "$defaults/46-icons"
+	fi
+}
+
+# LibreOffice's launcher with Tare's icon: a copy of its own that asks for it. Each of Tare's themes has the icon in its
+# accent; for another icon theme, which has none of that name, the yellow one goes where every theme looks last.
+do_launcher() {
+	if [ ! -e "$launchers/${launcher##*/}" ] || ! has_themes; then
+		undo_launcher
+		return
+	fi
+	if is_theirs; then return 0; fi
+	# Only the launcher's own icon, and none of its actions' (Writer, Calc and the rest). Without one there is nothing to
+	# replace, and the copy would pass for somebody's own.
+	text=$(sed '/^\[Desktop Entry\]/,/^\[Desktop Action/ s/^Icon=.*/Icon=tare-libreoffice/' "$launchers/${launcher##*/}")
+	printf '%s\n' "$text" | grep -Fqx Icon=tare-libreoffice
+	if ! cmp -s "$themes/Tare-yellow/$icon_name" "$icon"; then
+		mkdir -p "${icon%/*}"
+		begin "$icon"
+		cp "$themes/Tare-yellow/$icon_name" "$new"
+		chmod 644 "$new"
+		mv -f "$new" "$icon"
+	fi
+	write_file "$launcher" "$text"
+}
+# Whether the launcher there is one that somebody put there themselves: it does not ask for Tare's icon.
+is_theirs() {
+	[ -e "$launcher" ] && ! grep -Fqx Icon=tare-libreoffice "$launcher"
+}
+undo_launcher() {
+	if [ ! -e "$launcher" ] && [ ! -e "$icon" ]; then return 0; fi
+	rm -f "$icon"
+	is_theirs || rm -f "$launcher"
+	for folder in icons/hicolor/scalable/apps icons/hicolor/scalable icons/hicolor icons applications; do
+		rmdir "$shared/$folder" 2>/dev/null || true
+	done
+}
+
+# The icons of the app catalogue as PNG, for one that apt filled before its setting was there. Folders that are
+# converted are left alone.
+do_icons() {
+	[ ! -x "$root/usr/libexec/tare/png-catalog-icons" ] || "$root/usr/libexec/tare/png-catalog-icons"
+}
+
+# Tare's database of GNOME's defaults, after each user's own. The name tare has no hyphen: dconf makes a D-Bus path of
+# it to tell running apps of a change.
+do_profile() {
+	if grep -Fqxs system-db:tare "$profile"; then return 0; fi
+	lines=user-db:user
+	[ ! -e "$profile" ] || lines=$(cat "$profile")
+	write_file "$profile" "$lines
+system-db:tare"
+}
+# A profile with each user's own settings alone is what dconf does without one.
+undo_profile() {
+	grep -Fqxs system-db:tare "$profile" || return 0
+	lines=$(grep -Fxv system-db:tare "$profile" || true)
+	if [ "$lines" = user-db:user ]; then
+		rm -f "$profile"
+		rmdir "${profile%/*}" 2>/dev/null || true
+	else
+		write_file "$profile" "$lines"
+	fi
+}
+
+# Bash reads Tare's file from /etc/bash.bashrc, before each user's ~/.bashrc.
+do_bashrc() {
+	if [ ! -e "$bashrc" ] || grep -Fqx "$hook" "$bashrc"; then return 0; fi
+	printf '\n%s\n%s\n' "$note" "$hook" >>"$bashrc"
+}
+# The file is Debian's: without the lines, and the empty one before them, dpkg finds it as it was.
+undo_bashrc() {
+	grep -Fqxs "$hook" "$bashrc" || return 0
+	begin "$bashrc"
+	cp -p "$bashrc" "$new"
+	NOTE=$note HOOK=$hook awk '
+		{ line[NR] = $0 }
+		END {
+			for (i = 1; i <= NR; i++) {
+				if (line[i] == "" && line[i + 1] == ENVIRON["NOTE"] && line[i + 2] == ENVIRON["HOOK"]) i += 2
+				else if (line[i] != ENVIRON["NOTE"] && line[i] != ENVIRON["HOOK"]) print line[i]
+			}
+		}' "$bashrc" >"$new"
+	mv -f "$new" "$bashrc"
+}
+
+do_dconf() {
+	command -v dconf >/dev/null || return 0
+	dconf update "$root/etc/dconf/db"
+}
+
+# GRUB's menu, made anew when the boot settings are others than those it was last made with, of which a copy is kept.
+# Somebody may have deleted them. Where GRUB has written no menu, as in a container, there is none to make anew.
+do_grub() {
+	settings=
+	last=
+	[ ! -e "$root/etc/default/grub.d/tare-boot.cfg" ] || settings=$(cat "$root/etc/default/grub.d/tare-boot.cfg")
+	[ ! -e "$made/tare-boot.cfg" ] || last=$(cat "$made/tare-boot.cfg")
+	if [ "$settings" = "$last" ] || [ ! -e "$root/boot/grub/grub.cfg" ] || ! command -v update-grub >/dev/null; then
+		return 0
+	fi
+	update-grub
+	if [ -n "$settings" ]; then
+		write_file "$made/tare-boot.cfg" "$settings"
+	else
+		rm -f "$made/tare-boot.cfg"
+	fi
+}
+
+# The files that are Tare's alone, with the database dconf made: the profile, which goes first, does not name it any more.
+undo_files() {
+	rm -f "$defaults/45-dock" "$defaults/46-icons" "$root/etc/dconf/db/tare"
+	rm -f "$defaults/.45-dock.new" "$defaults/.46-icons.new"
+	rm -rf "$root/var/lib/tare"
+}
+
+parts='do_dock do_accent do_theme do_launcher do_icons do_profile do_bashrc do_dconf do_grub'
+strict=
+case $#:${1-} in
+0:) ;;
+1:--strict) strict=1 ;;
+1:--remove) parts='undo_launcher undo_profile undo_bashrc undo_files' ;;
+*)
+	say 'usage: desktop-settings [--strict|--remove]'
+	exit 2
+	;;
+esac
+failed=
+for part in $parts; do
+	# Each in a shell of its own, which its first error ends. set -e has no effect in a command that is tested.
+	set +e
+	(
+		set -e
+		new=
+		trap 'rm -f "$new"' EXIT
+		"$part"
+	)
+	code=$?
+	set -e
+	[ "$code" = 0 ] || {
+		say "not done: ${part#*do_}"
+		failed=1
+	}
+done
+[ -z "$strict" ] || [ -z "$failed" ]

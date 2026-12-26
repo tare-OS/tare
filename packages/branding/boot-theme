@@ -1,0 +1,69 @@
+#!/bin/sh
+# Tare: the boot screen, a Plymouth theme of its own, tare. It is Plymouth's spinner, with its pictures, and Tare's
+# mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware has one, and
+# in the middle of the screen where it has none (a virtual machine, a BIOS). That is why it is made on the computer
+# and is not a file of the package. With bgrt, Debian's initramfs hook puts Debian's own logo at the foot, as it does
+# for any such theme with no watermark.png.
+#
+# Usage: boot-theme make|remove
+#   make    makes the theme, or makes it anew. Without Plymouth's spinner there is nothing to make it of, and nothing
+#           is done. It does not choose the theme: the package tare-branding does, when it is first installed.
+#   remove  removes the theme. Where it is the one in use, Plymouth goes back to its default first.
+# Both build the initramfs anew, which is what shows the boot screen, only when the theme in use has changed.
+# Files are under DPKG_ROOT, which is empty on a real system; the commands are those of PATH.
+set -e
+
+readonly root="${DPKG_ROOT:-}"
+readonly themes="$root/usr/share/plymouth/themes"
+readonly new="$themes/tare.new"
+
+say() {
+	echo "boot-theme: $1" >&2
+}
+in_use() {
+	[ "$(plymouth-set-default-theme 2>/dev/null)" = tare ]
+}
+# In a package's script, update-initramfs waits until the whole run of dpkg is done.
+rebuild() {
+	command -v update-initramfs >/dev/null || return 0
+	update-initramfs -u || say 'update-initramfs failed, so the computer starts with the boot screen it had.'
+}
+
+case $#:${1-} in
+1:make)
+	[ -e "$themes/spinner/throbber-0001.png" ] || exit 0
+	firmware_logo=false
+	mark_height=.45
+	if [ -e "$root/sys/firmware/acpi/bgrt/image" ]; then
+		firmware_logo=true
+		mark_height=.96
+	fi
+	# Made beside the one that is there, which stays when this fails.
+	trap 'rm -rf "$new"' EXIT
+	rm -rf "$new"
+	mkdir "$new"
+	cp "$themes"/spinner/*.png "$new/"
+	cp "$root/usr/share/tare/logos/logo-text-version-64.png" "$new/watermark.png"
+	sed "s/@FIRMWARE_LOGO@/$firmware_logo/; s/@MARK_HEIGHT@/$mark_height/" "$root/usr/share/tare/tare.plymouth.in" \
+		>"$new/tare.plymouth"
+	if ! diff -r "$new" "$themes/tare" >/dev/null 2>&1; then
+		rm -rf "$themes/tare"
+		mv "$new" "$themes/tare"
+		if in_use; then rebuild; fi
+	fi
+	;;
+1:remove)
+	[ -e "$themes/tare" ] || exit 0
+	if in_use; then
+		plymouth-set-default-theme --reset || say "Plymouth's theme could not be reset."
+		rm -rf "$themes/tare"
+		rebuild
+	else
+		rm -rf "$themes/tare"
+	fi
+	;;
+*)
+	say 'usage: boot-theme make|remove'
+	exit 2
+	;;
+esac

@@ -1,0 +1,7 @@
+# Written by Tare (tare-desktop-settings): no screen blank, no suspend when plugged in.
+# Your own setting wins.
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'

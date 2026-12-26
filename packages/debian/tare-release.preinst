@@ -1,0 +1,18 @@
+#!/bin/sh
+# tare-release, before its files are unpacked: Debian's files that Tare's take the place of are moved aside, each
+# to NAME.debian. dpkg then keeps base-files' own there, also when base-files is updated. postrm brings them back.
+# At an install dpkg-divert warns, once for each file, that a rename of an essential package's file is dangerous:
+# that is known. Between the rename and the unpack that follows it the file is missing, a moment in which neither
+# the system's name nor the login text is something a computer needs to start. The rename is kept because it is
+# what gives Debian's files back when the package is removed, with no state of this script's own to keep.
+set -e
+
+case $1 in
+install | upgrade)
+	for file in /usr/lib/os-release /etc/issue /etc/issue.net; do
+		dpkg-divert --package tare-release --quiet --add --rename --divert "$file.debian" "$file"
+	done
+	;;
+esac
+
+#DEBHELPER#

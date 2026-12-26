@@ -3,7 +3,7 @@
 # release of its maker's, pinned here and checked against its SHA-256; none is installed unless all three are right.
 #
 # Usage: tests/install-lint-tools.sh DIR
-#   DIR  the folder to put them in, which has to be on PATH for make check to find them
+#   DIR  the folder to put them in; make check runs this by itself, with dist/cache/lint-tools
 # For another version, change it here with the SHA-256 that GitHub gives as the file's digest:
 #   gh release view VERSION --repo OWNER/REPO --json assets
 set -euo pipefail

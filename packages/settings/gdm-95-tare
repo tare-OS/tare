@@ -1,0 +1,6 @@
+# Written by Tare (tare-desktop-settings): NumLock on and no suspend when plugged in at the login screen.
+[org/gnome/desktop/peripherals/keyboard]
+numlock-state=true
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
