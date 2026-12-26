@@ -66,7 +66,7 @@ load_texts() {
 	name=${hook##*/}
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
-		"Description: Choosing the desktop's packages..." '' \
+		"Description: Preparing to install the desktop..." '' \
 		"Template: finish-install/progress/${sources_part#[0-9][0-9]}" 'Type: text' \
 		"Description: Removing the installer's sources.list..." '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1

@@ -126,4 +126,4 @@ A step that fails does not stop the ones after it. The setup then ends with an e
 
 During the install, the text under the progress bar names each step, such as "Setting up the desktop: Firefox (2 of 5)...". The installer's last stage has one bar for all its parts, so while the desktop setup runs the bar is the setup's, from nothing to full, and the installer gets its own back after.
 
-The texts "Setting up the desktop...", "Choosing the desktop's packages..." and "Removing the installer's sources.list..." are Tare's own, given to the installer by `debian-hooks.sh` as it starts. An installer that does not take them shows "Running the desktop setup: Firefox (2 of 5)...", "Running desktop-packages..." and "Running apt-sources..." instead.
+The texts "Setting up the desktop...", "Preparing to install the desktop..." and "Removing the installer's sources.list..." are Tare's own, given to the installer by `debian-hooks.sh` as it starts. An installer that does not take them shows "Running the desktop setup: Firefox (2 of 5)...", "Running desktop-packages..." and "Running apt-sources..." instead.
