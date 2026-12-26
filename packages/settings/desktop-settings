@@ -60,14 +60,13 @@ has_themes() {
 	[ -e "$themes/Tare-yellow/index.theme" ] && [ -d "$themes/Tare/cursors" ]
 }
 
-# The apps of the dock, in its order: a browser, files, office, a terminal, software and settings, those that are
-# installed. Firefox ESR has the place of Firefox where only that is there.
+# The apps of the dock, in its order: a browser, files, office and a terminal, those that are installed. Firefox ESR
+# has the place of Firefox where only that is there.
 do_dock() {
 	browser=firefox.desktop
 	[ -e "$launchers/$browser" ] || browser=firefox-esr.desktop
 	apps=
-	for app in "$browser" org.gnome.Nautilus.desktop libreoffice-startcenter.desktop org.gnome.Ptyxis.desktop \
-		org.gnome.Software.desktop org.gnome.Settings.desktop; do
+	for app in "$browser" org.gnome.Nautilus.desktop libreoffice-startcenter.desktop org.gnome.Ptyxis.desktop; do
 		if [ -e "$launchers/$app" ]; then apps="$apps${apps:+, }'$app'"; fi
 	done
 	# dconf cannot read an empty list, and would then make no database at all.
