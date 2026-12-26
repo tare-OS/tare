@@ -164,6 +164,7 @@ done
 if [[ -e $logos/tare-wallpaper.svg ]]; then
 	sed -i '/^\[org\.gnome\.desktop\.background\]$/,/^$/s|^\(picture-uri=.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' \
 		"$branding/20_tare-branding.gschema.override"
+	sed -i 's|\(<filename>.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' "$branding/tare.xml"
 	echo 'logos/tare-wallpaper.svg usr/share/backgrounds/tare' >>"$source/debian/tare-branding.install"
 fi
 

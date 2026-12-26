@@ -3,6 +3,7 @@ branding/emblems usr/share/tare
 branding/tare.plymouth.in usr/share/tare
 branding/boot-theme usr/libexec/tare
 branding/20_tare-branding.gschema.override usr/share/glib-2.0/schemas
+branding/tare.xml usr/share/gnome-background-properties
 branding/fastfetch.jsonc usr/share/tare
 branding/neowofetch.conf usr/share/tare
 logos/tare-logo.txt usr/share/tare

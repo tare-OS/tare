@@ -1013,10 +1013,20 @@ EOF
 				GSETTINGS_BACKEND=keyfile gsettings --schemadir "$schemas" get org.gnome.desktop.$key
 		done
 	}
+	# listed: the light and dark pictures of Tare's entry among the backgrounds in GNOME's settings, each one installed.
+	listed() {
+		local picture
+		sed -nE 's#^ *<(filename|filename-dark)>(.*)</\1>$#\2#p' "$fs/usr/share/gnome-background-properties/tare.xml" |
+			while IFS= read -r picture; do
+				[[ -s $fs$picture ]] || echo missing
+				echo "file://$picture"
+			done
+	}
 	: >"$state/fail"
 	rmdir "$themes/spinner/folder.png"
 	dpkg_in --force-depends -i "$branding"
 	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$dark" "$dark") <(listed)
 	# A wallpaper the person chose stays through an update, and so does what they did not choose.
 	printf '%s\n' '[org/gnome/desktop/background]' "picture-uri='file:///home/me/mine.jpg'" >"$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$branding"
@@ -1032,6 +1042,7 @@ EOF
 	rm "$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$root/light/tare-branding_0.1.0_all.deb"
 	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
 	cmp "$fs/usr/share/backgrounds/tare/tare-wallpaper.svg" "$root/repo/logos/tare-wallpaper.svg"
 	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }
