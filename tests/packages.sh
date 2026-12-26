@@ -55,14 +55,20 @@ EOF
 # icons_archive FILE: a small release of Tare's icons: a theme for the pointer and one for each accent, the table of
 # shades, and the script for the folders, folders ADWAITA THEMES, which here makes the teal one alone, from Adwaita's.
 # As in the release, every file is root's and dated 1970, each theme has the licence, and each theme of an accent the
-# notice of the drawings that are other projects' and the folder of their licences, which are long. With NO_LICENSE
-# set, the pointer's theme, from which the package takes the licence, has none.
+# notice of the drawings that are other projects' and the folder of their licences, which are long. The pointer's has no
+# index.theme, so that no list of icon themes shows it. With NO_LICENSE set, the pointer's theme, from which the package
+# takes the licence, has none.
 icons_archive() {
 	local dir theme
 	dir=$(mktemp -d -p "$test_dir")
 	for theme in Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate}; do
 		mkdir -p "$dir/$theme/scalable/apps"
-		printf '%s\n' '[Icon Theme]' "Name=$theme" >"$dir/$theme/index.theme"
+		if [[ $theme == Tare ]]; then
+			mkdir "$dir/$theme/cursors"
+			echo 'the pointer' >"$dir/$theme/cursors/default"
+		else
+			printf '%s\n' '[Icon Theme]' "Name=$theme" >"$dir/$theme/index.theme"
+		fi
 		echo "$theme" >"$dir/$theme/scalable/apps/app.svg"
 		echo "LibreOffice in $theme" >"$dir/$theme/scalable/apps/tare-libreoffice.svg"
 		ln -s app.svg "$dir/$theme/scalable/apps/other-name.svg"
@@ -1209,7 +1215,7 @@ EOF
 	file=$sources/tare-theme-$icons_stand_in.tar.gz
 	tar -czf "$file" -C "$root" bin
 	pins "$sources" >"$root/tree/sources.conf"
-	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
+	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
 	# And a release of them without its licence.
 	NO_LICENSE=1 icons_archive "$file"
 	pins "$sources" >"$root/tree/sources.conf"
@@ -1251,7 +1257,9 @@ test_packages_icons() {
 	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
 		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
-	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare\(-[a-z]*\)\?/index\.theme$') == 10 ]]
+	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
+	package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
+	if package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
 	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
 	diff -u <(printf '%s\n' ./usr/share/doc/tare-icon-theme/LICENSE ./usr/share/doc/tare-icon-theme/NOTICE \
 		./usr/share/doc/tare-icon-theme/changelog.gz ./usr/share/doc/tare-icon-theme/copyright \

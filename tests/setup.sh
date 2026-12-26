@@ -147,7 +147,7 @@ dconf) [[ -z ${MOCK_DCONF_FAIL:-} ]] || exit 1 ;;
 # whether Tare's icons were there by then. While MOCK_SETTINGS_FAIL is set, a part of it fails.
 desktop-settings)
 	themes=${DPKG_ROOT-}/usr/share/icons
-	[[ -e $themes/Tare-yellow/index.theme && -e $themes/Tare/index.theme ]] && icons=with || icons=without
+	[[ -e $themes/Tare-yellow/index.theme && -d $themes/Tare/cursors ]] && icons=with || icons=without
 	echo "desktop-settings: in ${DPKG_ROOT-no folder}, $icons Tare's icons" >>"$MOCK/log"
 	[[ -z ${MOCK_SETTINGS_FAIL:-} ]] || exit 1
 	;;

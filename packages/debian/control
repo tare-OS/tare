@@ -74,7 +74,7 @@ Depends: ${misc:Depends}
 Recommends: adwaita-icon-theme
 Description: Tare's icons and pointer
  Tare is a GNOME desktop built on Debian testing. This package has its icon
- themes, Tare and one for each of GNOME's accent colours, and its pointer.
+ themes, one for each of GNOME's accent colours, and its pointer.
  Folders are Adwaita's, which this package colours in each accent whenever
  Adwaita's icons change. It is the release of
  https://github.com/tare-OS/tare-theme that the package's version names.

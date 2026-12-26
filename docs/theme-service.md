@@ -4,7 +4,7 @@ GNOME lets you choose an accent colour and a light or dark style in **Settings â
 
 ## What it does
 
-- **Icons.** Tare's icons are nine themes, one for each accent (`Tare-blue` to `Tare-yellow`). When you choose another accent, the service changes to its theme. The folders change with them.
+- **Icons.** Tare's icons are nine themes, one for each accent (`Tare-blue` to `Tare-yellow`). When you choose another accent, the service changes to its theme. The folders change with them. `Tare` alone is the mouse pointer, not an icon theme.
 - **GTK 3 apps.** It gives them the light or dark version of GTK 3's theme, Adwaita, and your accent in place of Adwaita's blue.
 
 It never chooses the accent or the style: you do.

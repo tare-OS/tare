@@ -55,8 +55,9 @@ write_defaults() {
 $2"
 }
 # Tare's icons and its pointer, which are another package's, tare-icon-theme: they may be there or not.
+# The pointer is known by its cursors: it has no index.theme, which would list it as an icon theme.
 has_themes() {
-	[ -e "$themes/Tare-yellow/index.theme" ] && [ -e "$themes/Tare/index.theme" ]
+	[ -e "$themes/Tare-yellow/index.theme" ] && [ -d "$themes/Tare/cursors" ]
 }
 
 # The apps of the dock, in its order: a browser, files, office, a terminal, software and settings, those that are

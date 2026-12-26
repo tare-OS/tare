@@ -120,8 +120,8 @@ icons=$(take tare-theme "tare-theme-$icons_version.tar.gz" \
 	"https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz" "$icons_sha256")
 mkdir -- "$source/icons"
 tar -xzf "$icons" --touch --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
-[[ -e $source/icons/folders && -e $source/icons/shades && -e $source/icons/Tare/index.theme ]] ||
-	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
+[[ -e $source/icons/folders && -e $source/icons/shades && -d $source/icons/Tare/cursors ]] ||
+	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
 chmod -R u=rwX,go=rX -- "$source/icons"
 # Their licence too, with the notice of the drawings that are other projects' and those projects' licences, which every
 # theme of an accent has: the yellow one's.
