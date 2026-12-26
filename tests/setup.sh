@@ -186,22 +186,26 @@ test_setup() {
 	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		neowofetch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		neowofetch ripgrep rustup shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
+https://download.docker.com/linux/debian/gpg
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
 	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
 	# top bar and icons are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
+./etc/apt/keyrings/docker.gpg
 ./etc/apt/keyrings/github-cli.gpg
 ./etc/apt/keyrings/mozilla.gpg
 ./etc/apt/keyrings/nvidia.gpg
+./etc/apt/preferences.d/docker.pref
 ./etc/apt/preferences.d/mozilla.pref
 ./etc/apt/preferences.d/nvidia.pref
+./etc/apt/sources.list.d/docker.sources
 ./etc/apt/sources.list.d/github-cli.sources
 ./etc/apt/sources.list.d/mozilla.sources
 ./etc/apt/sources.list.d/nvidia.sources
@@ -215,7 +219,7 @@ EOF
 
 	# Every source is there before apt updates its lists, once: an update takes away the lists of a source that is
 	# not there yet, which an install with no network has from the image.
-	[[ $(grep '^sources: ' "$root/log") == 'sources: github-cli.sources mozilla.sources nvidia.sources' ]]
+	[[ $(grep '^sources: ' "$root/log") == 'sources: docker.sources github-cli.sources mozilla.sources nvidia.sources' ]]
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \
 		'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/mozilla.gpg') "$root/fs/etc/apt/sources.list.d/mozilla.sources"
 	grep -Fqx 'URIs: https://cli.github.com/packages' "$root/fs/etc/apt/sources.list.d/github-cli.sources"
@@ -226,6 +230,15 @@ EOF
 	[[ $(<"$root/fs/etc/apt/keyrings/nvidia.gpg") == 'key 02182E60104FCDC26EAE1B8597A5D4CB8793F200' ]]
 	diff -u <(printf '%s\n' 'Package: dkms dh-dkms dkms-*' 'Pin: origin developer.download.nvidia.com' 'Pin-Priority: 100') \
 		"$root/fs/etc/apt/preferences.d/nvidia.pref"
+	# Docker's repository is the one for Debian's stable release, the newest Docker has, with its packages in the
+	# component stable. Nothing is installed from it (the packages, above), and it gives only what Debian does not
+	# have: a package that both have stays Debian's.
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://download.docker.com/linux/debian' 'Suites: trixie' \
+		'Components: stable' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/docker.gpg') \
+		"$root/fs/etc/apt/sources.list.d/docker.sources"
+	[[ $(<"$root/fs/etc/apt/keyrings/docker.gpg") == 'key 9DC858229FC7DD38854AE2D88D81803C0EBFCD88' ]]
+	diff -u <(printf '%s\n' 'Package: *' 'Pin: origin download.docker.com' 'Pin-Priority: 100') \
+		"$root/fs/etc/apt/preferences.d/docker.pref"
 	# Of each download, the one key that Tare knows.
 	[[ $(<"$root/fs/etc/apt/keyrings/mozilla.gpg") == 'key 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' ]]
 	[[ $(<"$root/fs/etc/apt/keyrings/github-cli.gpg") == 'key 7F38BBB59D064DBCB3D84D725612B36462313325' ]]

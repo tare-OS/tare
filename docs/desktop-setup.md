@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, fastfetch and neofetch, which show the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch and neofetch, which show the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | GNOME Software | Flatpak apps from Flathub and FlatPark |
@@ -55,9 +55,23 @@ The boot screen itself, the logos and the wallpaper come with another package, `
 
 ## Where it comes from
 
-Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates. NVIDIA's apt repository is a source as well, with nothing installed from it ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver)).
+Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates. NVIDIA's and Docker's apt repositories are sources as well, with nothing installed from them ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver), [Docker](#rust-and-docker-from-their-makers)).
 
 The dock, the top bar and the icons are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
+
+## Rust and Docker from their makers
+
+Debian testing has Rust and Docker in an older release than their makers'. For Rust, the setup installs rustup, which downloads Rust's own release for you, into your home folder. For Docker, it adds Docker's apt repository:
+
+```sh
+rustup default stable              # Rust: the compiler and cargo
+sudo apt install docker-ce         # Docker's own engine, with its command-line tool
+```
+
+- **rustup** is Debian's package. The Rust it downloads is Rust's own current release, and `rustup update` keeps it current. It needs a network the first time: it comes with no Rust. It cannot be installed beside Debian's `rustc` and `cargo`.
+- **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
+
+To do without the repository, remove `/etc/apt/sources.list.d/docker.sources`. Running the setup again puts it back.
 
 ## CUDA and NVIDIA's driver
 

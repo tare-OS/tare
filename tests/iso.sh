@@ -1036,7 +1036,7 @@ EOF
 	printf '%s  %s\n' "$sum" debian-13.8.0-amd64-netinst.iso "${sum//[0-9]/a}" debian-edu-13.8.0-amd64-netinst.iso \
 		"${sum//[0-9]/b}" debian-mac-13.8.0-amd64-netinst.iso >"$root/cd/SHA256SUMS"
 	# The setup's own downloads: the keys and the Flatpak remotes.
-	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc 8793F200.pub flathub.flatpakrepo \
+	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc 8793F200.pub gpg flathub.flatpakrepo \
 		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
@@ -1092,7 +1092,7 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship fastfetch neowofetch firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch neowofetch firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
@@ -1147,13 +1147,15 @@ https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
+https://download.docker.com/linux/debian/gpg
 https://packages.microsoft.com/keys/microsoft.asc
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 7 ]]
-	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 7 ]]
+	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 8 ]]
+	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 8 ]]
 	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
-		https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub; do
+		https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub \
+		https://download.docker.com/linux/debian/gpg; do
 		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
 		grep -Fqx "$name  $file" "$root/out/tare/downloads/index.txt"
 		cmp -s "$root/cd/${file##*/}" "$root/out/tare/downloads/$name"

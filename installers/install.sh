@@ -10,8 +10,9 @@
 # desktop are not written here. They are the package tare-desktop-settings's, which is installed before the setup
 # runs, and whose script the last step runs, for the settings that depend on what is installed by then. Every package
 # comes from Debian, but for Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt
-# updates all of them. NVIDIA's apt repository is added as a source too, with nothing installed from it: CUDA and
-# NVIDIA's driver, which Debian testing does not have, are then an apt install away.
+# updates all of them. NVIDIA's and Docker's apt repositories are added as sources too, with nothing installed from
+# them: CUDA and NVIDIA's driver, which Debian testing does not have, and Docker's own engine are then an apt install
+# away.
 # A step that fails does not stop the others: the setup then ends with an error that names it.
 #
 # TARE_DOWNLOADS=DIR  a folder of downloads made beforehand, each in a file named by the SHA-256 of its address, as
@@ -117,9 +118,10 @@ apt_install() {
 	apt_get install -y "${missing[@]}"
 }
 
-# add_repository NAME KEY_ADDRESS FINGERPRINT ADDRESS SUITE: a maker's apt repository, with its signing key. Of what
-# the key's address gives, the one key with that fingerprint is taken; without it there, nothing is added. A suite
-# that ends in / is a folder of the address with the packages and their index in it, which has no components.
+# add_repository NAME KEY_ADDRESS FINGERPRINT ADDRESS SUITE [COMPONENT]: a maker's apt repository, with its signing
+# key. Of what the key's address gives, the one key with that fingerprint is taken; without it there, nothing is
+# added. A suite that ends in / is a folder of the address with the packages and their index in it, which has no
+# components; any other has the component named, or main.
 add_repository() {
 	local name=$1 key=/etc/apt/keyrings/$1.gpg gpg=(gpg --homedir "$tmp_dir/gnupg" --batch --quiet)
 	if [[ ! -s $root$key ]]; then
@@ -133,7 +135,7 @@ add_repository() {
 		fi
 		install -D -m 644 "$tmp_dir/$name.gpg" "$root$key" || return 1
 	fi
-	local components=$'\nComponents: main'
+	local components=$'\nComponents: '${6:-main}
 	[[ $5 != */ ]] || components=
 	write_file "/etc/apt/sources.list.d/$name.sources" "Types: deb
 URIs: $4
@@ -166,9 +168,11 @@ language_pack() {
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
 # prompt that the shell's settings in tare-desktop-settings start, and Extension Manager, which opens the settings of
 # Tare's dock and top bar. Those two and Tare's icons are packages of Tare's own, which debian-late.sh installs.
+# rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
+# user who asks for it.
 step_packages() {
 	local bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
-	# What adding a repository takes. No update of apt's lists comes before both repositories are there: it takes
+	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
 	# and GitHub from the installer image.
 	apt_install ca-certificates curl gnupg
@@ -193,12 +197,20 @@ Pin-Priority: 1000'
 Pin: origin developer.download.nvidia.com
 Pin-Priority: 100'
 	fi
+	# Docker's repository, for Docker's own engine: a source and nothing installed, as NVIDIA's is. It is the one for
+	# Debian's stable release, the newest Docker has, with its packages in the component stable. It gives only what
+	# Debian does not have: a package that both have stays Debian's.
+	add_repository docker https://download.docker.com/linux/debian/gpg 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 \
+		https://download.docker.com/linux/debian trixie stable || bad=1
+	write_file /etc/apt/preferences.d/docker.pref 'Package: *
+Pin: origin download.docker.com
+Pin-Priority: 100'
 	apt_update
-	apt_install git gh make jq ripgrep shellcheck shfmt starship fastfetch gnome-shell-extension-manager
+	apt_install git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-shell-extension-manager
 	# neofetch, as Debian has it. The programs it recommends draw pictures in a terminal, and Tare's mark is text.
 	pkg_installed neowofetch || apt_get install -y --no-install-recommends neowofetch
 	((! bad)) || fail 'A package repository could not be added'
-	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch, neofetch and Extension Manager'
+	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, neofetch and Extension Manager'
 }
 
 # ---------- Step 2: Firefox ----------

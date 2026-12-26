@@ -45,7 +45,7 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship fastfetch neowofetch firefox
+readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch neowofetch firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
@@ -303,11 +303,13 @@ save() {
 	curl -fsSL --proto '=https' --retry 3 -o "$work/downloads/${name%% *}" "$1" || return 1
 	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
 }
-# The keys of the package repositories of Mozilla, GitHub, Microsoft (VS Code) and NVIDIA (CUDA and its driver), and
-# the two Flatpak remotes. Of NVIDIA's repository the image has the key alone: the setup installs nothing from it.
+# The keys of the package repositories of Mozilla, GitHub, Microsoft (VS Code), NVIDIA (CUDA and its driver) and
+# Docker, and the two Flatpak remotes. Of NVIDIA's and Docker's repositories the image has the key alone: the setup
+# installs nothing from them.
 for url in https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 	https://packages.microsoft.com/keys/microsoft.asc \
 	https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub \
+	https://download.docker.com/linux/debian/gpg \
 	https://dl.flathub.org/repo/flathub.flatpakrepo https://dl.flatpark.org/flatpark.flatpakrepo; do
 	save "$url" || fail "Unable to download $url."
 done
