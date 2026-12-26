@@ -1084,7 +1084,7 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt starship fastfetch neowofetch firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
@@ -1092,7 +1092,8 @@ EOF
 	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
-		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
+		'Pin: release *' 'Pin-Priority: -1' '' 'Package: caca-utils chafa imagemagick imagemagick-7.q16 jp2a libsixel-bin w3m-img' \
+		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,11p')
 	grep -Fqx 'apt-get --print-uris -qq -y install grub-pc' "$root/log"
 	grep -Fqx 'apt-get --download-only -qq -y -o APT::Status-Fd=3 install grub-pc' "$root/log"
 	# gnome and gnome-core alone, for debian-late.sh's list from them.
@@ -1733,7 +1734,7 @@ EOF
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
 	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-icon-theme): |.*' /var/log/apt/term.log\$" "$root/log"
-	grep -Fqx "guest runuser -u tare -- gsettings get org.gnome.shell favorite-apps | grep -F \"'firefox.desktop'\" | grep -Fq \"'libreoffice-startcenter.desktop'\"" "$root/log"
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
 	# The dock and the top bar are the two extensions that are on, each from its package, and the folders have Tare's
 	# icons, which the icons' package made.

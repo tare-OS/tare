@@ -55,14 +55,20 @@ EOF
 # icons_archive FILE: a small release of Tare's icons: a theme for the pointer and one for each accent, the table of
 # shades, and the script for the folders, folders ADWAITA THEMES, which here makes the teal one alone, from Adwaita's.
 # As in the release, every file is root's and dated 1970, each theme has the licence, and each theme of an accent the
-# notice of the drawings that are other projects' and the folder of their licences, which are long. With NO_LICENSE
-# set, the pointer's theme, from which the package takes the licence, has none.
+# notice of the drawings that are other projects' and the folder of their licences, which are long. The pointer's has no
+# index.theme, so that no list of icon themes shows it. With NO_LICENSE set, the pointer's theme, from which the package
+# takes the licence, has none.
 icons_archive() {
 	local dir theme
 	dir=$(mktemp -d -p "$test_dir")
 	for theme in Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate}; do
 		mkdir -p "$dir/$theme/scalable/apps"
-		printf '%s\n' '[Icon Theme]' "Name=$theme" >"$dir/$theme/index.theme"
+		if [[ $theme == Tare ]]; then
+			mkdir "$dir/$theme/cursors"
+			echo 'the pointer' >"$dir/$theme/cursors/default"
+		else
+			printf '%s\n' '[Icon Theme]' "Name=$theme" >"$dir/$theme/index.theme"
+		fi
 		echo "$theme" >"$dir/$theme/scalable/apps/app.svg"
 		echo "LibreOffice in $theme" >"$dir/$theme/scalable/apps/tare-libreoffice.svg"
 		ln -s app.svg "$dir/$theme/scalable/apps/other-name.svg"
@@ -246,7 +252,9 @@ dpkg_in() {
 	local code=0
 	fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
 		--force-not-root "$@" >"$fs.log" 2>"$fs.err" || code=$?
-	sed -i '/^libfakeroot internal error: /d' "$fs.err"
+	# Where needrestart is installed, as on GitHub's machines, dpkg also runs its hook, which misses touch in $tools.
+	sed -i -e '/^libfakeroot internal error: /d' \
+		-e '/^\/usr\/lib\/needrestart\/dpkg-status: [0-9]*: touch: not found$/d' "$fs.err"
 	if ((code != 0)); then
 		cat "$fs.log" "$fs.err" >&2
 		return "$code"
@@ -753,7 +761,20 @@ test_packages_branding() {
 	[[ $(dpkg-deb -f "$branding" Architecture) == all ]]
 	# After Plymouth, debhelper adds the backend that GNOME's settings need.
 	[[ $(dpkg-deb -f "$branding" Depends) == 'plymouth, plymouth-themes, '*gsettings-backend ]]
-	[[ ! -e $files/etc ]]
+	# In /etc, the defaults of fastfetch and neofetch alone, as links: a file there would stay when the package is
+	# removed, and the next install would not be a first one, which chooses the boot screen. Both show Tare's mark as
+	# text, and the size that neofetch's have for it is the mark's.
+	if dpkg-deb --info "$branding" conffiles >/dev/null 2>&1; then return 1; fi
+	diff -u <(printf '%s\n' ./etc/neowofetch/default.conf ./etc/xdg/fastfetch/config.jsonc) \
+		<(package_files tare-branding | grep '^\./etc/')
+	[[ $(readlink "$files/etc/neowofetch/default.conf") == /usr/share/tare/neowofetch.conf ]]
+	[[ $(readlink "$files/etc/xdg/fastfetch/config.jsonc") == /usr/share/tare/fastfetch.jsonc ]]
+	cmp "$files/usr/share/tare/tare-logo.txt" logos/tare-logo.txt
+	[[ $(sed '/^\/\//d' "$files/usr/share/tare/fastfetch.jsonc" | jq -r '.logo.source, (.modules | length > 0)') == $'/usr/share/tare/tare-logo.txt\ntrue' ]]
+	# shellcheck disable=SC2016
+	grep -Fq '$(cat /usr/share/tare/tare-logo.txt 2>/dev/null)' "$files/usr/share/tare/neowofetch.conf"
+	grep -Fqx "$(awk '{if (length > most) most = length} END {print "ascii_len=" most " ascii_lines=" NR}' logos/tare-logo.txt)" \
+		"$files/usr/share/tare/neowofetch.conf"
 
 	# The pictures: Debian's twelve names for the logos, and the twelve emblems, each as big as its name says.
 	diff -u <(printf '%s\n' logo-128.png logo-256.png logo-64.png logo-text-128.png logo-text-256.png logo-text-64.png \
@@ -1194,7 +1215,7 @@ EOF
 	file=$sources/tare-theme-$icons_stand_in.tar.gz
 	tar -czf "$file" -C "$root" bin
 	pins "$sources" >"$root/tree/sources.conf"
-	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/index.theme."
+	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
 	# And a release of them without its licence.
 	NO_LICENSE=1 icons_archive "$file"
 	pins "$sources" >"$root/tree/sources.conf"
@@ -1236,7 +1257,9 @@ test_packages_icons() {
 	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
 		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
-	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare\(-[a-z]*\)\?/index\.theme$') == 10 ]]
+	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
+	package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
+	if package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
 	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
 	diff -u <(printf '%s\n' ./usr/share/doc/tare-icon-theme/LICENSE ./usr/share/doc/tare-icon-theme/NOTICE \
 		./usr/share/doc/tare-icon-theme/changelog.gz ./usr/share/doc/tare-icon-theme/copyright \
@@ -1362,7 +1385,7 @@ test_packages_settings_files() {
 		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings ./usr/share/tare/accent-rules.awk \
 		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
-		./usr/share/tare/dconf/40-look ./usr/share/tare/install.sh \
+		./usr/share/tare/dconf/40-look ./usr/share/tare/grub/grub-mkconfig_lib ./usr/share/tare/install.sh \
 		./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
 	# Two plain files in /etc; every other entry there is a link into /usr/share/tare that resolves.
 	diff -u <(printf '%s\n' etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css) \
@@ -1394,11 +1417,11 @@ test_packages_settings_files() {
 	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
-	# What they say. NumLock on, the screen blank after 15 minutes and no suspend while plugged in, for every user and
-	# at the login screen; the dock and the top bar switched on, each with the defaults of its own package; the window
+	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
+	# blank by itself; the dock and the top bar switched on, each with the defaults of its own package; the window
 	# buttons, Super+D and the yellow accent.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
-	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' \
+	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
 		<(tail -n +2 "$fs/usr/share/tare/dconf/20-power")
 	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
@@ -1517,7 +1540,7 @@ test_packages_settings_script() {
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s\n' user-db:user system-db:tare) "$fs/etc/dconf/profile/user"
 	diff -u <(printf '%s\n' '[org/gnome/shell]' \
-		"favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop', 'libreoffice-startcenter.desktop']") \
+		"favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']") \
 		<(tail -n +2 "$fs/$dconf/45-dock")
 	diff -u <(printf '%s\n' '[org/gnome/desktop/interface]' "icon-theme='Tare-yellow'" "cursor-theme='Tare'") \
 		<(tail -n +2 "$fs/$dconf/46-icons")
@@ -1568,7 +1591,7 @@ test_packages_settings_script() {
 	# Firefox, once it is there, has the place of Firefox ESR.
 	touch "$fs/usr/share/applications/firefox.desktop"
 	run
-	grep -Fq "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop'," "$fs/$dconf/45-dock"
+	grep -Fqx "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']" "$fs/$dconf/45-dock"
 
 	# A part that fails: 0 for dpkg, 1 for install.sh, and its name for both. The other parts are still done.
 	rm "${fs:?}/${launcher:?}" "${fs:?}/etc/dconf/profile/user"
@@ -1763,12 +1786,24 @@ test_packages_settings_shell() {
 			. "$FILE"
 			printf "%s|%s|%s\n" "$PROMPT_COMMAND" "${STARSHIP_CONFIG-}" "${starship_started-}"' 2>/dev/null
 	}
+	shell_alias() {
+		# shellcheck disable=SC2016
+		env -i HOME="$root/user" PATH="$root/tools:/usr/bin:/bin" FILE="$PWD/packages/settings/bashrc" bash --norc -ic '
+			. "$FILE"
+			alias neofetch' 2>/dev/null || true
+	}
 	[[ $(shell_settings -ic) == 'history -a|/usr/share/tare/starship.toml|1' ]]
 	: >"$root/user/.config/starship.toml"
 	[[ $(shell_settings -ic) == 'history -a||1' ]]
+	# neofetch is neowofetch where only that is installed, and stays itself where it is there.
+	[[ $(shell_alias) == '' ]]
+	ln -s starship "$root/tools/neowofetch"
+	[[ $(shell_alias) == "alias neofetch='neowofetch'" ]]
+	ln -s starship "$root/tools/neofetch"
+	[[ $(shell_alias) == '' ]]
 	# A script's shell gets none of it.
 	[[ $(shell_settings -c) == '||' ]]
-	unset -f shell_settings
+	unset -f shell_settings shell_alias
 	# Read by /bin/sh, as grub-mkconfig reads it: each kernel option once, and no picture behind GRUB unless you
 	# chose one yourself.
 	# shellcheck disable=SC2016
@@ -1779,6 +1814,24 @@ test_packages_settings_shell() {
 	# shellcheck disable=SC2016
 	[[ $(GRUB_BACKGROUND=/boot/mine.png sh -c '. "$1"; echo "$GRUB_BACKGROUND"' -- \
 		packages/settings/tare-boot.cfg) == /boot/mine.png ]]
+	# GRUB's lines about the kernel and the ramdisk: grub-mkconfig gives its scripts Tare's folder for GRUB's own, and
+	# only where the package's file is there, which a removed package leaves this setting without. A script that turned
+	# quiet_boot off before it reads the library, as Debian's 10_linux does, then has it on, with GRUB's library and
+	# folder as they were. The folders are the test's, GRUB's with a stand-in for its library.
+	mkdir -p "$root/tare" "$root/grub"
+	echo 'grub_library=read' >"$root/grub/grub-mkconfig_lib"
+	sed "s|/usr/share/tare/grub|$root/tare|g" packages/settings/tare-boot.cfg >"$root/tare-boot.cfg"
+	grub_script() {
+		# shellcheck disable=SC2016
+		pkgdatadir=$root/grub sh -ec '. "$1"
+			exec sh -ec "quiet_boot=0
+				. \"\$pkgdatadir/grub-mkconfig_lib\"
+				echo \"\$quiet_boot:\$grub_library:\$pkgdatadir\""' -- "$root/tare-boot.cfg"
+	}
+	[[ $(grub_script) == "0:read:$root/grub" ]]
+	sed "s|/usr/share/grub|$root/grub|g" packages/settings/grub/grub-mkconfig_lib >"$root/tare/grub-mkconfig_lib"
+	[[ $(grub_script) == "1:read:$root/grub" ]]
+	unset -f grub_script
 	pass "The desktop's settings: history and prompt in a shell you type in, and GRUB's boot options"
 }
 

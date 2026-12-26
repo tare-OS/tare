@@ -3,6 +3,7 @@ settings/bashrc usr/share/tare
 settings/starship.toml usr/share/tare
 installers/install.sh usr/share/tare
 settings/accent-rules.awk usr/share/tare
+settings/grub usr/share/tare
 settings/desktop-settings usr/libexec/tare
 settings/png-catalog-icons usr/libexec/tare
 settings/gtk3-theme-auto usr/libexec/tare

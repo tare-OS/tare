@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, and Extension Manager, to manage GNOME's extensions |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, fastfetch and neofetch, which show the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | GNOME Software | Flatpak apps from Flathub and FlatPark |
@@ -35,7 +35,7 @@ Each extension starts with Tare's settings as its own defaults. `tare-desktop-se
 | | |
 |---|---|
 | GNOME's defaults | NumLock on, the screen and suspend, the dock and the top bar switched on, the window buttons, Super+D for the desktop and the yellow accent |
-| Shell and prompt | Bash's history settings and the Starship prompt |
+| Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for `neowofetch`, the fork of it that Debian has |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
 | App catalogue | Its icons made PNG after each update of apt's lists, because GTK does not draw JPEG XL |
@@ -44,14 +44,14 @@ Its script, `/usr/libexec/tare/desktop-settings`, makes the settings that depend
 
 | | |
 |---|---|
-| The dock | Debian's own choice of apps, where they are installed, with Mozilla's Firefox and LibreOffice |
+| The dock | Firefox, Files, LibreOffice and Terminal, where they are installed |
 | Icons and pointer | Tare's, as GNOME's defaults, while their package is installed |
 | Accent rules | The rules that give GTK 3 apps the accent, read from the GTK 3 that is installed |
 | LibreOffice's launcher | One launcher for all of LibreOffice, with Tare's icon |
 
 dpkg runs the script when the package is set up or updated, and whenever a launcher in `/usr/share/applications` or GTK 3's library changes, or Tare's icons are installed or removed. So an update of LibreOffice or GTK 3 makes its part again. The setup runs it once more as its last step.
 
-The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`.
+The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`. So does Tare's mark as text, with the defaults that make fastfetch and neofetch show it: `/etc/xdg/fastfetch/config.jsonc` and `/etc/neowofetch/default.conf`. A configuration of your own, in `~/.config/fastfetch` or `~/.config/neowofetch`, is read in their place. neofetch writes yours the first time it runs.
 
 ## Where it comes from
 
@@ -71,7 +71,7 @@ Settings and files are made once, for every account. The package's own files are
 | LibreOffice's launcher | `/usr/local/share/applications`, where GNOME looks before `/usr/share`, with its icon in `/usr/local/share/icons` | The package's script |
 | Theme service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It makes icons and GTK 3 apps follow the accent, and GTK 3 apps the light or dark style. [The theme service](theme-service.md) says what follows when, and how to turn it off | The package. Its script writes the accent rules, in `/var/lib/tare` |
 | Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
-| GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub` | The package |
+| GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub`. That also brings back GRUB's lines "Loading Linux ..." and "Loading initial ramdisk ...", which the file has GRUB leave out of a normal start, with `/usr/share/tare/grub/grub-mkconfig_lib`. The advanced options always show them | The package |
 
 The one file the setup writes to home folders is `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there. New accounts get it from `/etc/skel`, where the package has it. Each account already there gets it from the setup if it has no `gtk.css` of its own. The theme service writes its own files later, when you log in.
 

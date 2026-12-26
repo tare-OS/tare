@@ -21,7 +21,7 @@ setup_system() {
 	echo 'LANG=pt_PT.UTF-8' >"$root/fs/etc/default/locale"
 	cp packages/settings/gtk.css "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
-	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.Nautilus,org.gnome.Software}.desktop
+	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.{Nautilus,Ptyxis,Settings,Software,TextEditor}}.desktop
 	printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'daemon:x:110:110::/var/lib/daemon:/usr/sbin/nologin' \
 		'ana:x:1000:1000:Ana:/home/ana:/bin/bash' 'rui:x:1001:1001:Rui:/home/rui:/bin/bash' \
 		'gone:x:1002:1002::/home/gone:/bin/bash' >"$root/fs/etc/passwd"
@@ -113,12 +113,9 @@ curl)
 	echo "$url" >>"$MOCK/addresses"
 	echo "from $url" >"$out"
 	;;
-# Debian's dock, cut to a few launchers, and for the theme service the style, the theme, the accent and the icons.
+# For the theme service: the style, the theme, the accent and the icons.
 gsettings)
 	case $* in
-	'get org.gnome.shell favorite-apps')
-		echo "['firefox-esr.desktop', 'org.gnome.Evolution.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Software.desktop']"
-		;;
 	'get org.gnome.desktop.interface color-scheme') echo "'${MOCK_STYLE:-default}'" ;;
 	'get org.gnome.desktop.interface gtk-theme') echo "'${MOCK_GTK:-Adwaita}'" ;;
 	'get org.gnome.desktop.interface accent-color') echo "'${MOCK_ACCENT:-blue}'" ;;
@@ -150,7 +147,7 @@ dconf) [[ -z ${MOCK_DCONF_FAIL:-} ]] || exit 1 ;;
 # whether Tare's icons were there by then. While MOCK_SETTINGS_FAIL is set, a part of it fails.
 desktop-settings)
 	themes=${DPKG_ROOT-}/usr/share/icons
-	[[ -e $themes/Tare-yellow/index.theme && -e $themes/Tare/index.theme ]] && icons=with || icons=without
+	[[ -e $themes/Tare-yellow/index.theme && -d $themes/Tare/cursors ]] && icons=with || icons=without
 	echo "desktop-settings: in ${DPKG_ROOT-no folder}, $icons Tare's icons" >>"$MOCK/log"
 	[[ -z ${MOCK_SETTINGS_FAIL:-} ]] || exit 1
 	;;
@@ -186,10 +183,10 @@ test_setup() {
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
-	diff -u <(printf '%s\n' ca-certificates curl firefox firefox-l10n-pt-pt flatpak gh git \
+	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		neowofetch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://dl.flathub.org/repo/flathub.flatpakrepo
