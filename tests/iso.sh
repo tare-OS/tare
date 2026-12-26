@@ -159,7 +159,7 @@ EOF
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	diff -u <(printf '%s\n' 'Template: pkgsel/progress/desktop-packages' 'Type: text' \
 		"Description: Choosing the desktop's packages..." '' 'Template: finish-install/progress/apt-sources' 'Type: text' \
-		'Description: Writing the package sources...' '' 'Template: tare/progress/setup' 'Type: text' \
+		"Description: Removing the installer's sources.list..." '' 'Template: tare/progress/setup' 'Type: text' \
 		'Description: ${TEXT}...') "$root/tare.templates"
 	# An installer that does not take them, or none to talk to, leaves the hook in place, and says so in its log.
 	: >"$root/log"

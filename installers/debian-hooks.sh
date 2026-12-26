@@ -56,11 +56,11 @@ log() {
 	logger -t tare "$1"
 }
 
-# The texts under the installer's progress bars, of our own: one for the hook above, which the installer looks
-# for under the hook's name, and one for the end, with a part to fill in. The installer that is running has to be
-# given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes them to a database it does not read again. Only
-# from inside the installer, with its way to talk to it already set up: without one, its library would start an
-# installer of its own, or wait for an answer that never comes.
+# The texts under the installer's progress bars, of our own: one for the hook above and one for our part of its
+# last stage, each of which the installer looks for under the file's name, and one for the setup, with a part to
+# fill in. The installer that is running has to be given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes
+# them to a database it does not read again. Only from inside the installer, with its way to talk to it already
+# set up: without one, its library would start an installer of its own, or wait for an answer that never comes.
 load_texts() {
 	[ -n "${DEBIAN_HAS_FRONTEND:-}" ] && [ -n "${DEBCONF_REDIR:-}" ] || return 1
 	name=${hook##*/}
@@ -68,7 +68,7 @@ load_texts() {
 	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
 		"Description: Choosing the desktop's packages..." '' \
 		"Template: finish-install/progress/${sources_part#[0-9][0-9]}" 'Type: text' \
-		'Description: Writing the package sources...' '' \
+		"Description: Removing the installer's sources.list..." '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
