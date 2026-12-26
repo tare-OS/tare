@@ -1,0 +1,41 @@
+// Tare's defaults for fastfetch: its own list, beside Tare's mark in brass. Your ~/.config/fastfetch/config.jsonc is
+// read in place of this file. A config file has to name what it shows: without the list there is only the logo.
+{
+	"logo": {
+		"type": "file",
+		"source": "/usr/share/tare/tare-logo.txt",
+		"color": {"1": "#e5a50a"}
+	},
+	"display": {"color": "#e5a50a"},
+	"modules": [
+		"title",
+		"separator",
+		"os",
+		"host",
+		"kernel",
+		"uptime",
+		"packages",
+		"shell",
+		"display",
+		"de",
+		"wm",
+		"wmtheme",
+		"theme",
+		"icons",
+		"font",
+		"cursor",
+		"terminal",
+		"terminalfont",
+		"cpu",
+		"gpu",
+		"memory",
+		"swap",
+		"disk",
+		"localip",
+		"battery",
+		"poweradapter",
+		"locale",
+		"break",
+		"colors"
+	]
+}

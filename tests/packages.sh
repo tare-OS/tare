@@ -753,7 +753,20 @@ test_packages_branding() {
 	[[ $(dpkg-deb -f "$branding" Architecture) == all ]]
 	# After Plymouth, debhelper adds the backend that GNOME's settings need.
 	[[ $(dpkg-deb -f "$branding" Depends) == 'plymouth, plymouth-themes, '*gsettings-backend ]]
-	[[ ! -e $files/etc ]]
+	# In /etc, the defaults of fastfetch and neofetch alone, as links: a file there would stay when the package is
+	# removed, and the next install would not be a first one, which chooses the boot screen. Both show Tare's mark as
+	# text, and the size that neofetch's have for it is the mark's.
+	[[ -z $(dpkg-deb --info "$branding" conffiles 2>/dev/null) ]]
+	diff -u <(printf '%s\n' ./etc/neowofetch/default.conf ./etc/xdg/fastfetch/config.jsonc) \
+		<(package_files tare-branding | grep '^\./etc/')
+	[[ $(readlink "$files/etc/neowofetch/default.conf") == /usr/share/tare/neowofetch.conf ]]
+	[[ $(readlink "$files/etc/xdg/fastfetch/config.jsonc") == /usr/share/tare/fastfetch.jsonc ]]
+	cmp "$files/usr/share/tare/tare-logo.txt" logos/tare-logo.txt
+	[[ $(sed '/^\/\//d' "$files/usr/share/tare/fastfetch.jsonc" | jq -r '.logo.source, (.modules | length > 0)') == $'/usr/share/tare/tare-logo.txt\ntrue' ]]
+	# shellcheck disable=SC2016
+	grep -Fq '$(cat /usr/share/tare/tare-logo.txt 2>/dev/null)' "$files/usr/share/tare/neowofetch.conf"
+	grep -Fqx "$(awk '{if (length > most) most = length} END {print "ascii_len=" most " ascii_lines=" NR}' logos/tare-logo.txt)" \
+		"$files/usr/share/tare/neowofetch.conf"
 
 	# The pictures: Debian's twelve names for the logos, and the twelve emblems, each as big as its name says.
 	diff -u <(printf '%s\n' logo-128.png logo-256.png logo-64.png logo-text-128.png logo-text-256.png logo-text-64.png \
@@ -1763,12 +1776,24 @@ test_packages_settings_shell() {
 			. "$FILE"
 			printf "%s|%s|%s\n" "$PROMPT_COMMAND" "${STARSHIP_CONFIG-}" "${starship_started-}"' 2>/dev/null
 	}
+	shell_alias() {
+		# shellcheck disable=SC2016
+		env -i HOME="$root/user" PATH="$root/tools:/usr/bin:/bin" FILE="$PWD/packages/settings/bashrc" bash --norc -ic '
+			. "$FILE"
+			alias neofetch' 2>/dev/null || true
+	}
 	[[ $(shell_settings -ic) == 'history -a|/usr/share/tare/starship.toml|1' ]]
 	: >"$root/user/.config/starship.toml"
 	[[ $(shell_settings -ic) == 'history -a||1' ]]
+	# neofetch is neowofetch where only that is installed, and stays itself where it is there.
+	[[ $(shell_alias) == '' ]]
+	ln -s starship "$root/tools/neowofetch"
+	[[ $(shell_alias) == "alias neofetch='neowofetch'" ]]
+	ln -s starship "$root/tools/neofetch"
+	[[ $(shell_alias) == '' ]]
 	# A script's shell gets none of it.
 	[[ $(shell_settings -c) == '||' ]]
-	unset -f shell_settings
+	unset -f shell_settings shell_alias
 	# Read by /bin/sh, as grub-mkconfig reads it: each kernel option once, and no picture behind GRUB unless you
 	# chose one yourself.
 	# shellcheck disable=SC2016

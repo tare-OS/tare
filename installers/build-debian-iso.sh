@@ -45,7 +45,7 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship firefox
+readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship fastfetch neowofetch firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
@@ -453,11 +453,13 @@ language_tasks() {
 }
 # Left out of them, for the image to stay a file a GitHub release takes: the extra weights of the Noto fonts (the
 # regular and bold ones stay), GIMP's manual (one language's task recommends it; GIMP is not installed) and
-# LibreOffice's help in other languages than English (its Help menu opens the help on the web). A task only
+# LibreOffice's help in other languages than English (its Help menu opens the help on the web). And the programs
+# neowofetch recommends to draw pictures in a terminal, which the setup does not install. A task or a package only
 # recommends these: one that came to depend on one would stop the build here.
 printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' 'Pin-Priority: 500' '' \
 	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
-	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
+	'Pin: release *' 'Pin-Priority: -1' '' \
+	'Package: caca-utils chafa imagemagick imagemagick-7.q16 jp2a libsixel-bin w3m-img' 'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
 stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop

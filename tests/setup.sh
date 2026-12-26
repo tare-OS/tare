@@ -186,10 +186,10 @@ test_setup() {
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
-	diff -u <(printf '%s\n' ca-certificates curl firefox firefox-l10n-pt-pt flatpak gh git \
+	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		neowofetch ripgrep shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://dl.flathub.org/repo/flathub.flatpakrepo
