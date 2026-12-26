@@ -10,7 +10,7 @@ Tare's installer is Debian's, with most of its questions answered. This page say
 |---|---|
 | Formats | The country's dates, numbers, currency, paper size and units. Where the language has no locale for the country, such as English in Portugal, the language's main locale (`en_US`) is used with the country's formats (`pt_PT`), and the installer does not ask which locale |
 | Time | The country's time zone, with the clock set from the network |
-| Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout. The new system has them in apt's current format, in `/etc/apt/sources.list.d/debian.sources`, signed by Debian's key, and no `/etc/apt/sources.list` |
+| Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout. From Tare's image, the new system has them in apt's current format, in `/etc/apt/sources.list.d/debian.sources`, signed by Debian's key, and no `/etc/apt/sources.list` |
 | Accounts | No root password: your user gets `sudo` |
 | Software | GNOME without the apps below, and Debian's standard tools, upgraded during the install. No popularity contest |
 
@@ -99,7 +99,7 @@ The system is the same with a network and without one: Debian's mirror is not us
 
 The image's package index is not signed, because Debian's own for testing stops being valid a week after it is made. The new system trusts the image only during the install: at the end, the image's line in the package sources is turned off.
 
-The Debian installer writes the package sources in `/etc/apt/sources.list`, the older format, which apt offers to convert (`apt modernize-sources`) whatever is in the file, the comments the installer leaves there too. Once the installer has changed that file for the last time, Tare writes Debian's sources to `debian.sources` and removes it. A `sources.list` with anything but plain lines for Debian's mirrors is left as it is.
+The Debian installer always writes `/etc/apt/sources.list`, in apt's older format, and apt offers to convert that file (`apt modernize-sources`) whatever is in it, the comments the installer leaves there too. Tare writes Debian's sources itself, in the current format, to `debian.sources`. Once the installer has changed `sources.list` for the last time and it names no source any more, Tare removes it. From Debian's own image the installer writes the mirror there itself, and the file stays as it is: `apt modernize-sources` converts it on the new system.
 
 The build stops if the installer's kernel and the kernel module packages on the image are of different versions. That fault makes an installer stop at "No kernel modules were found".
 

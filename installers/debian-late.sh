@@ -420,16 +420,22 @@ HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null |
 rm -f /tmp/tare-install.sh
 
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
-# updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the
-# installer writes them, with the security updates and the release updates. The installer then switches the
-# disc off as a source, and debian-hooks.sh sources puts Debian's in debian.sources, in apt's current format.
+# updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's goes in, with the
+# security updates and the release updates, in apt's current format (debian.sources) and with Debian's key
+# named, which the package apt always brings. The installer's own sources.list is left to it: it switches the
+# disc off as a source there, and debian-hooks.sh sources then takes the file away.
 rm -f "$disc_pin"
-if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
+debian_sources=/etc/apt/sources.list.d/debian.sources
+if [ ! -e "$debian_sources" ] && ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
 	codename=${codename:-testing}
-	printf '%s\n' '' "deb http://deb.debian.org/debian $codename main non-free-firmware" \
-		"deb http://security.debian.org/debian-security $codename-security main non-free-firmware" \
-		"deb http://deb.debian.org/debian $codename-updates main non-free-firmware" >>/etc/apt/sources.list
+	mkdir -p "${debian_sources%/*}"
+	printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' "Suites: $codename $codename-updates" \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' "Suites: $codename-security" \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+		>"$debian_sources"
+	chmod 644 "$debian_sources"
 fi
 
 rm -f -- "$0"

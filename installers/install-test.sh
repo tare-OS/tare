@@ -728,8 +728,8 @@ installed_checks() {
 	asked "grep -aE '$script_errors' $log | head -n 3" 0 "$found"
 	[[ -z $found ]] || wrong+=("the installer's log (found: $(one_line "$found"))")
 	check "apt's log" "[ -s $apt ] && ! grep -Eq '$script_errors' $apt" "grep -E '$script_errors' $apt | head -n 3; ls -l $apt"
-	# Debian's sources in apt's current format, with Debian's key named, and no sources.list, which apt would ask
-	# to have modernized (debian-hooks.sh sources).
+	# Debian's sources in apt's current format, with Debian's key named (debian-late.sh), and no sources.list,
+	# which apt would ask to have modernized (debian-hooks.sh sources).
 	check "Debian's sources" \
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'

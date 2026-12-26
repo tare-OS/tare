@@ -425,68 +425,34 @@ EOF
 	grep -Fqx 'chroot sources: deb [trusted=yes] cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' "$root/log"
 	diff -u <(printf '%s\n' '# comment' 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main') "$root/target/etc/apt/sources.list"
 	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list"
-	# Sources: once the installer has turned the disc's line off and said so, Debian's sources are in
-	# debian.sources, in apt's current format and signed by Debian's key, and sources.list is gone: apt asks for
-	# that file to be modernized whatever is in it, comments alone too.
-	local list="$root/target/etc/apt/sources.list" sources="$root/target/etc/apt/sources.list.d/debian.sources" lines
-	local key=/usr/share/keyrings/debian-archive-keyring.gpg
-	mkdir -p "$root/target/usr/share/keyrings" "${sources%/*}"
-	touch "$root/target$key"
+	# Sources: once the installer has turned the disc's line off and said so, its sources.list names no source any
+	# more, and goes: apt asks for that file to be modernized whatever is in it, comments alone too. Debian's
+	# sources are in debian.sources, where debian-late.sh wrote them, and stay as they are.
+	local list="$root/target/etc/apt/sources.list" sources="$root/target/etc/apt/sources.list.d/debian.sources" line
+	mkdir -p "${sources%/*}"
+	echo ours >"$sources"
 	printf '%s\n' '#deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' '' \
-		'deb http://deb.debian.org/debian forky main non-free-firmware' \
-		'deb http://security.debian.org/debian-security forky-security main non-free-firmware' \
-		'deb http://deb.debian.org/debian forky-updates main non-free-firmware' '' \
-		'# This system was installed using removable media.' >"$list"
+		'# This system was installed using removable media.' '  # and a comment after spaces' >"$list"
+	: >"$root/log"
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-	diff -u <(printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky' \
-		'Components: main non-free-firmware' "Signed-By: $key" '' \
-		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: forky-security' \
-		'Components: main non-free-firmware' "Signed-By: $key" '' \
-		'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky-updates' \
-		'Components: main non-free-firmware' "Signed-By: $key") "$sources"
-	[[ ! -e $list && $(stat -c %a "$sources") == 644 && $(ls "${sources%/*}") == debian.sources ]]
-	# As the installer writes them itself, from Debian's own image: a source's packages and their source code
-	# are one entry.
-	rm "$sources"
-	printf '%s\n' 'deb http://deb.debian.org/debian/ forky main non-free-firmware' \
-		'deb-src http://deb.debian.org/debian/ forky main non-free-firmware' '' \
-		'# forky-updates, to get updates before a point release is made;' \
-		'deb https://deb.debian.org/debian/ forky-updates main' >"$list"
-	# shellcheck disable=SC2086
-	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-	diff -u <(printf '%s\n' 'Types: deb deb-src' 'URIs: http://deb.debian.org/debian/' 'Suites: forky' \
-		'Components: main non-free-firmware' "Signed-By: $key" '' \
-		'Types: deb' 'URIs: https://deb.debian.org/debian/' 'Suites: forky-updates' \
-		'Components: main' "Signed-By: $key") "$sources"
-	[[ ! -e $list ]]
-	# Anything else is left as it is, and the install goes on: a line that is not a plain one of a mirror (a disc
-	# still on, an option, a comment at its end, no component), no source at all, a debian.sources already there,
-	# and a new system without Debian's key.
-	rm "$sources"
-	for lines in 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' \
-		'deb [arch=amd64] http://deb.debian.org/debian forky main' 'deb http://deb.debian.org/debian forky main # ours' \
-		'deb http://deb.debian.org/debian forky' 'rpm http://deb.debian.org/debian forky main' '# nothing'; do
-		printf '%s\n' 'deb http://deb.debian.org/debian forky-updates main' "$lines" >"$list"
-		[[ $lines != '# nothing' ]] || echo "$lines" >"$list"
+	[[ ! -e $list && $(<"$sources") == ours && $(ls "${sources%/*}") == debian.sources ]]
+	grep -q "^logger -t tare The installer's sources.list names no source any more: removed" "$root/log"
+	# A sources.list that still names a source is left as it is, and the install goes on: a mirror, as the
+	# installer writes it from Debian's own image, or a disc still on.
+	for line in 'deb http://deb.debian.org/debian/ forky main' 'deb-src http://deb.debian.org/debian/ forky main' \
+		'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' '	deb [trusted=yes] file:/media forky main'; do
+		printf '%s\n' '# comment' "$line" '' >"$list"
 		# shellcheck disable=SC2086
 		"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-		[[ $(tail -n 1 "$list") == "$lines" && -z $(ls "${sources%/*}") ]]
+		[[ $(sed -n 2p "$list") == "$line" && $(<"$sources") == ours ]]
 	done
-	echo 'deb http://deb.debian.org/debian forky main' >"$list"
-	echo theirs >"$sources"
-	# shellcheck disable=SC2086
-	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-	[[ -s $list && $(<"$sources") == theirs ]]
-	rm "$sources" "$root/target$key"
-	# shellcheck disable=SC2086
-	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-	[[ -s $list && -z $(ls "${sources%/*}") ]]
+	# And with no sources.list there is nothing to do.
 	rm "$list"
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
-	[[ -z $(ls "${sources%/*}") ]]
-	rm -r "$root/target/etc" "$root/target/usr"
+	[[ ! -e $list && $(<"$sources") == ours ]]
+	rm -r "$root/target/etc"
 }
 
 # The answers for the Debian installer, and the scripts they run in it and at its end.
@@ -672,26 +638,38 @@ EOF
 	rmdir "$root/fs/tmp/tare-downloads"
 	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
 	# the release the system is, with its security and release updates, after the setup, and the pin that put
-	# the disc first goes. With a mirror there already, the sources stay as they are.
+	# the disc first goes. It is written in apt's current format, in debian.sources, with Debian's key named; the
+	# installer's sources.list, with the disc's line, is left to the installer.
+	local debian_sources="$root/fs/etc/apt/sources.list.d/debian.sources"
 	echo 'deb cdrom:[Debian]/ forky main' >"$root/fs/etc/apt/sources.list"
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-disc.pref"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
-	diff -u <(printf '%s\n' 'deb cdrom:[Debian]/ forky main' '' 'deb http://deb.debian.org/debian forky main non-free-firmware' \
-		'deb http://security.debian.org/debian-security forky-security main non-free-firmware' \
-		'deb http://deb.debian.org/debian forky-updates main non-free-firmware') "$root/fs/etc/apt/sources.list"
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky forky-updates' \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: forky-security' \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg') "$debian_sources"
+	[[ $(<"$root/fs/etc/apt/sources.list") == 'deb cdrom:[Debian]/ forky main' && $(stat -c %a "$debian_sources") == 644 ]]
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-disc.pref ]]
+	# With Debian's sources there already, they stay as they are: a debian.sources, or a mirror in sources.list,
+	# as the installer writes it from Debian's own image.
+	echo theirs >"$debian_sources"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
-	[[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
+	[[ $(<"$debian_sources") == theirs ]]
+	rm "$debian_sources"
+	echo 'deb https://deb.debian.org/debian/ forky main' >"$root/fs/etc/apt/sources.list"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
+	[[ ! -e $debian_sources && $(<"$root/fs/etc/apt/sources.list") == 'deb https://deb.debian.org/debian/ forky main' ]]
 	# The setup's exit code is the script's, and the sources are written all the same.
 	rm "$root/fs/etc/apt/sources.list"
 	late_script
 	code=0
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_FAIL=1 TARE_COUNTRY=PT sh "$root/late.sh" || code=$?
 	((code == 1))
-	[[ $(grep -c '^deb http' "$root/fs/etc/apt/sources.list") == 3 ]]
-	rm "$root/fs/etc/apt/sources.list"
+	[[ $(grep -c '^Signed-By: ' "$debian_sources") == 2 && ! -e $root/fs/etc/apt/sources.list ]]
+	rm "$debian_sources"
 	# The desktop's settings are the package tare-desktop-settings's: the script writes none of GNOME's defaults, for
 	# every user or for the login screen, and makes no database of them.
 	if grep -q 'numlock\|no_ac_suspend\|95-tare\|/usr/local/share/tare' installers/debian-late.sh; then return 1; fi

@@ -15,7 +15,8 @@
 #             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
 #             progress bar
 #   sources   after that, once the installer has changed the new system's sources.list for the last time (a
-#             finish-install.d part): Debian's sources in apt's current format, in debian.sources
+#             finish-install.d part): that file goes, with Debian's sources in debian.sources, in apt's
+#             current format, where debian-late.sh wrote them
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/tare
@@ -332,52 +333,20 @@ late() {
 	exit "$code"
 }
 
-# Debian's sources for the new system in apt's current format, with Debian's key named: debian.sources, in place
-# of sources.list, which apt asks to have modernized whatever is in it, the comments the installer leaves there
-# too. apt's own tool for that names the key only for a mirror whose lists it has, which an install with no
-# network has not. sources.list is as the installer or debian-late.sh wrote it: the disc's line turned off, and
-# a plain line for each of Debian's mirrors, which become one entry each, a source's packages and their source
-# code together. Anything else is left as it is, and the install goes on.
+# The installer's sources.list in the new system, taken away once it names no source any more: the installer
+# always writes that file, in apt's older format, and apt asks for it to be modernized whatever is in it, the
+# comments the installer leaves there too. Debian's sources are in debian.sources by then, in apt's current
+# format, where debian-late.sh wrote them. A sources.list that still names a source is left as it is: from
+# Debian's own image, the installer writes the mirror there itself.
 sources() {
 	list=/target/etc/apt/sources.list
-	new=/target/etc/apt/sources.list.d/debian.sources
-	keyring=/usr/share/keyrings/debian-archive-keyring.gpg
-	[ -f "$list" ] && [ ! -e "$new" ] && [ -e "/target/${keyring#/}" ] || return 0
-	if ! text=$(awk -v keyring="$keyring" '
-		/^[ \t]*(#|$)/ { next }
-		{
-			if (($1 != "deb" && $1 != "deb-src") || NF < 4 || $2 !~ /^https?:\/\// || /#/) {
-				other = 1
-				exit
-			}
-			parts = $4
-			for (i = 5; i <= NF; i++) parts = parts " " $i
-			entry = $2 SUBSEP $3 SUBSEP parts
-			if (!(entry in types)) {
-				entries[++count] = entry
-				types[entry] = $1
-			} else if (!index(" " types[entry] " ", " " $1 " ")) types[entry] = types[entry] " " $1
-		}
-		END {
-			if (other || !count) exit 1
-			for (i = 1; i <= count; i++) {
-				split(entries[i], field, SUBSEP)
-				if (i > 1) print ""
-				print "Types: " types[entries[i]]
-				print "URIs: " field[1]
-				print "Suites: " field[2]
-				print "Components: " field[3]
-				print "Signed-By: " keyring
-			}
-		}' "$list"); then
-		log "sources.list is not as the installer writes it, or names no mirror: left as it is"
+	[ -f "$list" ] || return 0
+	if grep -Evq '^[[:space:]]*(#|$)' "$list"; then
+		log "The installer's sources.list still names a source: left as it is"
 		return 0
 	fi
-	mkdir -p "${new%/*}"
-	printf '%s\n' "$text" >"$new"
-	chmod 644 "$new"
 	rm -f "$list"
-	log "Debian's sources are in debian.sources, in apt's current format"
+	log "The installer's sources.list names no source any more: removed"
 }
 
 case ${1:-} in
