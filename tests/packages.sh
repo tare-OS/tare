@@ -1790,12 +1790,25 @@ test_packages_settings_shell() {
 			. "$FILE"
 			printf "%s|%s|%s\n" "$PROMPT_COMMAND" "${STARSHIP_CONFIG-}" "${starship_started-}"' 2>/dev/null
 	}
+	# shell_alias: what neofetch is an alias of. Only the test's own tools are in its PATH, as the computer may have both.
+	shell_alias() {
+		# shellcheck disable=SC2016
+		env -i HOME="$root/user" PATH="$root/tools" FILE="$PWD/packages/settings/bashrc" "$BASH" --norc -ic '
+			. "$FILE"
+			alias neofetch' 2>/dev/null || true
+	}
 	[[ $(shell_settings -ic) == 'history -a|/usr/share/tare/starship.toml|1' ]]
 	: >"$root/user/.config/starship.toml"
 	[[ $(shell_settings -ic) == 'history -a||1' ]]
+	# neofetch is fastfetch where only that is installed, and stays itself where it is there.
+	[[ $(shell_alias) == '' ]]
+	ln -s starship "$root/tools/fastfetch"
+	[[ $(shell_alias) == "alias neofetch='fastfetch'" ]]
+	ln -s starship "$root/tools/neofetch"
+	[[ $(shell_alias) == '' ]]
 	# A script's shell gets none of it.
 	[[ $(shell_settings -c) == '||' ]]
-	unset -f shell_settings
+	unset -f shell_settings shell_alias
 	# Read by /bin/sh, as grub-mkconfig reads it: each kernel option once, and no picture behind GRUB unless you
 	# chose one yourself.
 	# shellcheck disable=SC2016

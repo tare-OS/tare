@@ -35,7 +35,7 @@ Each extension starts with Tare's settings as its own defaults. `tare-desktop-se
 | | |
 |---|---|
 | GNOME's defaults | NumLock on, the screen and suspend, the dock and the top bar switched on, the window buttons, Super+D for the desktop and the yellow accent |
-| Shell and prompt | Bash's history settings and the Starship prompt |
+| Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
 | App catalogue | Its icons made PNG after each update of apt's lists, because GTK does not draw JPEG XL |
