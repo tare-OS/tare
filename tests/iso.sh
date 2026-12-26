@@ -131,8 +131,10 @@ EOF
 	echo setup >"$root/image/install.sh"
 	# The stand-in for sleep is first on the PATH, so it gets the real one by its path. The scripts run inside the
 	# installer, which they can talk to.
-	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" DEBIAN_HAS_FRONTEND=1
-		DEBCONF_REDIR=1)
+	run=(
+		env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" DEBIAN_HAS_FRONTEND=1
+		DEBCONF_REDIR=1
+	)
 	# Early: the installer gets a hook that asks for the packages before it installs the software, under a name
 	# that reads well after its "Running", and our texts for its progress bars: one under the hook's name, which
 	# is where it looks for that hook's text, and one for the end, with a part to fill in.
@@ -781,7 +783,7 @@ EOF
 	echo 'deb https://packages.invalid/repos/code stable main' >>"$root/apt/sources.list"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_APT="$(command -v apt-get)" MOCK_APT_SAID="$root/apt.log" \
-		APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
+		env APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s_51_all.deb\n' dconf-cli dconf-gsettings-backend gnome-shell gnome-themes-extra libglib2.0-bin \
 		plymouth-themes plymouth) \
