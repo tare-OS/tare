@@ -24,7 +24,7 @@ Tare's name and look are copied onto a computer once, by the install scripts, an
 
 - Rebuilding or replacing any Debian package. Debian's packages keep coming from Debian's mirror.
 - Making the programs dependencies of a package. `install.sh` goes on installing them, the extensions and the Flatpak remotes (see the approaches).
-- The repositories of Mozilla and GitHub with their keys, and VS Code's source and catalogue. They are downloaded and checked during the install, and stay in the scripts.
+- The repositories of Mozilla and GitHub with their keys, VS Code's source and catalogue, and Firefox's catalogue. They are downloaded and checked during the install, and stay in the scripts.
 - Moving a computer that the scripts alone set up. There is none: no release is out.
 - A website, a second architecture or a testing channel.
 - A boot loader signed by Tare, dropped by the owner. Debian's signed loader stays. One of Tare's own needs either Microsoft's review of Tare as a registered organization, and Tare signing every kernel update, or a password screen at the first restart of every computer.

@@ -21,7 +21,7 @@
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
 # screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
-# in apt's current format, the desktop's settings as the first account gets them, and no word of a package's
+# in apt's current format, VS Code's and Firefox's catalogues for Software, the desktop's settings as the first account gets them, and no word of a package's
 # script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
 # with what was found in its place.
 # With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
@@ -733,6 +733,12 @@ installed_checks() {
 	check "Debian's sources" \
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
+	# The catalogues that list VS Code and Firefox in Software (debian-late.sh), each with its icon, among the
+	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
+	# the two apps is shown with them.
+	check "the apps' catalogues" \
+		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
+		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
 	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.

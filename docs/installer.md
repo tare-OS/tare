@@ -77,9 +77,13 @@ For this, `debian-late.sh` adds three things before the desktop setup runs:
 
 - Microsoft's signing key, checked against its fingerprint. When the key cannot be downloaded, VS Code is left out and the install goes on.
 - Microsoft's apt source.
-- An app catalogue (`/var/lib/swcatalog/xml/packages.microsoft.com.xml`). Microsoft's repository has none, and Software lists no app without one.
+- An app catalogue (`/usr/share/swcatalog/xml/packages.microsoft.com.xml`). Microsoft's repository has none, and Software lists no app without one.
 
-The catalogue's origin is the repository's address, which Software shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/var/lib/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
+The catalogue's origin is the repository's address, which Software shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/usr/share/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
+
+The catalogue is in `/usr/share/swcatalog`, among the system's own, and not in `/var/lib/swcatalog`: AppStream empties that folder's icons whenever apt brings a newer catalogue.
+
+Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, Software shows Firefox only while it is installed, and not again once it is removed.
 
 ## What is on the image
 

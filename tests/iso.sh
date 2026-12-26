@@ -560,7 +560,7 @@ EOF
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
 		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
 	late_script() {
-		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/)#$root/fs\\1#g" \
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/swcatalog)#$root/fs\\1#g" \
 			installers/debian-late.sh >"$root/late.sh"
 		cp "$root/setup-stand-in" "$root/fs/tmp/tare-install.sh"
 		: >"$root/log"
@@ -687,8 +687,10 @@ EOF
 		return 1
 	fi
 	# A catalogue whose origin, the repository's address, is the source Software names, with the package's icon where
-	# Software looks for that origin's icons.
-	catalogs="$root/fs/var/lib/swcatalog"
+	# Software looks for that origin's icons. Both are among the system's own catalogues, in /usr/share: AppStream
+	# empties the icons of /var/lib/swcatalog whenever apt brings a newer catalogue, so nothing of it is there.
+	catalogs="$root/fs/usr/share/swcatalog"
+	[[ ! -e $root/fs/var/lib/swcatalog ]]
 	catalog="$catalogs/xml/packages.microsoft.com.xml"
 	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml ]]
 	grep -Fq '<components version="1.0" origin="packages.microsoft.com">' "$catalog"
@@ -715,6 +717,28 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
 	[[ -s $root/fs/etc/apt/sources.list.d/vscode.sources && $(grep -c '<component ' "$catalog") == 1 ]]
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from the image' ]]
+	# Firefox, which the setup installs from Mozilla's repository, has a catalogue as VS Code has, so that it stays
+	# in Software when it is removed: Mozilla's repository has none either. Only where the setup added that
+	# repository: the stand-in for the setup adds none, and so far there is no such catalogue.
+	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml ]]
+	late_script
+	echo 'URIs: https://packages.mozilla.org/apt' >"$root/fs/etc/apt/sources.list.d/mozilla.sources"
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
+	catalog="$catalogs/xml/packages.mozilla.org.xml"
+	grep -Fq '<components version="1.0" origin="packages.mozilla.org">' "$catalog"
+	grep -Fq '<id>firefox.desktop</id>' "$catalog"
+	grep -Fq '<pkgname>firefox</pkgname>' "$catalog"
+	grep -Fq '<icon type="cached" width="128" height="128">firefox.png</icon>' "$catalog"
+	[[ $(grep -c '<component ' "$catalog") == 1 ]]
+	# A PNG gives its width and height in its bytes 17 to 24.
+	[[ $(od -An -tx1 -N8 "$catalogs/icons/packages.mozilla.org/128x128/firefox.png" | tr -d ' \n') == 89504e470d0a1a0a ]]
+	[[ $(od -An -tu1 -j16 -N8 "$catalogs/icons/packages.mozilla.org/128x128/firefox.png" | tr -s ' ') == ' 0 0 0 128 0 0 0 128' ]]
+	if command -v appstreamcli >/dev/null; then
+		# Its one warning: the ID is the launcher's name, the one Mozilla's package gives the app.
+		output=$(appstreamcli validate --no-net --no-color "$catalog" || true)
+		[[ $(grep -c '^ *[EW]: ' <<<"$output") == 1 ]]
+		grep -Eq 'W: firefox\.desktop:[0-9]+: cid-desktopapp-is-not-rdns' <<<"$output"
+	fi
 	rm -rf "$root/fs/tmp/tare-downloads" "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
 	rm -rf "$root/fs/var/lib/tare"
 	# No copy of the setup stays behind: the package tare-desktop-settings has one, /usr/share/tare/install.sh.
@@ -1805,7 +1829,7 @@ EOF
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the twenty checks has its name, its command and what that ended with, and the command that
+	# were. Each of the twenty-one checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -1815,8 +1839,10 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 23 && $(grep -c '^\$ ' "$out/bios-checks.log") == 45 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 45 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 24 && $(grep -c '^\$ ' "$out/bios-checks.log") == 47 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 47 ]]
+	# VS Code's and Firefox's catalogues are among the system's own, each with its icon.
+	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
 	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
@@ -1942,7 +1968,7 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 26 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 27 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
@@ -2044,7 +2070,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 23 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 24 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
