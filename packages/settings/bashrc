@@ -14,11 +14,6 @@ case "${PROMPT_COMMAND-} ${STARSHIP_PROMPT_COMMAND-}" in
 *) PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;;
 esac
 
-# neofetch is neowofetch in Debian, where it goes on.
-if ! command -v neofetch >/dev/null && command -v neowofetch >/dev/null; then
-	alias neofetch=neowofetch
-fi
-
 # The prompt: Starship with Tare's settings, or with your ~/.config/starship.toml when you have one.
 if command -v starship >/dev/null; then
 	if [ -z "${STARSHIP_CONFIG-}" ] && [ ! -e "$HOME/.config/starship.toml" ]; then

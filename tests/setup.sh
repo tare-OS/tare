@@ -186,7 +186,7 @@ test_setup() {
 	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		neowofetch ripgrep rustup shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		ripgrep rustup shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub

@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch and neofetch, which show the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | GNOME Software | Flatpak apps from Flathub and FlatPark |
@@ -35,7 +35,7 @@ Each extension starts with Tare's settings as its own defaults. `tare-desktop-se
 | | |
 |---|---|
 | GNOME's defaults | NumLock on, the screen and suspend, the dock and the top bar switched on, the window buttons, Super+D for the desktop and the yellow accent |
-| Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for `neowofetch`, the fork of it that Debian has |
+| Shell and prompt | Bash's history settings and the Starship prompt |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
 | App catalogue | Its icons made PNG after each update of apt's lists, because GTK does not draw JPEG XL |
@@ -51,7 +51,7 @@ Its script, `/usr/libexec/tare/desktop-settings`, makes the settings that depend
 
 dpkg runs the script when the package is set up or updated, and whenever a launcher in `/usr/share/applications` or GTK 3's library changes, or Tare's icons are installed or removed. So an update of LibreOffice or GTK 3 makes its part again. The setup runs it once more as its last step.
 
-The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`. So does Tare's mark as text, with the defaults that make fastfetch and neofetch show it: `/etc/xdg/fastfetch/config.jsonc` and `/etc/neowofetch/default.conf`. A configuration of your own, in `~/.config/fastfetch` or `~/.config/neowofetch`, is read in their place. neofetch writes yours the first time it runs.
+The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`. So does Tare's mark as text, with the defaults that make fastfetch show it, `/etc/xdg/fastfetch/config.jsonc`. A configuration of your own, in `~/.config/fastfetch`, is read in their place.
 
 ## Where it comes from
 

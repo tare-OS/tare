@@ -33,8 +33,7 @@ Description: Tare's logos, boot screen and wallpaper
  for the login screen and the settings, in the place of Debian's, its icon, its
  boot screen, a Plymouth theme that is made on the computer from Plymouth's
  own, its wallpaper, the default of the desktop and the lock screen, and its
- logo as text, which fastfetch and neofetch show. What a user chose instead
- stays.
+ logo as text, which fastfetch shows. What a user chose instead stays.
 
 Package: tare-desktop-settings
 Architecture: all

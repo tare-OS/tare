@@ -25,7 +25,7 @@ Seven Debian packages hold what makes an installed system Tare's. They are built
 |---|---|
 | `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Until the repository has an address and a key, the source is turned off and the package has no key |
 | `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
-| `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the mark as text for fastfetch and neofetch, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
+| `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the mark as text for fastfetch, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
 | `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |

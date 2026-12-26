@@ -6,15 +6,6 @@ Files: *
 Copyright: 2026 Miguel Mariz
 License: Expat
 
-Files: branding/neowofetch.conf
-Copyright: 2015-2021 Dylan Araps
-           2022-2023 Azalea Gui
-           2026 Miguel Mariz
-License: Expat
-Comment:
- The default settings of neofetch, as neowofetch has them,
- https://github.com/hykilpikonna/hyfetch, with Tare's logo and colour.
-
 Files: extensions/tare-dock@tare-os/*
 Copyright: 2026 NarkAgni
            2026 Miguel Mariz

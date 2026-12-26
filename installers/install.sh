@@ -207,10 +207,8 @@ Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
 	apt_install git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-shell-extension-manager
-	# neofetch, as Debian has it. The programs it recommends draw pictures in a terminal, and Tare's mark is text.
-	pkg_installed neowofetch || apt_get install -y --no-install-recommends neowofetch
 	((! bad)) || fail 'A package repository could not be added'
-	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, neofetch and Extension Manager'
+	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager'
 }
 
 # ---------- Step 2: Firefox ----------

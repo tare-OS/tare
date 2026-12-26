@@ -5,7 +5,6 @@ branding/boot-theme usr/libexec/tare
 branding/20_tare-branding.gschema.override usr/share/glib-2.0/schemas
 branding/tare.xml usr/share/gnome-background-properties
 branding/fastfetch.jsonc usr/share/tare
-branding/neowofetch.conf usr/share/tare
 logos/tare-logo.txt usr/share/tare
 logos/tare-logo.svg usr/share/icons/hicolor/scalable/apps
 logos/tare-wallpaper-dark.svg usr/share/backgrounds/tare

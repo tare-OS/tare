@@ -5,9 +5,9 @@
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 # The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like; grub-name and boot-theme are
 # ones they run, as desktop-settings of settings/ is; of the others there, two are run on the desktop, Bash reads the
-# third and GRUB's scripts the fourth. neowofetch reads neowofetch.conf as Bash.
+# third and GRUB's scripts the fourth.
 SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
-	packages/release/grub-name packages/branding/boot-theme packages/branding/neowofetch.conf \
+	packages/release/grub-name packages/branding/boot-theme \
 	packages/settings/desktop-settings packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto \
 	packages/settings/bashrc packages/settings/grub/grub-mkconfig_lib test
 
