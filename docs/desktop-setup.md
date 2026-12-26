@@ -71,7 +71,7 @@ Settings and files are made once, for every account. The package's own files are
 | LibreOffice's launcher | `/usr/local/share/applications`, where GNOME looks before `/usr/share`, with its icon in `/usr/local/share/icons` | The package's script |
 | Theme service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It makes icons and GTK 3 apps follow the accent, and GTK 3 apps the light or dark style. [The theme service](theme-service.md) says what follows when, and how to turn it off | The package. Its script writes the accent rules, in `/var/lib/tare` |
 | Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
-| GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub` | The package |
+| GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub`. That also brings back GRUB's lines "Loading Linux ..." and "Loading initial ramdisk ...", which the file has GRUB leave out of a normal start, with `/usr/share/tare/grub/grub-mkconfig_lib`. The advanced options always show them | The package |
 
 The one file the setup writes to home folders is `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there. New accounts get it from `/etc/skel`, where the package has it. Each account already there gets it from the setup if it has no `gtk.css` of its own. The theme service writes its own files later, when you log in.
 

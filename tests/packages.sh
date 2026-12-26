@@ -1375,7 +1375,7 @@ test_packages_settings_files() {
 		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings ./usr/share/tare/accent-rules.awk \
 		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
-		./usr/share/tare/dconf/40-look ./usr/share/tare/install.sh \
+		./usr/share/tare/dconf/40-look ./usr/share/tare/grub/grub-mkconfig_lib ./usr/share/tare/install.sh \
 		./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
 	# Two plain files in /etc; every other entry there is a link into /usr/share/tare that resolves.
 	diff -u <(printf '%s\n' etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css) \
@@ -1804,6 +1804,24 @@ test_packages_settings_shell() {
 	# shellcheck disable=SC2016
 	[[ $(GRUB_BACKGROUND=/boot/mine.png sh -c '. "$1"; echo "$GRUB_BACKGROUND"' -- \
 		packages/settings/tare-boot.cfg) == /boot/mine.png ]]
+	# GRUB's lines about the kernel and the ramdisk: grub-mkconfig gives its scripts Tare's folder for GRUB's own, and
+	# only where the package's file is there, which a removed package leaves this setting without. A script that turned
+	# quiet_boot off before it reads the library, as Debian's 10_linux does, then has it on, with GRUB's library and
+	# folder as they were. The folders are the test's, GRUB's with a stand-in for its library.
+	mkdir -p "$root/tare" "$root/grub"
+	echo 'grub_library=read' >"$root/grub/grub-mkconfig_lib"
+	sed "s|/usr/share/tare/grub|$root/tare|g" packages/settings/tare-boot.cfg >"$root/tare-boot.cfg"
+	grub_script() {
+		# shellcheck disable=SC2016
+		pkgdatadir=$root/grub sh -ec '. "$1"
+			exec sh -ec "quiet_boot=0
+				. \"\$pkgdatadir/grub-mkconfig_lib\"
+				echo \"\$quiet_boot:\$grub_library:\$pkgdatadir\""' -- "$root/tare-boot.cfg"
+	}
+	[[ $(grub_script) == "0:read:$root/grub" ]]
+	sed "s|/usr/share/grub|$root/grub|g" packages/settings/grub/grub-mkconfig_lib >"$root/tare/grub-mkconfig_lib"
+	[[ $(grub_script) == "1:read:$root/grub" ]]
+	unset -f grub_script
 	pass "The desktop's settings: history and prompt in a shell you type in, and GRUB's boot options"
 }
 
