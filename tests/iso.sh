@@ -471,8 +471,9 @@ test_debian_install() {
 	boot_line=$(sed -n 's/^#   \(auto=true .*\)/\1/p' installers/debian-preseed.cfg)
 	[[ $boot_line == *'/releases/latest/download/debian-preseed.cfg' ]]
 	grep -Fqx "$boot_line" README.md
-	# gnome-core brings an app left out, one kept, one not installed, a choice among browsers and a virtual
-	# package. Only the installed ones it keeps are marked, with the emoji font; the installed apps left out go.
+	# gnome-core brings an app left out, one kept, one not installed, GNOME's wallpapers, which are left out too, a
+	# choice among browsers and a virtual package. Only the installed ones it keeps are marked, with the emoji font;
+	# the installed apps left out go, and the wallpapers with them.
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
@@ -487,7 +488,8 @@ apt-cache)
 	[[ $* != 'depends gnome gnome-core' ]] || printf '%s\n' gnome '  Depends: gnome-core' '  Depends: evolution' \
 		'  Depends: file-roller' '  Depends: gnome-tweaks' '  Depends: nautilus' '  Recommends: wsdd'
 	printf '%s\n' gnome-core '  Depends: gnome-shell' '  Depends: orca' '  Depends: gnome-weather' \
-		'  Depends: gnome-connections' '  Depends: nautilus' '  Suggests: gnome-boxes' ' |Recommends: firefox-esr' \
+		'  Depends: gnome-connections' '  Depends: nautilus' '  Depends: gnome-backgrounds' '  Suggests: gnome-boxes' \
+		' |Recommends: firefox-esr' \
 		' |Recommends: firefox' '  Recommends: <gnome-www-browser>' '    firefox-esr'
 	;;
 # apt fails every time while MOCK_APT_FAIL is 1, and otherwise where it is asked for what MOCK_APT_FAIL names. Where
@@ -542,7 +544,7 @@ EOF
 	[[ $output == 'file-roller nautilus wsdd gnome-shell gnome-connections fonts-noto-color-emoji geoclue-2.0' ]]
 	grep -Fqx "apt-get -s -q -y install task-desktop task-gnome-desktop $output" "$root/log"
 	output=$(<"$root/fs/etc/apt/preferences.d/tare-installer.pref")
-	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
+	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty gnome-backgrounds xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
 	# A list that apt cannot install is no list, and leaves no pin: the installer then installs all of GNOME.
 	if output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_APT_FAIL=1 sh "$root/late.sh" packages); then
 		return 1
@@ -561,11 +563,11 @@ EOF
 	# missing.
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-installer.pref"
 	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr fonts-noto-color-emoji' \
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr gnome-backgrounds fonts-noto-color-emoji' \
 		TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-installer.pref ]]
 	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"
-	grep -Fqx 'apt-get purge -y orca firefox-esr' "$root/log"
+	grep -Fqx 'apt-get purge -y orca firefox-esr gnome-backgrounds' "$root/log"
 	grep -Fqx 'apt-get autoremove --purge -y' "$root/log"
 	[[ $(<"$root/fs/etc/locale.gen") == 'pt_PT.UTF-8 UTF-8' ]]
 	grep -Fqx 'locale-gen ' "$root/log"

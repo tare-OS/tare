@@ -18,10 +18,11 @@ fi
 # The apps of Debian's GNOME that Tare leaves out: mail, contacts and calendar, the Help app and its
 # documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the setup
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
-# the on-screen keyboard, stays too: GNOME Shell depends on it.
+# the on-screen keyboard, stays too: GNOME Shell depends on it. GNOME's own wallpapers are left out with the apps:
+# they are large, and Tare's wallpaper and Debian's are there.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
-leave_out="$leave_out epiphany-browser alacritty"
+leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'

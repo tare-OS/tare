@@ -34,6 +34,8 @@ Debian's GNOME comes with these apps, and Tare does not:
 
 You can install any of them once the system is running. Connections stays, and so does Tecla, the keyboard layout viewer, which GNOME Shell depends on.
 
+GNOME's own wallpapers (`gnome-backgrounds`) are left out the same way: they are large, and Tare's wallpaper and Debian's are enough. `sudo apt install gnome-backgrounds` brings them back.
+
 ### How they are left out
 
 The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font and Geoclue, which only those apps bring, are added to the list. Geoclue gives the location for the automatic time zone and Night Light.
@@ -89,7 +91,7 @@ The image is the netinst image of Debian's stable release, checked against Debia
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
 - **Tare's packages**, in `/tare/packages`: the seven that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
 
-The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
+The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 
 ### Installing from the image alone
 
