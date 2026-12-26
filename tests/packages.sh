@@ -246,7 +246,9 @@ dpkg_in() {
 	local code=0
 	fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
 		--force-not-root "$@" >"$fs.log" 2>"$fs.err" || code=$?
-	sed -i '/^libfakeroot internal error: /d' "$fs.err"
+	# Where needrestart is installed, as on GitHub's machines, dpkg also runs its hook, which misses touch in $tools.
+	sed -i -e '/^libfakeroot internal error: /d' \
+		-e '/^\/usr\/lib\/needrestart\/dpkg-status: [0-9]*: touch: not found$/d' "$fs.err"
 	if ((code != 0)); then
 		cat "$fs.log" "$fs.err" >&2
 		return "$code"
