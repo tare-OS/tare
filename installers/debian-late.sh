@@ -422,7 +422,7 @@ rm -f /tmp/tare-install.sh
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
 # updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the
 # installer writes them, with the security updates and the release updates. The installer then switches the
-# disc off as a source.
+# disc off as a source, and debian-hooks.sh sources puts Debian's in debian.sources, in apt's current format.
 rm -f "$disc_pin"
 if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)

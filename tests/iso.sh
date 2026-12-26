@@ -147,6 +147,10 @@ EOF
 	[[ $(ls "$root/pre-pkgsel.d") == 10desktop-packages && -x $root/pre-pkgsel.d/10desktop-packages ]]
 	[[ $(<"$root/pre-pkgsel.d/10desktop-packages") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh packages" ]]
 	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/tare.templates tare" ]]
+	# And a part in its last stage, after the one of its own that changes the new system's sources.list last
+	# (10apt-cdrom-setup) and before the one that unmounts the new system.
+	[[ $(ls "$root/finish-install.d") == 11apt-sources && -x $root/finish-install.d/11apt-sources ]]
+	[[ $(<"$root/finish-install.d/11apt-sources") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh sources" ]]
 	# And a front for its network step, which asks our question and then runs the installer's own, with the
 	# arguments it was given.
 	[[ -x $root/front-netcfg ]]
@@ -154,7 +158,8 @@ EOF
 	[[ $(<"$root/front-netcfg") == $'#!/bin/sh\n'"sh $root/image/debian-hooks.sh connect "'"$@" || true'$'\nexec /bin/netcfg "$@"' ]]
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	diff -u <(printf '%s\n' 'Template: pkgsel/progress/desktop-packages' 'Type: text' \
-		"Description: Choosing the desktop's packages..." '' 'Template: tare/progress/setup' 'Type: text' \
+		"Description: Choosing the desktop's packages..." '' 'Template: finish-install/progress/apt-sources' 'Type: text' \
+		'Description: Writing the package sources...' '' 'Template: tare/progress/setup' 'Type: text' \
 		'Description: ${TEXT}...') "$root/tare.templates"
 	# An installer that does not take them, or none to talk to, leaves the hook in place, and says so in its log.
 	: >"$root/log"
@@ -317,11 +322,10 @@ EOF
 		'db_progress INFO finish-install/progress/fallback') <(grep '^db_' "$root/log" | sed -n 2,5p)
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
-	# The bar. So far the installer's last stage was not one we know, with no part of ours in it, and its bar was
-	# left alone. Where our part is one of its four, the second, the bar is ours while the setup runs: from
-	# nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's own
-	# title. Then the installer has its bar again, of four steps with one done.
-	mkdir "$root/finish-install.d"
+	# The bar. So far the installer's last stage was not one we know, without the part that runs this in it, and
+	# its bar was left alone. Where that part is one of its five, the second, the bar is ours while the setup runs:
+	# from nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's
+	# own title. Then the installer has its bar again, of five steps with one done.
 	touch "$root/finish-install.d/"{01first,07preseed,94save-logs,95umount}
 	: >"$root/log"
 	rm "$root/target/var/log/tare/system.log"
@@ -330,7 +334,7 @@ EOF
 	diff -u <(printf '%s\n' 'db_progress START 0 100 finish-install/progress/title' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 28' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 34' \
-		'db_progress INFO tare/progress/setup' 'db_progress START 0 4 finish-install/progress/title' \
+		'db_progress INFO tare/progress/setup' 'db_progress START 0 5 finish-install/progress/title' \
 		'db_progress SET 1') <(grep '^db_progress' "$root/log")
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
 	# An installer that does not start our bar keeps its own, and nothing is given back.
@@ -421,6 +425,68 @@ EOF
 	grep -Fqx 'chroot sources: deb [trusted=yes] cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' "$root/log"
 	diff -u <(printf '%s\n' '# comment' 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main') "$root/target/etc/apt/sources.list"
 	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list"
+	# Sources: once the installer has turned the disc's line off and said so, Debian's sources are in
+	# debian.sources, in apt's current format and signed by Debian's key, and sources.list is gone: apt asks for
+	# that file to be modernized whatever is in it, comments alone too.
+	local list="$root/target/etc/apt/sources.list" sources="$root/target/etc/apt/sources.list.d/debian.sources" lines
+	local key=/usr/share/keyrings/debian-archive-keyring.gpg
+	mkdir -p "$root/target/usr/share/keyrings" "${sources%/*}"
+	touch "$root/target$key"
+	printf '%s\n' '#deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' '' \
+		'deb http://deb.debian.org/debian forky main non-free-firmware' \
+		'deb http://security.debian.org/debian-security forky-security main non-free-firmware' \
+		'deb http://deb.debian.org/debian forky-updates main non-free-firmware' '' \
+		'# This system was installed using removable media.' >"$list"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky' \
+		'Components: main non-free-firmware' "Signed-By: $key" '' \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: forky-security' \
+		'Components: main non-free-firmware' "Signed-By: $key" '' \
+		'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky-updates' \
+		'Components: main non-free-firmware' "Signed-By: $key") "$sources"
+	[[ ! -e $list && $(stat -c %a "$sources") == 644 && $(ls "${sources%/*}") == debian.sources ]]
+	# As the installer writes them itself, from Debian's own image: a source's packages and their source code
+	# are one entry.
+	rm "$sources"
+	printf '%s\n' 'deb http://deb.debian.org/debian/ forky main non-free-firmware' \
+		'deb-src http://deb.debian.org/debian/ forky main non-free-firmware' '' \
+		'# forky-updates, to get updates before a point release is made;' \
+		'deb https://deb.debian.org/debian/ forky-updates main' >"$list"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+	diff -u <(printf '%s\n' 'Types: deb deb-src' 'URIs: http://deb.debian.org/debian/' 'Suites: forky' \
+		'Components: main non-free-firmware' "Signed-By: $key" '' \
+		'Types: deb' 'URIs: https://deb.debian.org/debian/' 'Suites: forky-updates' \
+		'Components: main' "Signed-By: $key") "$sources"
+	[[ ! -e $list ]]
+	# Anything else is left as it is, and the install goes on: a line that is not a plain one of a mirror (a disc
+	# still on, an option, a comment at its end, no component), no source at all, a debian.sources already there,
+	# and a new system without Debian's key.
+	rm "$sources"
+	for lines in 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' \
+		'deb [arch=amd64] http://deb.debian.org/debian forky main' 'deb http://deb.debian.org/debian forky main # ours' \
+		'deb http://deb.debian.org/debian forky' 'rpm http://deb.debian.org/debian forky main' '# nothing'; do
+		printf '%s\n' 'deb http://deb.debian.org/debian forky-updates main' "$lines" >"$list"
+		[[ $lines != '# nothing' ]] || echo "$lines" >"$list"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+		[[ $(tail -n 1 "$list") == "$lines" && -z $(ls "${sources%/*}") ]]
+	done
+	echo 'deb http://deb.debian.org/debian forky main' >"$list"
+	echo theirs >"$sources"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+	[[ -s $list && $(<"$sources") == theirs ]]
+	rm "$sources" "$root/target$key"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+	[[ -s $list && -z $(ls "${sources%/*}") ]]
+	rm "$list"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
+	[[ -z $(ls "${sources%/*}") ]]
+	rm -r "$root/target/etc" "$root/target/usr"
 }
 
 # The answers for the Debian installer, and the scripts they run in it and at its end.
@@ -1724,9 +1790,9 @@ EOF
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
 	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, the
 	# settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
-	# library, all seven packages, the setup's log, apt's log, and the desktop's settings as the first account gets
-	# them. After each it is asked what is there, which is the line in braces. With a BIOS nothing is asked of the
-	# firmware, and there is no log of GRUB's folders.
+	# library, all seven packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
+	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
+	# nothing is asked of the firmware, and there is no log of GRUB's folders.
 	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 6 '^guest \. /etc/os-release && \[') <<'EOF'
 guest . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]
 guest [ -z "$(dpkg --audit)" ]
@@ -1761,7 +1827,7 @@ EOF
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the nineteen checks has its name, its command and what that ended with, and the command that
+	# were. Each of the twenty checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -1771,8 +1837,10 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 22 && $(grep -c '^\$ ' "$out/bios-checks.log") == 43 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 43 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 23 && $(grep -c '^\$ ' "$out/bios-checks.log") == 45 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 45 ]]
+	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
+	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
 	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"
 	diff -u <(tail -n 3 <<<"$output") <(tail -n 3 "$out/bios-checks.log")
@@ -1896,7 +1964,7 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 25 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 26 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
@@ -1998,7 +2066,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 22 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 23 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

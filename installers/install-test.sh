@@ -20,9 +20,10 @@
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
-# screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, the desktop's
-# settings as the first account gets them, and no word of a package's script that a part of it failed, in the
-# installer's log or in apt's. Whatever is not so is named together, each with what was found in its place.
+# screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
+# in apt's current format, the desktop's settings as the first account gets them, and no word of a package's
+# script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
+# with what was found in its place.
 # With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
 # (/usr/libexec/tare/grub-name): in the folder tare of the EFI partition, with Debian's gone, as the firmware's
 # first boot entry and the one the system started from. FIRMWARE-grub.log has the firmware's entries and the
@@ -727,6 +728,11 @@ installed_checks() {
 	asked "grep -aE '$script_errors' $log | head -n 3" 0 "$found"
 	[[ -z $found ]] || wrong+=("the installer's log (found: $(one_line "$found"))")
 	check "apt's log" "[ -s $apt ] && ! grep -Eq '$script_errors' $apt" "grep -E '$script_errors' $apt | head -n 3; ls -l $apt"
+	# Debian's sources in apt's current format, with Debian's key named, and no sources.list, which apt would ask
+	# to have modernized (debian-hooks.sh sources).
+	check "Debian's sources" \
+		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
+		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
 	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.

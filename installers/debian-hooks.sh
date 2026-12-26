@@ -2,9 +2,9 @@
 # Tare: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
 # with debian-late.sh and install.sh beside it in /tare: from the installer image, or downloaded there
 # by the answers.
-#   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
-#             "connect" in front of its network step, and gives it the texts that show under its progress bars
-#             meanwhile and at the end
+#   early     as the installer starts (preseed/early_command): has the installer run "packages" and "sources"
+#             below, and "connect" in front of its network step, and gives it the texts that show under its
+#             progress bars meanwhile and at the end
 #   connect   in front of the installer's network step, from the image, where no cable has a link: asks
 #             whether to set up a network, which that install does not need
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
@@ -14,6 +14,8 @@
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
 #             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
 #             progress bar
+#   sources   after that, once the installer has changed the new system's sources.list for the last time (a
+#             finish-install.d part): Debian's sources in apt's current format, in debian.sources
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/tare
@@ -26,6 +28,10 @@ system_log=/target/var/log/tare/system.log
 # The installer's last stage runs each file of this folder, and "late" from the one named here.
 finish_parts=/usr/lib/finish-install.d
 finish_part=07preseed
+# Ours there runs "sources": after 10apt-cdrom-setup, the installer's own and the last to change the new system's
+# sources.list (it turns the disc's line off), and before the part that unmounts the new system. The stage lists
+# its parts as it starts, so "early" puts ours there. Its name reads well after "Running", as the hook's above.
+sources_part=11apt-sources
 disc=/cdrom
 downloads=$disc/tare/downloads
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
@@ -61,6 +67,8 @@ load_texts() {
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
 		"Description: Choosing the desktop's packages..." '' \
+		"Template: finish-install/progress/${sources_part#[0-9][0-9]}" 'Type: text' \
+		'Description: Writing the package sources...' '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
@@ -71,6 +79,9 @@ early() {
 	mkdir -p "${hook%/*}"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh packages" >"$hook"
 	chmod 755 "$hook"
+	mkdir -p "$finish_parts"
+	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh sources" >"$finish_parts/$sources_part"
+	chmod 755 "$finish_parts/$sources_part"
 	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
 	# arguments, and "connect" leaves those alone.
 	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
@@ -321,14 +332,62 @@ late() {
 	exit "$code"
 }
 
+# Debian's sources for the new system in apt's current format, with Debian's key named: debian.sources, in place
+# of sources.list, which apt asks to have modernized whatever is in it, the comments the installer leaves there
+# too. apt's own tool for that names the key only for a mirror whose lists it has, which an install with no
+# network has not. sources.list is as the installer or debian-late.sh wrote it: the disc's line turned off, and
+# a plain line for each of Debian's mirrors, which become one entry each, a source's packages and their source
+# code together. Anything else is left as it is, and the install goes on.
+sources() {
+	list=/target/etc/apt/sources.list
+	new=/target/etc/apt/sources.list.d/debian.sources
+	keyring=/usr/share/keyrings/debian-archive-keyring.gpg
+	[ -f "$list" ] && [ ! -e "$new" ] && [ -e "/target/${keyring#/}" ] || return 0
+	if ! text=$(awk -v keyring="$keyring" '
+		/^[ \t]*(#|$)/ { next }
+		{
+			if (($1 != "deb" && $1 != "deb-src") || NF < 4 || $2 !~ /^https?:\/\// || /#/) {
+				other = 1
+				exit
+			}
+			parts = $4
+			for (i = 5; i <= NF; i++) parts = parts " " $i
+			entry = $2 SUBSEP $3 SUBSEP parts
+			if (!(entry in types)) {
+				entries[++count] = entry
+				types[entry] = $1
+			} else if (!index(" " types[entry] " ", " " $1 " ")) types[entry] = types[entry] " " $1
+		}
+		END {
+			if (other || !count) exit 1
+			for (i = 1; i <= count; i++) {
+				split(entries[i], field, SUBSEP)
+				if (i > 1) print ""
+				print "Types: " types[entries[i]]
+				print "URIs: " field[1]
+				print "Suites: " field[2]
+				print "Components: " field[3]
+				print "Signed-By: " keyring
+			}
+		}' "$list"); then
+		log "sources.list is not as the installer writes it, or names no mirror: left as it is"
+		return 0
+	fi
+	mkdir -p "${new%/*}"
+	printf '%s\n' "$text" >"$new"
+	chmod 644 "$new"
+	rm -f "$list"
+	log "Debian's sources are in debian.sources, in apt's current format"
+}
+
 case ${1:-} in
-early | network | packages | late) "$1" ;;
+early | network | packages | late | sources) "$1" ;;
 connect)
 	shift
 	connect "$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|packages|late" >&2
+	echo "usage: $0 early|connect|network|packages|late|sources" >&2
 	exit 2
 	;;
 esac
