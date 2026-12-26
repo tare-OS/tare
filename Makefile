@@ -22,12 +22,20 @@ endif
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf " %-12s %s\n", $$1, $$2}' $(THIS_MAKEFILE)
 
-check: ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
-	@shellcheck -- $(SHELL_FILES)
+# The three tools make check runs, at the versions tests/install-lint-tools.sh names, here and in the Check workflow alike:
+# an installed one of another version says other things. They are downloaded once, and again when that script changes.
+LINT_TOOLS := dist/cache/lint-tools
+lint_files := $(addprefix $(LINT_TOOLS)/,shellcheck shfmt actionlint)
+
+$(lint_files) &: tests/install-lint-tools.sh
+	@tests/install-lint-tools.sh $(LINT_TOOLS)
+
+check: $(lint_files) ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
+	@$(LINT_TOOLS)/shellcheck -- $(SHELL_FILES)
 	@echo ' $(ok) shellcheck: $(words $(SHELL_FILES)) files'
-	@shfmt -d -- $(SHELL_FILES)
+	@$(LINT_TOOLS)/shfmt -d -- $(SHELL_FILES)
 	@echo ' $(ok) shfmt: $(words $(SHELL_FILES)) files'
-	@actionlint
+	@$(LINT_TOOLS)/actionlint -shellcheck $(abspath $(LINT_TOOLS)/shellcheck)
 	@echo ' $(ok) actionlint: $(words $(wildcard .github/workflows/*.yml)) workflows'
 
 test: ## Run every test

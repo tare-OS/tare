@@ -38,11 +38,7 @@ jobs:
       # The folder is another user's than the container's root, and git reads no such clone unless told to.
       - name: Let git read the clone
         run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
-      # The versions and their checksums are in the script.
-      - name: Install check tools
-        run: |
-          tests/install-lint-tools.sh "$RUNNER_TEMP/bin"
-          printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # It downloads its tools itself: the versions and their checksums are in tests/install-lint-tools.sh.
       - name: Check syntax and style
         run: make check
       # As a user like any other, which the container has none of: as root apt says more than the tests expect. In a

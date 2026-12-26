@@ -4,14 +4,14 @@
 
 | Command | What it does | Needs |
 |---|---|---|
-| `make check` | Checks syntax and style | ShellCheck, shfmt, actionlint |
+| `make check` | Checks syntax and style | `curl`, and a network the first time |
 | `make test` | Runs the tests | `make setup`. No network and no virtual machine |
 | `make packages` | Builds [Tare's packages](#tares-packages) | `make setup` |
-| `make iso` | Runs the three above and builds the installer image | `make setup`, the tools of `make check`, a network |
+| `make iso` | Runs the three above and builds the installer image | `make setup`, a network |
 | `make boot-test` | Starts the image and checks its first screens | `make setup`, an image |
 | `make install-test` | Installs the image and starts the new system | `make setup`, an image |
 
-`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU. `make test` needs debhelper because it builds the packages to test them. For `make check`, `tests/install-lint-tools.sh ~/.local/bin` installs the versions the Check workflow uses.
+`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
 
 To run one test, name it: `bash test test_debian_iso`.
 

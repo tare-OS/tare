@@ -24,7 +24,7 @@ test_tare_names() {
 	pass 'Tare names: its own variables, files, folders and preseed address, and no program that is not its own'
 }
 
-# The tools make check runs, for a machine that has none: a download that is not the pinned one stops it before
+# The tools make check runs, which it downloads itself: a download that is not the pinned one stops it before
 # anything is installed. curl is a stand-in that gives another file. The Check workflow runs it for real.
 test_lint_tools() {
 	local root="$test_dir/lint-tools"
@@ -45,7 +45,10 @@ EOF
 	[[ $(wc -l <"$root/log") == 1 && ! -e $root/tools ]]
 	if bash tests/install-lint-tools.sh 2>"$root/err"; then return 1; fi
 	grep -Fqx 'install-lint-tools: usage: tests/install-lint-tools.sh DIR' "$root/err"
-	pass 'lint tools: another file than the pinned one refused, nothing installed'
+	# make check runs those, and none that is installed.
+	diff -u <(printf 'dist/cache/lint-tools/%s\n' shellcheck shfmt actionlint) \
+		<(make -n check | grep -Eo '^[^ ]*(shellcheck|shfmt|actionlint) ' | tr -d ' ')
+	pass 'lint tools: another file than the pinned one refused, nothing installed, and no other tool run'
 }
 
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
