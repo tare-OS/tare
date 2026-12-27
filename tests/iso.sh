@@ -630,6 +630,54 @@ EOF
 	if grep -q '^apt-get .*update' "$root/log"; then
 		return 1
 	fi
+	# The release starts the workflow that indexes them on main, where the signing key is, and its job ends as that
+	# run does. The step is the workflow's last, run here as GitHub runs it, with a gh that says what GH_SAYS has:
+	# the newest run's number at each asking, then that run's state at each.
+	sed -n '/^      - name: Start the Repository workflow on main, and wait for it$/,$p' .github/workflows/release.yml |
+		sed -n '/^        run: |$/,$p' | sed '1d; s/^          //' >"$root/start-repository"
+	grep -Fq 'gh workflow run repository.yml' "$root/start-repository"
+	if grep -q 'uses: .*repository\.yml' .github/workflows/release.yml; then return 1; fi
+	mkdir "$root/gh"
+	cat >"$root/gh/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >>"$GH_LOG"
+[[ $1 == api ]] || exit 0
+[[ $2 == */actions/workflows/repository.yml/runs\?event=workflow_dispatch\&branch=main\&per_page=1 ||
+	$2 == repos/tare-OS/tare/actions/runs/7 ]] || exit 1
+said=$(head -n 1 "$GH_SAYS")
+sed -i 1d "$GH_SAYS"
+printf '%b\n' "$said"
+EOF
+	cat >"$root/gh/sleep" <<'EOF'
+#!/bin/sh
+echo "sleep $*" >>"$GH_LOG"
+EOF
+	chmod +x "$root/gh/gh" "$root/gh/sleep"
+	local started=(env PATH="$root/gh:$PATH" GH_LOG="$root/gh.log" GH_SAYS="$root/gh.says" GITHUB_REPOSITORY=tare-OS/tare
+		GITHUB_SERVER_URL=https://github.test bash --noprofile --norc -eo pipefail "$root/start-repository")
+	# The run is not there at once, and is then waited for.
+	printf '%s\n' 5 5 7 'in_progress\t' 'completed\tsuccess' >"$root/gh.says"
+	: >"$root/gh.log"
+	output=$(TAG=v0.1.1 "${started[@]}")
+	[[ $output == 'The Repository run: https://github.test/tare-OS/tare/actions/runs/7' ]]
+	grep -Fqx 'gh workflow run repository.yml -R tare-OS/tare --ref main -f tag=v0.1.1' "$root/gh.log"
+	[[ $(grep -c '^gh api repos/tare-OS/tare/actions/runs/7 ' "$root/gh.log") == 2 && ! -s $root/gh.says ]]
+	# A run that fails, one that never starts, and a tag that is no release's: each ends the job with an error.
+	printf '%s\n' 5 7 'completed\tfailure' >"$root/gh.says"
+	if output=$(TAG=v0.1.1 "${started[@]}") || [[ $output != *"::error::The Repository run ended as 'failure'."* ]]; then
+		return 1
+	fi
+	for _ in {1..40}; do echo 5; done >"$root/gh.says"
+	if output=$(TAG=v0.1.1 "${started[@]}") || [[ $output != '::error::The Repository workflow did not start.'* ]]; then
+		return 1
+	fi
+	: >"$root/gh.log"
+	for name in '' v0.1.1-rc.1 0.1.1; do
+		if output=$(TAG=$name "${started[@]}") || [[ $output != "::error::'$name' is not the tag of a release"* ]]; then
+			return 1
+		fi
+	done
+	[[ ! -s $root/gh.log ]]
 	# With the image's downloads beside it (debian-hooks.sh puts them there), the setup is told where they are.
 	late_script
 	mkdir "$root/fs/tmp/tare-downloads"

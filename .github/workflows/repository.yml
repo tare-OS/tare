@@ -1,8 +1,9 @@
 name: Repository
 
 # Tare's apt repository: the packages of a release and their signed index, published with GitHub Pages. The Release
-# workflow calls it after each release. Run it by hand to publish a release again, or, with no tag, the signed index
-# with no packages, which has to be there before the first release.
+# workflow starts it on main after each release, as a run by hand: it cannot call it, because its own run is a merged
+# pull request's, which the environment below refuses. Run it by hand to publish a release again, or, with no tag, the
+# signed index with no packages, which has to be there before the first release.
 on:
   workflow_dispatch:
     inputs:
@@ -10,12 +11,6 @@ on:
         description: The release whose packages to publish, such as v0.1.0. Empty publishes an index with no packages.
         type: string
         default: ''
-  workflow_call:
-    inputs:
-      tag:
-        description: The release whose packages to publish.
-        type: string
-        required: true
 
 permissions: {}
 
@@ -40,17 +35,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A tag with a "-" is a prerelease: the repository never gets one, or every computer would. A run that Release
-      # started has that workflow's event, and never publishes an index with no packages.
+      # A tag with a "-" is a prerelease: the repository never gets one, or every computer would. The Release workflow
+      # never starts this with no tag, which publishes an index with no packages.
       - name: Validate tag
         env:
-          EVENT: ${{ github.event_name }}
           TAG: ${{ inputs.tag }}
         run: |
-          if [[ -z "$TAG" && "$EVENT" != workflow_dispatch ]]; then
-            echo '::error::There is no tag. Only a run by hand can publish an index with no packages.'
-            exit 1
-          fi
           if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo '::error::The tag is not that of a release, such as v0.1.0. A prerelease does not go in the repository.'
             exit 1

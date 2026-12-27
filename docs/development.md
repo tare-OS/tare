@@ -205,7 +205,7 @@ When one of these fails after the merge, nothing is published. If the cause was 
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 
@@ -213,7 +213,7 @@ The repository signs the files of the release as they are on GitHub. So the sett
 
 ### Before the first release
 
-Tare has done steps 1 to 6 below, but for the merge to `main`. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
+Tare did these steps for `v0.1.0`. They are kept for a repository at a new address, or one made anew. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
 
 Until then, an image can only be tried without a network. apt takes a repository with no index for an error, so on a computer with a network the desktop setup stops at its first step. `make install-test` has no network unless `TARE_TEST_NIC=1` gives it one.
 

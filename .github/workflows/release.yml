@@ -131,17 +131,52 @@ jobs:
           # Without --title, a release with --notes has no name; name it after its tag.
           gh release create "$RELEASE_TAG" "${files[@]}" --title "$RELEASE_TAG" --target "$MERGE_SHA" "${release_args[@]}"
 
-  # The release's packages, in the apt repository that computers update from. A prerelease stays out of it. When this
-  # job fails it can be run again on its own.
+  # The release's packages, in the apt repository that computers update from. A prerelease stays out of it. The
+  # Repository workflow signs with a secret that GitHub gives to a run on main alone, and this run is the merged pull
+  # request's, which is not one: called from here, that workflow is refused. So this job starts it on main, as a run
+  # by hand does, and waits for it: that run's result is this job's. When this job fails it can be run again on its own.
   repository:
     name: Update the apt repository
     needs: release
     if: ${{ !contains(needs.release.outputs.tag, '-') }}
+    # To start a workflow and to read its runs.
     permissions:
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/repository.yml
-    with:
-      tag: ${{ needs.release.outputs.tag }}
-    # A secret of the called job's environment is empty there unless the caller passes its secrets on.
-    secrets: inherit
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Start the Repository workflow on main, and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not the tag of a release, such as v0.1.0."
+            exit 1
+          fi
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/repository.yml/runs?event=workflow_dispatch&branch=main&per_page=1"
+          before=$(gh api "$runs" --jq '.workflow_runs[0].id // 0')
+          gh workflow run repository.yml -R "$GITHUB_REPOSITORY" --ref main -f "tag=$TAG"
+          # The run that this started: the first one newer than the newest there was.
+          run=0
+          for _ in {1..30}; do
+            run=$(gh api "$runs" --jq '.workflow_runs[0].id // 0') || run=0
+            if ((run > before)); then
+              break
+            fi
+            sleep 5
+          done
+          if ((run <= before)); then
+            echo "::error::The Repository workflow did not start. Run it by hand on main, with the tag $TAG."
+            exit 1
+          fi
+          echo "The Repository run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+          state=
+          until [[ "$state" == completed$'\t'* ]]; do
+            sleep 15
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.status, .conclusion // ""] | @tsv') || state=
+          done
+          if [[ "$state" != completed$'\t'success ]]; then
+            echo "::error::The Repository run ended as '${state#*$'\t'}'. The release is out, and the repository still has the one before."
+            exit 1
+          fi
