@@ -1,11 +1,15 @@
-.PHONY: help check test toolbox setup iso boot-test install-test
+.PHONY: help check test setup packages iso boot-test install-test clean
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
 THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
-# The linux-toolbox release whose install.sh the image carries.
-include versions.env
-SHELL_FILES := $(wildcard installers/*.sh tests/*.sh) test
+# The packages' own scripts, which dpkg runs, are named PACKAGE.postinst and the like; grub-name and boot-theme are
+# ones they run, as desktop-settings of settings/ is; of the others there, two are run on the desktop, Bash reads the
+# third and GRUB's scripts the fourth.
+SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
+	packages/release/grub-name packages/branding/boot-theme \
+	packages/settings/desktop-settings packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto \
+	packages/settings/bashrc packages/settings/grub/grub-mkconfig_lib test
 
 # The status tag, coloured only on a terminal and never with NO_COLOR set.
 ifeq ($(NO_COLOR)$(if $(MAKE_TERMOUT),,plain),)
@@ -18,38 +22,52 @@ endif
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf " %-12s %s\n", $$1, $$2}' $(THIS_MAKEFILE)
 
-check: ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
-	@shellcheck -- $(SHELL_FILES)
+# The three tools make check runs, at the versions tests/install-lint-tools.sh names, here and in the Check workflow alike:
+# an installed one of another version says other things. They are downloaded once, and again when that script changes.
+LINT_TOOLS := dist/cache/lint-tools
+lint_files := $(addprefix $(LINT_TOOLS)/,shellcheck shfmt actionlint)
+
+$(lint_files) &: tests/install-lint-tools.sh
+	@tests/install-lint-tools.sh $(LINT_TOOLS)
+
+check: $(lint_files) ## Lint the shell scripts and workflows (shellcheck, shfmt, actionlint)
+	@$(LINT_TOOLS)/shellcheck -- $(SHELL_FILES)
 	@echo ' $(ok) shellcheck: $(words $(SHELL_FILES)) files'
-	@shfmt -d -- $(SHELL_FILES)
+	@$(LINT_TOOLS)/shfmt -d -- $(SHELL_FILES)
 	@echo ' $(ok) shfmt: $(words $(SHELL_FILES)) files'
-	@actionlint
+	@$(LINT_TOOLS)/actionlint -shellcheck $(abspath $(LINT_TOOLS)/shellcheck)
 	@echo ' $(ok) actionlint: $(words $(wildcard .github/workflows/*.yml)) workflows'
 
 test: ## Run every test
 	@bash test
 
-# TOOLBOX=FILE takes that install.sh in place of the pinned release's, here and in make iso and install-test.
-toolbox: ## Get the toolbox's install.sh for the image, dist/install.sh, from the release in versions.env
-	@TOOLBOX=$(TOOLBOX) installers/fetch-toolbox.sh dist/install.sh
-	@echo ' $(ok) dist/install.sh: linux-toolbox $(if $(TOOLBOX),from $(TOOLBOX),$(TOOLBOX_VERSION))'
-
-# What make iso, make boot-test and make install-test need, from apt: xorriso and the tools the image is built
-# with, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
+# What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
+# the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
 # machine's saved states) to start it.
-SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm
+SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
+	debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
 
-setup: ## Install what make iso, boot-test and install-test need (xorriso, QEMU, OVMF), with apt
+setup: ## Install what make test, packages, iso, boot-test and install-test need (debhelper, xorriso, QEMU, OVMF), with apt
 	@command -v apt-get >/dev/null || { echo 'make setup needs apt (Debian, Ubuntu and their derivatives).' >&2; exit 1; }
 	@sudo apt-get install -y --no-install-recommends $(SETUP_PACKAGES)
 	@echo ' $(ok) setup: $(SETUP_PACKAGES)'
 	@[ -w /dev/kvm ] || echo ' /dev/kvm is not yours to use: make boot-test will emulate the processor, which is slow. Add yourself to the kvm group and log in again.'
 
-# The folder that keeps the image's two large downloads from one build to the next; make iso CACHE= has none.
+# The version the packages get: make packages TARE_VERSION=0.1.0.
+TARE_VERSION ?= 0~dev
+
+# The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
+# top bar and the icons that three of the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
-iso: check test toolbox ## Build the installer image for Debian testing, dist/tare-amd64.iso
-	@TARE_CACHE=$(CACHE) installers/build-debian-iso.sh dist/install.sh dist/tare-amd64.iso
+packages: ## Build Tare's own packages, dist/packages/*.deb
+	@rm -rf dist/packages
+	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
+	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
+
+# The image gets the packages that make packages has just built, with the version TARE_VERSION.
+iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
+	@TARE_CACHE=$(CACHE) TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
 
@@ -57,11 +75,16 @@ boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMW
 	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)
 	@echo ' $(ok) dist/boot-test: the menu and the installer, as the image shows them'
 
-# FIRMWARE=uefi in place of a BIOS; FILES=tree for this tree's answers and scripts in place of the image's, with
-# the install.sh of make toolbox; SAVE=late (or connect, network, packages) to save the machine before that step,
+# FIRMWARE=uefi in place of a BIOS, or FIRMWARE=secureboot for UEFI with Secure Boot on, which also restarts the
+# new system with GRUB under Tare's name; FILES=tree for this tree's answers, scripts and packages in place of the image's;
+# SAVE=late (or connect, network, packages) to save the machine before that step,
 # and FROM=late to go on from it.
-install-test: toolbox ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
-	@TARE_TEST_FILES=$(FILES) TARE_TEST_TOOLBOX=$(if $(FILES),dist/install.sh) \
-		TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
+install-test: ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
+	@TARE_TEST_FILES=$(FILES) TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
 		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'
+
+# The cache stays, so the next build does not download it all again, and so does anything else in dist that no target makes.
+clean: ## Remove what the targets above build in dist; the downloads in dist/cache stay
+	@rm -rf dist/packages dist/boot-test dist/install-test dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/tare-amd64.sizes.txt
+	@echo ' $(ok) clean: dist, but for the downloads in dist/cache'

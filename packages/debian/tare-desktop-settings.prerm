@@ -1,0 +1,10 @@
+#!/bin/sh
+# tare-desktop-settings, about to be removed: what its script made goes first, while the script is there.
+set -e
+
+if [ "$1" = remove ]; then
+	"${DPKG_ROOT:-}/usr/libexec/tare/desktop-settings" --remove ||
+		echo "tare-desktop-settings: the settings of this computer could not be removed" >&2
+fi
+
+#DEBHELPER#

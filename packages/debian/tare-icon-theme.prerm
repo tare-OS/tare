@@ -1,0 +1,22 @@
+#!/bin/sh
+# Tare: take away the folder icons that the package made (its postinst), which are no files of the package: every file
+# in Tare's themes that dpkg does not list for it. dpkg then removes the themes' folders, which are empty.
+set -e
+
+case $1 in
+remove)
+	root=${DPKG_ROOT:-}
+	list=$(mktemp)
+	dpkg-query --root="${root:-/}" -L tare-icon-theme | sort >"$list"
+	for theme in "$root"/usr/share/icons/Tare "$root"/usr/share/icons/Tare-*; do
+		[ -d "$theme" ] || continue
+		find "$theme" -type f | sed "s|^$root||" | sort | comm -23 - "$list" | while IFS= read -r file; do
+			rm -f -- "$root$file"
+		done
+		find "$theme" -depth -type d -empty -delete
+	done
+	rm -f -- "$list"
+	;;
+esac
+
+#DEBHELPER#

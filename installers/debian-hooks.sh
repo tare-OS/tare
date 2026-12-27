@@ -1,35 +1,47 @@
 #!/bin/sh
 # Tare: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
-# with debian-late.sh and install.sh beside it in /linux-toolbox: from the installer image, or downloaded there
+# with debian-late.sh and install.sh beside it in /tare: from the installer image, or downloaded there
 # by the answers.
-#   early     as the installer starts (preseed/early_command): has the installer run "packages" below, and
-#             "connect" in front of its network step, and gives it the texts that show under its progress bars
-#             meanwhile and at the end
+#   early     as the installer starts (preseed/early_command): has the installer run "packages" and "sources"
+#             below, and "connect" in front of its network step, and gives it the texts that show under its
+#             progress bars meanwhile and at the end
 #   connect   in front of the installer's network step, from the image, where no cable has a link: asks
 #             whether to set up a network, which that install does not need
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
 #             disc, Debian's mirror is not used. The texts are given again
-#   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps the
-#             toolbox leaves out
-#   late      at the end (preseed/late_command): debian-late.sh in the new system, with "Setting up the
-#             desktop..." and then each step of the toolbox under the installer's progress bar
+#   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
+#             leaves out
+#   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
+#             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
+#             progress bar
+#   sources   after that, once the installer has changed the new system's sources.list for the last time (a
+#             finish-install.d part): that file goes, with Debian's sources in debian.sources, in apt's
+#             current format, where debian-late.sh wrote them
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
-here=/linux-toolbox
+here=/tare
 # The installer shows "Running NAME..." for a hook it has no text for, NAME being the file's name without its
 # number: the name is one that reads well there, should the installer not take our text for it (load_texts).
 hook=/usr/lib/pre-pkgsel.d/10desktop-packages
-templates=/tmp/linux-toolbox.templates
-# The toolbox's log in the new system, which names each of its steps as it starts.
-system_log=/target/var/log/linux-toolbox/system.log
+templates=/tmp/tare.templates
+# The setup's log in the new system, which names each of its steps as it starts.
+system_log=/target/var/log/tare/system.log
 # The installer's last stage runs each file of this folder, and "late" from the one named here.
 finish_parts=/usr/lib/finish-install.d
 finish_part=07preseed
+# Ours there runs "sources": after 10apt-cdrom-setup, the installer's own and the last to change the new system's
+# sources.list (it turns the disc's line off), and before the part that unmounts the new system. The stage lists
+# its parts as it starts, so "early" puts ours there. Its name reads well after "Running", as the hook's above.
+sources_part=11apt-sources
 disc=/cdrom
-downloads=$disc/linux-toolbox/downloads
+downloads=$disc/tare/downloads
+# Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
+# NAME.deb, and under the same names beside the answers, as files of a release.
+packages=$disc/tare/packages
+tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
-pool=$disc/linux-toolbox/pool
-disc_pin=/target/etc/apt/preferences.d/linux-toolbox-disc.pref
+pool=$disc/tare/pool
+disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
 # The installer's network step is the netcfg package, on the disc and not yet in the installer as it starts; its
 # script runs "netcfg", which the shell finds in /sbin before /bin, where the package puts it. Ours goes to
 # /sbin, runs "connect" below and then the installer's own. Where the shell does not look there first, the
@@ -42,30 +54,35 @@ network_yes='Set up a network'
 network_no='Go on without a network'
 
 log() {
-	logger -t linux-toolbox "$1"
+	logger -t tare "$1"
 }
 
-# The texts under the installer's progress bars, of our own: one for the hook above, which the installer looks
-# for under the hook's name, and one for the end, with a part to fill in. The installer that is running has to be
-# given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes them to a database it does not read again. Only
-# from inside the installer, with its way to talk to it already set up: without one, its library would start an
-# installer of its own, or wait for an answer that never comes.
+# The texts under the installer's progress bars, of our own: one for the hook above and one for our part of its
+# last stage, each of which the installer looks for under the file's name, and one for the setup, with a part to
+# fill in. The installer that is running has to be given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes
+# them to a database it does not read again. Only from inside the installer, with its way to talk to it already
+# set up: without one, its library would start an installer of its own, or wait for an answer that never comes.
 load_texts() {
 	[ -n "${DEBIAN_HAS_FRONTEND:-}" ] && [ -n "${DEBCONF_REDIR:-}" ] || return 1
 	name=${hook##*/}
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	printf '%s\n' "Template: pkgsel/progress/${name#[0-9][0-9]}" 'Type: text' \
-		"Description: Choosing the desktop's packages..." '' \
-		'Template: linux-toolbox/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
+		"Description: Preparing to install the desktop..." '' \
+		"Template: finish-install/progress/${sources_part#[0-9][0-9]}" 'Type: text' \
+		"Description: Removing the installer's sources.list..." '' \
+		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
-	db_x_loadtemplatefile "$templates" linux-toolbox
+	db_x_loadtemplatefile "$templates" tare
 }
 
 early() {
 	mkdir -p "${hook%/*}"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh packages" >"$hook"
 	chmod 755 "$hook"
+	mkdir -p "$finish_parts"
+	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh sources" >"$finish_parts/$sources_part"
+	chmod 755 "$finish_parts/$sources_part"
 	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
 	# arguments, and "connect" leaves those alone.
 	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
@@ -110,7 +127,7 @@ no_link() {
 connect() {
 	[ $# -eq 0 ] && [ -e "$pool" ] && [ -n "${DEBIAN_HAS_FRONTEND:-}" ] || return 0
 	no_link || return 0
-	printf '%s\n' 'Template: linux-toolbox/network' 'Type: select' "Choices: $network_yes, $network_no" \
+	printf '%s\n' 'Template: tare/network' 'Type: select' "Choices: $network_yes, $network_no" \
 		"Default: $network_yes" 'Description: Set up a network now?' \
 		' No network cable is connected to this computer.' ' .' \
 		' The install does not need a network: everything it installs is on the installer image. A Wi-Fi' \
@@ -118,13 +135,13 @@ connect() {
 		>"$templates.network" || return 0
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
-	db_x_loadtemplatefile "$templates.network" linux-toolbox || return 0
-	db_set linux-toolbox/network "$network_yes" || true
-	db_fset linux-toolbox/network seen false || true
-	db_input critical linux-toolbox/network || return 0
+	db_x_loadtemplatefile "$templates.network" tare || return 0
+	db_set tare/network "$network_yes" || true
+	db_fset tare/network seen false || true
+	db_input critical tare/network || return 0
 	# shellcheck disable=SC2119 # the installer's own function, with no arguments
 	db_go || return 0
-	db_get linux-toolbox/network || return 0
+	db_get tare/network || return 0
 	if [ "$RET" = "$network_no" ]; then
 		db_set netcfg/enable false || return 0
 		log 'No network is set up: the answer to the question before the network step'
@@ -153,11 +170,11 @@ network() {
 # its own tasks. With no list, that step installs all of GNOME and debian-late.sh removes the apps at the end.
 packages() {
 	# From the image, the disc's packages come before any other source's, newer ones included: Mozilla's and
-	# GitHub's repositories, which the toolbox adds with the network, give only what the disc does not have, and
+	# GitHub's repositories, which the setup adds with the network, give only what the disc does not have, and
 	# nothing is upgraded during the install. debian-late.sh takes the pin away at the end.
 	if [ -e "$pool" ]; then
 		mkdir -p "${disc_pin%/*}"
-		printf '%s\n' 'Package: *' 'Pin: release l=linux-toolbox-disc' 'Pin-Priority: 990' >"$disc_pin"
+		printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990' >"$disc_pin"
 	fi
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
 	if list=$(chroot /target sh /tmp/debian-late.sh packages) && [ -n "$list" ]; then
@@ -169,29 +186,29 @@ packages() {
 }
 
 # The text under the progress bar of the installer's last stage: "Setting up the desktop", and after it the
-# step of the toolbox that runs ($1), once there is one. Starting a bar of our own would end the installer's, so
+# step of the setup that runs ($1), once there is one. Starting a bar of our own would end the installer's, so
 # only its text changes. Without our text (load_texts), the installer's "Running ${SCRIPT}..." is the only one
 # there with a part to fill in. The install goes on whatever happens here.
 progress() {
-	if db_subst linux-toolbox/progress/setup TEXT "Setting up the desktop${1:+: $1}" &&
-		db_progress INFO linux-toolbox/progress/setup; then
+	if db_subst tare/progress/setup TEXT "Setting up the desktop${1:+: $1}" &&
+		db_progress INFO tare/progress/setup; then
 		return 0
 	fi
 	db_subst finish-install/progress/fallback SCRIPT "the desktop setup${1:+: $1}" || true
 	db_progress INFO finish-install/progress/fallback || true
 }
 
-# The newest step in the toolbox's log, as install.sh prints it after its INFO tag ("6/11 Firefox"): its number,
-# how many there are, and its name (6 11 Firefox).
+# The newest step in the setup's log, as install.sh prints it after its INFO tag ("2/7 Firefox"): its number,
+# how many there are, and its name (2 7 Firefox).
 current_step() {
 	sed -n 's/^.*INFO[^]]*\][^ ]* \([0-9][0-9]*\)\/\([0-9][0-9]*\) \(.*\)$/\1 \2 \3/p' \
 		"$system_log" 2>/dev/null | tail -n 1
 }
 
 # The bar itself. The installer's last stage has one bar for all its parts, a step for each, so it would stand
-# still for the whole of the toolbox's run, which is most of that stage's time. While the toolbox runs, the bar
+# still for the whole of the setup's run, which is most of that stage's time. While the setup runs, the bar
 # is ours, under the installer's own title: it starts again from nothing and goes to 100, five for what
-# debian-late.sh does first and the rest shared among the toolbox's steps. Then the installer gets its bar back
+# debian-late.sh does first and the rest shared among the setup's steps. Then the installer gets its bar back
 # where it was: as many steps as the stage has parts, with those before ours done. The installer has one bar at
 # a time, and starting one ends the one before. Only where the stage is as we know it, with our part in it.
 take_bar() {
@@ -211,12 +228,25 @@ give_bar_back() {
 
 # What in-target does, with the script in the background and this shell alone talking to the installer: the
 # script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
-# shell names each step of the toolbox as it starts, and moves the bar with it. The script's exit code is this
+# shell names each step of the setup as it starts, and moves the bar with it. The script's exit code is this
 # one's.
 late() {
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
-	cp "$here/install.sh" /target/tmp/linux-toolbox-install.sh
+	cp "$here/install.sh" /target/tmp/tare-install.sh
+	# Tare's own packages, for debian-late.sh to install: from the installation disc, and where the disc has none,
+	# as Debian's own image, each fetched from beside the answers. The installer's fetch talks to the installer,
+	# which this shell can do only until chroot_setup, below. One that cannot be fetched is left out and the
+	# install goes on: debian-late.sh says at its end what is missing.
+	rm -rf /target/tmp/tare-packages
+	if [ -d "$packages" ]; then
+		cp -R "$packages" /target/tmp/tare-packages || rm -rf /target/tmp/tare-packages
+	elif mkdir -p /target/tmp/tare-packages; then
+		for package in $tare_packages; do
+			preseed_fetch "$package.deb" "/target/tmp/tare-packages/$package.deb" ||
+				log "Tare's package $package.deb could not be fetched from beside the answers"
+		done
+	fi
 	# shellcheck disable=SC1091 # the installer's own libraries
 	. /usr/share/debconf/confmodule
 	# shellcheck disable=SC1091
@@ -231,30 +261,26 @@ late() {
 		bar=1
 	fi
 	progress ''
-	# Tare's mark for the boot screen, from the installer image: debian-late.sh makes the boot screen with it.
-	if [ -s "$here/tare-boot.png" ]; then
-		cp "$here/tare-boot.png" /target/tmp/linux-toolbox-boot.png || true
-	fi
-	# The image's downloads (build-debian-iso.sh), for the toolbox to take in place of the network. They are
+	# The image's downloads (build-debian-iso.sh), for the setup to take in place of the network. They are
 	# on the installation disc, not in the installer's own memory; without them it downloads as ever.
 	if [ -d "$downloads" ]; then
-		cp -R "$downloads" /target/tmp/linux-toolbox-downloads || rm -rf /target/tmp/linux-toolbox-downloads
+		cp -R "$downloads" /target/tmp/tare-downloads || rm -rf /target/tmp/tare-downloads
 	fi
-	# Mozilla's and GitHub's package lists and the packages the toolbox takes from them (Firefox, gh), as apt
+	# Mozilla's and GitHub's package lists and the packages the setup takes from them (Firefox, gh), as apt
 	# keeps them once it has downloaded them: apt then installs those from here, with no network, and still
 	# knows them as Mozilla's and GitHub's. With the network, apt updates the lists as ever.
-	if [ -d "$disc/linux-toolbox/apt" ]; then
-		cp "$disc"/linux-toolbox/apt/lists/* /target/var/lib/apt/lists/ || true
-		cp "$disc"/linux-toolbox/apt/archives/*.deb /target/var/cache/apt/archives/ || true
+	if [ -d "$disc/tare/apt" ]; then
+		cp "$disc"/tare/apt/lists/* /target/var/lib/apt/lists/ || true
+		cp "$disc"/tare/apt/archives/*.deb /target/var/cache/apt/archives/ || true
 	fi
 	# apt in the new system has the disc as a source, read at /media/cdrom (the installer's 00CDMountPoint): the
-	# installer's own disc goes there while the toolbox runs, and apt is told not to mount it itself.
+	# installer's own disc goes there while the setup runs, and apt is told not to mount it itself.
 	disc_mounted=
 	disc_trusted=
 	if [ -e "$pool" ]; then
 		# apt-cdrom keeps the disc's package index but not its Release, which is not signed, and apt-get update
 		# then fails on the disc. The Release goes beside the index, under the name apt gives it there, and
-		# with it the disc's label for its pin; the disc's line is marked trusted while the toolbox runs.
+		# with it the disc's label for its pin; the disc's line is marked trusted while the setup runs.
 		for index in /target/var/lib/apt/lists/*_dists_*_main_binary-amd64_Packages; do
 			[ -e "$index" ] || continue
 			prefix=${index%_main_binary-amd64_Packages}
@@ -265,12 +291,12 @@ late() {
 		fi
 		if mkdir -p /target/media/cdrom && mount -o bind "$disc" /target/media/cdrom; then
 			disc_mounted=1
-			echo 'APT::CDROM::NoMount "true";' >/target/etc/apt/apt.conf.d/00linux-toolbox-disc
+			echo 'APT::CDROM::NoMount "true";' >/target/etc/apt/apt.conf.d/00tare-disc
 		else
-			log 'The installation disc could not be shown to the new system: the toolbox cannot install its packages'
+			log 'The installation disc could not be shown to the new system: the setup cannot install its packages'
 		fi
 	fi
-	log-output -t linux-toolbox chroot /target env DEBIAN_FRONTEND=noninteractive \
+	log-output -t tare chroot /target env DEBIAN_FRONTEND=noninteractive \
 		TARE_COUNTRY="$country" sh /tmp/debian-late.sh </dev/null 3>&- &
 	pid=$!
 	shown=
@@ -296,25 +322,41 @@ late() {
 	fi
 	if [ -n "$disc_mounted" ]; then
 		umount /target/media/cdrom || true
-		rm -f /target/etc/apt/apt.conf.d/00linux-toolbox-disc
+		rm -f /target/etc/apt/apt.conf.d/00tare-disc
 	fi
 	# As the installer wrote it, for it to turn the disc's line off once it finishes.
 	if [ -n "$disc_trusted" ]; then
 		sed -i 's/^deb \[trusted=yes\] cdrom:/deb cdrom:/' /target/etc/apt/sources.list || true
 	fi
-	rm -rf /target/tmp/linux-toolbox-downloads /target/tmp/linux-toolbox-boot.png
+	rm -rf /target/tmp/tare-downloads /target/tmp/tare-packages
 	chroot_cleanup
 	exit "$code"
 }
 
+# The installer's sources.list in the new system, taken away once it names no source any more: the installer
+# always writes that file, in apt's older format, and apt asks for it to be modernized whatever is in it, the
+# comments the installer leaves there too. Debian's sources are in debian.sources by then, in apt's current
+# format, where debian-late.sh wrote them. A sources.list that still names a source is left as it is: from
+# Debian's own image, the installer writes the mirror there itself.
+sources() {
+	list=/target/etc/apt/sources.list
+	[ -f "$list" ] || return 0
+	if grep -Evq '^[[:space:]]*(#|$)' "$list"; then
+		log "The installer's sources.list still names a source: left as it is"
+		return 0
+	fi
+	rm -f "$list"
+	log "The installer's sources.list names no source any more: removed"
+}
+
 case ${1:-} in
-early | network | packages | late) "$1" ;;
+early | network | packages | late | sources) "$1" ;;
 connect)
 	shift
 	connect "$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|packages|late" >&2
+	echo "usage: $0 early|connect|network|packages|late|sources" >&2
 	exit 2
 	;;
 esac

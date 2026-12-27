@@ -1,0 +1,5 @@
+usr/share/tare/dconf/10-numlock etc/dconf/db/tare.d/10-numlock
+usr/share/tare/dconf/20-power etc/dconf/db/tare.d/20-power
+usr/share/tare/dconf/30-extensions etc/dconf/db/tare.d/30-extensions
+usr/share/tare/dconf/40-look etc/dconf/db/tare.d/40-look
+usr/share/tare/apt-png-catalog-icons.conf etc/apt/apt.conf.d/60tare-png-catalog-icons

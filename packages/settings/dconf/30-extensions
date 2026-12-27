@@ -1,0 +1,3 @@
+# Written by Tare (tare-desktop-settings): the defaults of every user, whose own settings win.
+[org/gnome/shell]
+enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os']

@@ -1,0 +1,2 @@
+# Tare's apt source is what this package is for.
+tare-archive-keyring: package-installs-apt-sources

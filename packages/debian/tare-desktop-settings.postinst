@@ -1,0 +1,15 @@
+#!/bin/sh
+# tare-desktop-settings, set up, or told by dpkg that a launcher or GTK 3's library has changed (triggered): the
+# settings that depend on what is installed are made. prerm takes them away, so they are also made anew after a removal
+# that was called off.
+set -e
+
+case $1 in
+configure | triggered | abort-remove)
+	# It names the part that failed and ends with 0: a package that is not set up would be worse than a setting less.
+	"${DPKG_ROOT:-}/usr/libexec/tare/desktop-settings" ||
+		echo "tare-desktop-settings: the settings of this computer could not be made" >&2
+	;;
+esac
+
+#DEBHELPER#

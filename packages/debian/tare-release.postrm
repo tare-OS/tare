@@ -1,0 +1,15 @@
+#!/bin/sh
+# tare-release, after its files are gone: Debian's files, which preinst moved aside, come back under their names.
+# Also for an install that failed before it was done (abort-install), which would otherwise leave the system with
+# no name at all.
+set -e
+
+case $1 in
+remove | abort-install)
+	for file in /usr/lib/os-release /etc/issue /etc/issue.net; do
+		dpkg-divert --package tare-release --quiet --remove --rename --divert "$file.debian" "$file"
+	done
+	;;
+esac
+
+#DEBHELPER#

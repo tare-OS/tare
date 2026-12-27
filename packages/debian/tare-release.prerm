@@ -1,0 +1,16 @@
+#!/bin/sh
+# tare-release, about to be removed: dpkg's vendor is Debian again, as base-files sets it. A link that somebody
+# pointed elsewhere stays.
+set -e
+
+readonly origins="${DPKG_ROOT:-}/etc/dpkg/origins"
+
+if [ "$1" = remove ] && [ "$(readlink "$origins/default")" = tare ]; then
+	if [ -e "$origins/debian" ]; then
+		ln -sf debian "$origins/default"
+	else
+		rm -f "$origins/default"
+	fi
+fi
+
+#DEBHELPER#

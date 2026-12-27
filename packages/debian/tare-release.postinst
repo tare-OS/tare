@@ -1,0 +1,31 @@
+#!/bin/sh
+# tare-release, set up. The name itself needs nothing done here: it is in files, which are in place once the package
+# is unpacked. Left for here are dpkg's vendor and GRUB.
+# Files are under DPKG_ROOT, which is empty on a real system. A folder that is not a computer has neither
+# /sys/firmware/efi nor GRUB's menu, so nothing of GRUB's is run for it.
+set -e
+
+readonly root="${DPKG_ROOT:-}"
+
+case $1 in
+configure | abort-remove)
+	# dpkg's vendor is Tare, a child of Debian. prerm points the link back.
+	ln -sf tare "$root/etc/dpkg/origins/default"
+	;;
+esac
+
+if [ "$1" = configure ]; then
+	# With UEFI, GRUB's folder on the EFI partition has the old name: moved once, when the package is first
+	# installed. grub-name ends with 0 whatever happens; a package that is not set up would be worse than GRUB
+	# under its old name.
+	if [ -z "$2" ] && [ -d "$root/sys/firmware/efi" ]; then
+		"$root/usr/libexec/tare/grub-name" move ||
+			echo "tare-release: grub-name failed, so GRUB keeps the name it had in the firmware." >&2
+	fi
+	# GRUB's menu has the name too. Where GRUB has written no menu, as in a container, there is none to write anew.
+	if [ -e "$root/boot/grub/grub.cfg" ] && command -v update-grub >/dev/null; then
+		update-grub || echo "tare-release: update-grub failed, so GRUB's menu keeps the name it had." >&2
+	fi
+fi
+
+#DEBHELPER#

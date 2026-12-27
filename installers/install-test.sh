@@ -7,53 +7,76 @@
 # ends when the installer restarts the machine. It then starts the new system from the disk and asks it, through
 # QEMU's guest agent, whether it came up to its login screen.
 #
-# Usage: installers/install-test.sh ISO OUT_DIR [bios|uefi]
+# Usage: installers/install-test.sh ISO OUT_DIR [bios|uefi|secureboot]
 #   ISO      the image, from build-debian-iso.sh
 #   OUT_DIR  where its files go: the disk (disk.qcow2, or disk.raw without qemu-img), the installer's log
-#            (FIRMWARE-install.log), the toolbox's own log from the new system (FIRMWARE-toolbox.log) and the
+#            (FIRMWARE-install.log), the setup's own log from the new system (FIRMWARE-setup.log) and the
 #            pictures of the last screens (FIRMWARE-install.ppm when the install fails, FIRMWARE-first-boot.ppm
-#            of the new system, each as .png where pnmtopng is installed)
-# With no firmware named it is a BIOS, the quicker of the two. The machine has no network card unless
+#            of the new system, each as .png where pnmtopng is installed); with UEFI also FIRMWARE-grub.log;
+#            and FIRMWARE-checks.log, which starts with the image's SHA-256 and has each command the test asked
+#            of the new system with what that answered, where all is well too, and the test's last lines
+# With no firmware named it is a BIOS, the quickest of the three. The machine has no network card unless
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
-# TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and tare-boot.png
-#   from beside this script, in place of the image's: a change to any of them is tried without building the image
-#   again. TARE_TEST_TOOLBOX=FILE is then required: the install.sh to use, from fetch-toolbox.sh.
+# The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
+# screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
+# in apt's current format, VS Code's and Firefox's catalogues for Software, the desktop's settings as the first account gets them, and no word of a package's
+# script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
+# with what was found in its place.
+# With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
+# (/usr/libexec/tare/grub-name): in the folder tare of the EFI partition, with Debian's gone, as the firmware's
+# first boot entry and the one the system started from. FIRMWARE-grub.log has the firmware's entries and the
+# loaders' folders as they were found.
+#
+# secureboot is UEFI with Secure Boot on: OVMF's firmware that has it, with Microsoft's keys. The new system
+# has to say that Secure Boot is on, and then GRUB is tried under Tare's name: the system is restarted, GRUB's
+# package is set up again, as an update of it does, and the system is restarted once more. Both times it has to
+# reach its login screen with Secure Boot on, started from Tare's entry, with no folder of Debian's. What the
+# test ran there and what that said is in secureboot-grub.log, and the screens after the two restarts are
+# secureboot-grub-moved.ppm and secureboot-grub-again.ppm.
+#
+# TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
+#   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
+#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh writes
+#   them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
-#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts are this
+#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts and the packages are this
 #   tree's as they are now; the answers are the ones the machine was saved with, since the installer has read them.
 # Both need qemu-img (the qemu-utils package), for a disk that keeps the machine's state, and the same ISO,
 # OUT_DIR and firmware as the run that saved.
 # TARE_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
 # /dev/kvm (40 minutes for the install, 5 with nothing new in the log or on the screen, 5 for the new system),
 # 600 without.
-# Needs qemu-system-x86_64, xorriso, cpio, gzip and jq, and for UEFI OVMF's firmware, as boot-test.sh does.
+# Needs qemu-system-x86_64, xorriso, cpio, gzip and jq, and for UEFI OVMF's firmware, as boot-test.sh does
+# (TARE_OVMF_CODE and TARE_OVMF_VARS name its two files when they are elsewhere: for secureboot, the two with
+# Secure Boot).
 set -euo pipefail
 
 readonly steps='connect network packages late'
+# Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
 fail() {
 	printf 'install-test: %s\n' "$1" >&2
+	# The file of the checks, once it is begun, ends with what the test said last.
+	[[ ! -s ${checks_log:-} ]] || printf 'install-test: %s\n' "$1" >>"$checks_log"
 	exit 1
 }
 
-(($# == 2 || $# == 3)) || fail "usage: $0 ISO OUT_DIR [bios|uefi]"
+(($# == 2 || $# == 3)) || fail "usage: $0 ISO OUT_DIR [bios|uefi|secureboot]"
 iso=$1 out=$2 firmware=${3:-bios}
-[[ $firmware == @(bios|uefi) ]] || fail "No firmware named $firmware: uefi or bios."
+[[ $firmware == @(bios|uefi|secureboot) ]] || fail "No firmware named $firmware: uefi, secureboot or bios."
 [[ -s $iso ]] || fail "$iso is missing or empty."
 for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
-toolbox=${TARE_TEST_TOOLBOX:-}
-[[ $files == image || -f $toolbox ]] ||
-	fail 'TARE_TEST_TOOLBOX names no install.sh: make install-test FILES=tree sets it.'
 for step in $save $from; do
 	[[ " $steps " == *" $step "* ]] || fail "No step named $step to save the machine before: ${steps// /, }."
 done
@@ -98,50 +121,67 @@ format=raw
 disk=$out/disk.$format
 log=$out/$firmware-install.log
 state=$out/install-test.state
+checks_log=$out/$firmware-checks.log
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
-rm -f "$log" "$out/$firmware-toolbox.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png}
+rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png} \
+	"$out/$firmware-grub.log" "$out/$firmware-grub-moved".{ppm,png} "$out/$firmware-grub-again".{ppm,png} \
+	"$checks_log"
+# The image as it is now, before anything is started from it: the file of the checks names it by this.
+image_sum=$(sha256sum "$iso") || fail "Unable to read $iso for its SHA-256."
+image_sum=${image_sum%% *}
 
-# OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does.
+# OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does. With Secure Boot it is the code
+# that has it, and the settings that start with Microsoft's keys and Secure Boot on. Files that are named and are
+# not there are no firmware either.
 ovmf_code=${TARE_OVMF_CODE:-} ovmf_vars=${TARE_OVMF_VARS:-}
 find_ovmf() {
-	local folder pair
-	[[ -z $ovmf_code ]] || return 0
-	for folder in /usr/share/OVMF /usr/share/edk2/ovmf /usr/share/ovmf; do
-		for pair in OVMF_CODE_4M.fd:OVMF_VARS_4M.fd OVMF_CODE.fd:OVMF_VARS.fd; do
-			if [[ -s $folder/${pair%:*} && -s $folder/${pair#*:} ]]; then
-				ovmf_code=$folder/${pair%:*} ovmf_vars=$folder/${pair#*:}
-				return 0
-			fi
+	local folder pair pairs='OVMF_CODE_4M.fd:OVMF_VARS_4M.fd OVMF_CODE.fd:OVMF_VARS.fd'
+	[[ $firmware != secureboot ]] || pairs='OVMF_CODE_4M.ms.fd:OVMF_VARS_4M.ms.fd OVMF_CODE_4M.secboot.fd:OVMF_VARS_4M.ms.fd'
+	if [[ -z $ovmf_code ]]; then
+		for folder in /usr/share/OVMF /usr/share/edk2/ovmf /usr/share/ovmf; do
+			for pair in $pairs; do
+				if [[ -s $folder/${pair%:*} && -s $folder/${pair#*:} ]]; then
+					ovmf_code=$folder/${pair%:*} ovmf_vars=$folder/${pair#*:}
+					return 0
+				fi
+			done
 		done
-	done
+	fi
+	[[ ! -s $ovmf_code || ! -s $ovmf_vars ]] || return 0
+	[[ $firmware != secureboot ]] ||
+		fail "OVMF's Secure Boot firmware is required, with Microsoft's keys (the ovmf package)."
 	fail "OVMF's firmware is required for UEFI (the ovmf package)."
 }
 
 # The files the test adds to the installer, as one more archive after the installer's own: the kernel unpacks
 # them over it.
 prepare() {
-	local listing startup added
+	local listing startup added name
 	say 'taking the kernel and the installer out of the image...'
 	xorriso -osirrox on -indev "$iso" -extract /install.amd/vmlinuz "$out/vmlinuz" \
 		-extract /install.amd/gtk/initrd.gz "$work/initrd.gz" 2>"$work/xorriso.log" ||
 		fail "Unable to read $iso: $(tail -n 3 "$work/xorriso.log")"
 	chmod u+w "$out/vmlinuz" "$work/initrd.gz"
-	mkdir -p "$work/image" "$work/add/linux-toolbox" "$work/add/install-test"
+	mkdir -p "$work/image" "$work/add/tare" "$work/add/install-test"
 	listing=$(gzip -dc "$work/initrd.gz" | cpio --quiet -t)
 	gzip -dc "$work/initrd.gz" |
-		(cd "$work/image" && cpio --quiet -id preseed.cfg linux-toolbox/debian-hooks.sh 2>/dev/null) || true
-	[[ -s $work/image/preseed.cfg && -s $work/image/linux-toolbox/debian-hooks.sh ]] ||
+		(cd "$work/image" && cpio --quiet -id preseed.cfg tare/debian-hooks.sh 2>/dev/null) || true
+	[[ -s $work/image/preseed.cfg && -s $work/image/tare/debian-hooks.sh ]] ||
 		fail "$iso is not Tare's image: its installer has no answers and no debian-hooks.sh."
-	added=(preseed.cfg linux-toolbox/debian-hooks.sh install-test install-test/debian-hooks.sh install-test/pause)
+	added=(preseed.cfg tare/debian-hooks.sh install-test install-test/debian-hooks.sh install-test/pause)
 	if [[ $files == tree ]]; then
 		cp "$here/debian-preseed.cfg" "$work/image/preseed.cfg"
-		cp "$here/debian-hooks.sh" "$work/image/linux-toolbox/debian-hooks.sh"
-		tree_files "$work/add/linux-toolbox"
-		added+=(linux-toolbox/debian-late.sh linux-toolbox/install.sh linux-toolbox/tare-boot.png)
+		cp "$here/debian-hooks.sh" "$work/image/tare/debian-hooks.sh"
+		tree_files "$work/add/tare"
+		tree_packages "$work/add/install-test/packages"
+		added+=(tare/debian-late.sh tare/install.sh install-test/packages)
+		for name in "${tare_packages[@]}"; do
+			added+=("install-test/packages/$name.deb")
+		done
 	fi
 	answers <"$work/image/preseed.cfg" >"$work/add/preseed.cfg"
-	cp "$work/image/linux-toolbox/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
-	steps_script >"$work/add/linux-toolbox/debian-hooks.sh"
+	cp "$work/image/tare/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
+	steps_script >"$work/add/tare/debian-hooks.sh"
 	echo "$save" >"$work/add/install-test/pause"
 	# The installer reads every file of this folder as it starts: the one that puts its log on the serial port.
 	startup=$(grep -Ex '(usr/)?lib/debian-installer-startup\.d' <<<"$listing" | head -n 1)
@@ -150,16 +190,37 @@ prepare() {
 	printf '%s\n' "# install-test.sh's: the installer's log, on the serial port as it is written." \
 		'(until [ -e /var/log/syslog ]; do sleep 1; done; exec tail -f /var/log/syslog >/dev/ttyS0) </dev/null >/dev/null 2>&1 &' \
 		>"$work/add/$startup/S99install-test"
+	# With Secure Boot, the kernel's own word on it goes there first: a firmware that has none is known at once.
+	[[ $firmware != secureboot ]] ||
+		echo "dmesg 2>/dev/null | grep 'secureboot: ' >/dev/ttyS0 2>/dev/null || true" >>"$work/add/$startup/S99install-test"
 	added+=("$startup/S99install-test")
-	chmod 755 "$work/add/linux-toolbox/debian-hooks.sh"
+	chmod 755 "$work/add/tare/debian-hooks.sh"
 	(cd "$work/add" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0) | gzip -1 >"$work/add.gz"
 	cat "$work/initrd.gz" "$work/add.gz" >"$out/initrd.gz"
 }
 
-# This tree's scripts, into the folder given: debian-late.sh and the mark, with the toolbox's install.sh.
+# This tree's scripts, into the folder given: debian-late.sh and install.sh.
 tree_files() {
-	cp "$here/debian-late.sh" "$here/tare-boot.png" "$1/"
-	cp "$toolbox" "$1/install.sh"
+	cp "$here/debian-late.sh" "$here/install.sh" "$1/"
+}
+# This tree's packages, into the folder given, each as NAME.deb, which is how the image has them: taken from the
+# folder TARE_PACKAGES, or built first, once, as build-debian-iso.sh does either.
+built_packages=${TARE_PACKAGES:-}
+tree_packages() {
+	local name built
+	if [[ -z $built_packages ]]; then
+		say "building Tare's packages from this tree..."
+		built_packages=$work/packages
+		# It says itself what is wrong.
+		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+	fi
+	mkdir -p "$1"
+	for name in "${tare_packages[@]}"; do
+		built=("$built_packages/${name}"_*.deb)
+		[[ ${#built[@]} == 1 && -s ${built[0]} ]] ||
+			fail "$built_packages does not have one package $name: make packages builds them, in dist/packages."
+		cp -- "${built[0]}" "$1/$name.deb"
+	done
 }
 
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
@@ -189,7 +250,9 @@ answers() {
 # the serial port as it starts and as it ends, with the step's exit code, and runs the real one, which is
 # beside it. Before the step named in /install-test/pause it waits for the test's disc of files, in the
 # machine's second drive, which the test puts in once it has saved the machine, or started it from a saved one:
-# the disc has the scripts to go on with, where they are the tree's, and the next step to wait before, if any.
+# the disc has the scripts and the packages to go on with, where they are the tree's, and the next step to wait
+# before, if any. The tree's packages, which the test brought to /install-test/packages, are in the place of the
+# image's while the last step runs: debian-hooks.sh takes them from the disc, which cannot be written.
 steps_script() {
 	cat <<'EOF'
 #!/bin/sh
@@ -206,9 +269,13 @@ take_files() {
 		if [ -e /install-test/disc/install-test ]; then
 			cat /install-test/disc/install-test >/install-test/pause
 			[ ! -s /install-test/disc/debian-hooks.sh ] || cp /install-test/disc/debian-hooks.sh /install-test/
-			for file in debian-late.sh install.sh tare-boot.png; do
-				[ ! -s "/install-test/disc/$file" ] || cp "/install-test/disc/$file" /linux-toolbox/
+			for file in debian-late.sh install.sh; do
+				[ ! -s "/install-test/disc/$file" ] || cp "/install-test/disc/$file" /tare/
 			done
+			if [ -d /install-test/disc/packages ]; then
+				rm -rf /install-test/packages
+				cp -R /install-test/disc/packages /install-test/packages
+			fi
 			umount /install-test/disc
 			return 0
 		fi
@@ -228,20 +295,31 @@ if [ -n "$step" ] && [ "$step" = "$(cat /install-test/pause 2>/dev/null)" ]; the
 fi
 say "$step"
 code=0
-sh /install-test/debian-hooks.sh "$@" || code=$?
+placed=
+if [ "$step" = late ] && [ -d /install-test/packages ]; then
+	if mount -o bind /install-test/packages /cdrom/tare/packages; then
+		placed=1
+	else
+		say "no place for the tree's packages"
+		code=1
+	fi
+fi
+[ "$code" != 0 ] || sh /install-test/debian-hooks.sh "$@" || code=$?
+[ -z "$placed" ] || umount /cdrom/tare/packages || true
 say "$step ended $code"
 exit "$code"
 EOF
 }
 
 # The disc of files for a machine that waits before a step: the step to wait before next, if any, and the
-# tree's scripts where the test uses those.
+# tree's scripts and packages where the test uses those.
 files_disc() {
 	mkdir -p "$work/disc"
 	echo "$save" >"$work/disc/install-test"
 	if [[ $files == tree ]]; then
 		cp "$here/debian-hooks.sh" "$work/disc/"
 		tree_files "$work/disc"
+		tree_packages "$work/disc/packages"
 	fi
 	xorriso -as mkisofs -quiet -R -V INSTALLTEST -o "$out/files.iso" "$work/disc" 2>"$work/xorriso.log" ||
 		fail "Unable to write the disc of files: $(tail -n 3 "$work/xorriso.log")"
@@ -283,6 +361,12 @@ stop() {
 	! keep "$1" || picture=" The screen then is $out/$firmware-$1.ppm."
 	fail "$firmware: $2$picture"
 }
+# Secure Boot was asked for, and the installer's kernel, the first thing the firmware started, says that it is
+# off: the firmware is not one that has it. Such a firmware does not keep its settings in this machine either, and
+# would start the image again.
+no_secure_boot() {
+	stop install "Secure Boot is off in the installer: $ovmf_code and $ovmf_vars are not OVMF's firmware with Secure Boot and its settings with Microsoft's keys."
+}
 
 # The machine: four gigabytes and up to four processors, the disk as a virtio one, two drives for discs (the
 # image, and the test's files, empty until they are given) and the port QEMU's guest agent answers on, which is
@@ -303,11 +387,22 @@ else
 	machine+=(-nic none)
 fi
 append='vga=791 --- quiet'
-if [[ $firmware == uefi ]]; then
+if [[ $firmware != bios ]]; then
 	find_ovmf
 	vars=$out/vars.$format
 	machine+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf_code" -drive "if=pflash,format=$format,file=$vars")
 	append='--- quiet'
+fi
+# The installer, started by QEMU itself: the image's kernel, and its installer with the test's files.
+installer=(-kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append")
+# With Secure Boot, the firmware's settings are written by the firmware alone. The installer's kernel does not
+# come through shim, which is what knows Debian's key, so the firmware is told to start it as it is: with the
+# loader that OVMF calls its legacy one, and means to take away. What does the same then is QEMU's -shim (QEMU 10
+# and later), with the image's own shim given beside the kernel. The new system starts from its disk, where
+# nothing of the kind is said: shim, GRUB and the kernel are each checked.
+if [[ $firmware == secureboot ]]; then
+	machine+=(-machine 'q35,smm=on' -global 'driver=cfi.pflash01,property=secure,value=on')
+	installer=(-fw_cfg 'name=opt/org.tianocore/EnableLegacyLoader,string=yes' "${installer[@]}")
 fi
 
 # start ARGUMENT...: the machine, with those arguments more. QEMU's monitor is its input. The shell forgets a
@@ -334,7 +429,7 @@ if [[ -n $from ]]; then
 		fail "$disk has no machine saved before $from: run with TARE_TEST_SAVE=$from first."
 	files_disc
 	say "starting the machine saved before $from, with $accel..."
-	start -kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append" -serial "file:$log" -loadvm "$from"
+	start "${installer[@]}" -serial "file:$log" -loadvm "$from"
 	tell "change files $out/files.iso raw" || true
 else
 	prepare
@@ -344,14 +439,14 @@ else
 	else
 		truncate -s 24G "$disk"
 	fi
-	if [[ $firmware == uefi && $format == qcow2 ]]; then
+	if [[ $firmware != bios && $format == qcow2 ]]; then
 		qemu-img convert -f raw -O qcow2 "$ovmf_vars" "$vars"
-	elif [[ $firmware == uefi ]]; then
+	elif [[ $firmware != bios ]]; then
 		cp "$ovmf_vars" "$vars"
 	fi
 	echo "$firmware $iso" >"$state"
 	say "installing with $accel, the $files's answers and scripts and the test's own answers..."
-	start -kernel "$out/vmlinuz" -initrd "$out/initrd.gz" -append "$append" -serial "file:$log"
+	start "${installer[@]}" -serial "file:$log"
 fi
 
 # The install, followed in the installer's log: each stage of the installer and each step of debian-hooks.sh is
@@ -378,6 +473,9 @@ follow() {
 			tell 'eject files' || true
 			say "going on with ${line##* }"
 			;;
+		"install-test: no place for the tree's packages")
+			stop install "the installer could not put the tree's packages in the place of the image's, after $(clock): $iso has no /tare/packages, or nothing could be mounted over it. Its log is $log."
+			;;
 		"install-test: "*" ended "*)
 			read -r _ step _ code <<<"$line"
 			[[ $step != late || $code != 0 ]] || done_late=1
@@ -385,6 +483,7 @@ follow() {
 				stop install "debian-hooks.sh $step failed with $code after $(clock): see $log."
 			;;
 		"install-test: "*) say "debian-hooks.sh ${line#install-test: }, after $(clock)" ;;
+		*'secureboot: Secure boot disabled'*) [[ $firmware != secureboot ]] || no_secure_boot ;;
 		*"main-menu["*"Menu item '"*"' selected")
 			line=${line#*Menu item \'}
 			say "the installer's ${line%%\'*}, after $(clock)"
@@ -439,15 +538,16 @@ agent_up() {
 	done
 	return 1
 }
-# guest COMMAND: the command in the new system's shell, as root: its output in output, its exit code as ours.
+# guest COMMAND [SECONDS]: the command in the new system's shell, as root: its output in output, its exit code as
+# ours. The command has a minute to end, or the seconds given.
 output=''
 guest() {
-	local pid
+	local pid tries
 	ask "$(jq -cn --arg command "$1" \
 		'{execute: "guest-exec", arguments: {path: "/bin/sh", arg: ["-c", $command], "capture-output": true}}')" || return 125
 	pid=$(jq -r '.return.pid // empty' <<<"$reply")
 	[[ -n $pid ]] || return 125
-	for _ in {1..120}; do
+	for ((tries = ${2:-60} * 2; tries > 0; tries--)); do
 		ask "{\"execute\":\"guest-exec-status\",\"arguments\":{\"pid\":$pid}}" || return 125
 		if [[ $(jq -r '.return.exited' <<<"$reply") == true ]]; then
 			output=$(jq -r '.return["out-data"] // empty' <<<"$reply" | base64 -d)
@@ -457,45 +557,295 @@ guest() {
 	done
 	return 125
 }
+# login_screen NAME: the system that started at began has until limit seconds after it to show its login screen:
+# the graphical target, with the display manager running. NAME is the picture of a screen that does not.
+login_screen() {
+	until guest 'systemctl is-active --quiet graphical.target display-manager.service'; do
+		running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
+		((SECONDS - began < limit)) || {
+			guest 'systemctl list-jobs --no-legend --plain; systemctl --failed --no-legend --plain' || true
+			stop "$1" "the new system did not reach its login screen in $limit seconds. Its jobs and failed units: ${output:-none}"
+		}
+		sleep 1
+	done
+}
+# The screen once it is drawn: two pictures the same, a moment apart.
+drawn() {
+	for _ in {1..15}; do
+		shoot "$work/frame.ppm" || break
+		now=$(cksum <"$work/frame.ppm")
+		[[ $now != "$picture" ]] || break
+		picture=$now
+		sleep 1
+	done
+}
+# restart_guest NAME: the new system, restarted in the machine as it is, until its guest agent answers again.
+# The agent of the start before still answers while the system goes down: the one that counts gives another
+# boot ID. The agent does not answer the question that restarts it.
+restart_guest() {
+	local before
+	guest 'cat /proc/sys/kernel/random/boot_id' && [[ -n $output ]] ||
+		stop "$1" 'the new system did not say which start of it this is, to tell the next one by.'
+	before=$output
+	printf '%s\n' '{"execute":"guest-shutdown","arguments":{"mode":"reboot"}}' >&"$agent_in"
+	began=$SECONDS
+	until agent_up && guest 'cat /proc/sys/kernel/random/boot_id' && [[ -n $output && $output != "$before" ]]; do
+		running || fail "$firmware: QEMU stopped as the new system restarted: $(tail -n 3 "$work/qemu.log")"
+		((SECONDS - began < limit)) ||
+			stop "$1" "the new system's guest agent did not answer from another start in $limit seconds of being asked to restart: it did not go down, or did not start again, or not all the way."
+		sleep 1
+	done
+}
+# one_line TEXT: the text on one line, as a message has it.
+one_line() {
+	local text
+	text=$(tr -s '[:space:]' ' ' <<<"$1")
+	text=${text# }
+	printf '%s' "${text% }"
+}
+# With UEFI, the log of what the test found of GRUB and the firmware, and with Secure Boot of what it did there.
+# logged COMMAND [SECONDS]: the command in the new system, with what it said and how it ended in that log.
+# The log starts, and goes on after each restart, with which start of the system it is, the firmware's boot
+# entries with the one it started from, and the loaders' folders with their menu files.
+grub_log=$out/$firmware-grub.log
+readonly grub_state='cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg'
+logged() {
+	local code=0
+	output=''
+	guest "{ $1; } 2>&1" "${2:-}" || code=$?
+	printf '$ %s\n%s\n(ended %d, after %s)\n\n' "$1" "$output" "$code" "$(clock)" >>"$grub_log"
+	return "$code"
+}
+# The firmware's own word, in the new system: the last byte of its SecureBoot variable is 1. What the variable has
+# is in the log, and in output.
+secure_boot_on() {
+	logged 'od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c' || return 1
+	[[ $output == *' 1' ]]
+}
+# not_secure NAME WHICH: that start of the new system did not say that Secure Boot is on. What its variable had
+# is said, since the cause may be another than the firmware: a system that did not start with UEFI has none.
+not_secure() {
+	stop "$1" "$2 does not say that Secure Boot is on: the firmware's SecureBoot variable, whose last byte is 1 when it is, has $(one_line "${output:-not been read}") there. See $grub_log."
+}
+# The folders of the EFI partition, which are the boot loaders it has, in output: sorted, on one line.
+efi_folders() {
+	guest 'ls /boot/efi/EFI | LC_ALL=C sort | xargs'
+}
+# GRUB under Tare's name, asked of the new system's shell. Its folder has shim, the loader and the loader's menu
+# file, and Debian's folder is gone. The firmware's boot entry that the system started from is the first of the
+# firmware's order, and it starts shim in that folder.
+readonly tare_folder='[ -s /boot/efi/EFI/tare/shimx64.efi ] && [ -s /boot/efi/EFI/tare/grubx64.efi ] && [ -s /boot/efi/EFI/tare/grub.cfg ] && [ ! -e /boot/efi/EFI/debian ]'
+# shellcheck disable=SC2016 # the new system's own variables
+readonly from_tare='entries=$(efibootmgr) && current=$(printf "%s\n" "$entries" | sed -n "s/^BootCurrent: //p") && [ -n "$current" ] && printf "%s\n" "$entries" | grep -q "^BootOrder: $current" && printf "%s\n" "$entries" | grep -q "^Boot$current\\* tare[[:space:]].*\\\\EFI\\\\tare\\\\shimx64\\.efi"'
 
+# What was installed has to be Tare's. check WHAT TEST SHOW: TEST is a command for the new system's shell that
+# ends with 0 where WHAT is as Tare has it, and SHOW one that says what is there. Where it is not as Tare has it,
+# WHAT and what SHOW said go to the list of what is wrong: every check is made, and the list is said whole.
+# Both commands, with what each said and how it ended, go to the file of the checks, for a run where all is well
+# too: asked COMMAND CODE ANSWER writes one there. The file starts with the image, by its SHA-256.
+wrong=()
+asked() {
+	printf '$ %s\n%s(ended %d)\n' "$1" "${3:+$3$'\n'}" "$2" >>"$checks_log"
+}
+check() {
+	local code=0 shown=0
+	printf '\n== %s\n' "$1" >>"$checks_log"
+	output=''
+	guest "$2" || code=$?
+	asked "$2" "$code" "$output"
+	output='no answer'
+	if ((code != 125)); then
+		output=''
+		guest "{ $3; } 2>&1" || shown=$?
+		asked "$3" "$shown" "$output"
+	fi
+	((code)) || return 0
+	wrong+=("$1 (found: $(one_line "${output:-nothing}"))")
+}
+# kept: what the test says last, to the reader and to the end of the file of the checks.
+kept() {
+	tee -a "$checks_log"
+}
+# A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
+# were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
+# there is to see.
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-icon-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
+installed_checks() {
+	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
+	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
+	local setting='GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop' place=/usr/share/backgrounds/tare/
+	# Each file that the three picture settings name, read as the first account by GNOME's image library, which
+	# says its size.
+	# shellcheck disable=SC2016 # the new system's own variables
+	picture='uris=$(for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.$key; done | tr -d "'\''" | sort -u) && [ -n "$uris" ] && for uri in $uris; do runuser -u '"$user"' -- gjs -c "const p = imports.gi.GdkPixbuf.Pixbuf.new_from_file(ARGV[0]); print(ARGV[0], p.get_width(), p.get_height())" "${uri#file://}" || exit 1; done'
+	{
+		printf '# What install-test.sh asked of the system installed from %s with %s, and what it answered.\n' "$iso" "$firmware"
+		printf '# SHA-256 of the image: %s\n' "$image_sum"
+		printf "# Its answers, scripts and packages were the %s's.\n" "$files"
+	} >"$checks_log"
+	# shellcheck disable=SC2016 # the new system's own variables
+	check 'its name' '. /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' \
+		'. /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"'
+	# shellcheck disable=SC2016
+	check 'packages half installed' '[ -z "$(dpkg --audit)" ]' 'dpkg --audit'
+	# shellcheck disable=SC2016
+	check "the vendor's logos" '[ "$(readlink -f /usr/share/images/vendor-logos)" = /usr/share/tare/logos ]' \
+		'readlink -f /usr/share/images/vendor-logos'
+	check "GRUB's menu" "grep -q \"^menuentry 'Tare GNU/Linux'\" /boot/grub/grub.cfg" "grep '^menuentry ' /boot/grub/grub.cfg"
+	# shellcheck disable=SC2016
+	check 'the boot screen' '[ "$(plymouth-set-default-theme)" = tare ]' plymouth-set-default-theme
+	# shellcheck disable=SC2016
+	check 'the package tare-desktop-settings' \
+		'[ "$(dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings)" = '\''install ok installed'\'' ]' \
+		'dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings'
+	check 'the wallpaper' \
+		'GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri-dark | grep -Fq /usr/share/backgrounds/tare/' \
+		'GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri-dark'
+	# That is the picture of GNOME's dark style. The light style, which is GNOME's own default, has its own
+	# setting, and so has the lock screen: the package sets all three.
+	check 'the wallpaper of the light style' "$setting.background picture-uri | grep -Fq $place" \
+		"$setting.background picture-uri"
+	check "the lock screen's picture" "$setting.screensaver picture-uri | grep -Fq $place" \
+		"$setting.screensaver picture-uri"
+	# And each picture they name is one that GNOME draws: its image library, asked as the first account, knows a
+	# file by its first bytes and reads it whole. GNOME shows a plain colour for one it cannot read, and says so
+	# only in the journal of a login.
+	check "the pictures' files" "$picture" "$picture"
+	# All of Tare's packages are set up, not the one alone.
+	# shellcheck disable=SC2016
+	check "Tare's packages" \
+		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"${tare_packages[*]}"' | grep -c '\'' install ok installed$'\'')" = '"${#tare_packages[@]}"' ]' \
+		'dpkg-query -W -f='\''${Package} ${Version} ${Status}\n'\'' '"${tare_packages[*]}"
+	# The setup: its last step is the desktop's settings, the fifth of five, it ended well, and the script of
+	# tare-desktop-settings, which that step runs, named no part that it could not make.
+	check "the setup's log" \
+		"[ \"\$(grep '^ \\[ INFO \\] [0-9]*/[0-9]* ' $setup | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 $setup)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' $setup" \
+		"grep '^ \\[ INFO \\] [0-9]*/\\|^ \\[FAILED\\] \\|desktop-settings: ' $setup | tail -n 3; tail -n 1 $setup"
+	# The packages' scripts, as the installer's log has them, which is this computer's file, and as apt's own log
+	# has them in the new system.
+	found=$(grep -aE "$script_errors" "$log" | head -n 3 || true)
+	printf "\n== the installer's log, which is this computer's %s\n" "$log" >>"$checks_log"
+	asked "grep -aE '$script_errors' $log | head -n 3" 0 "$found"
+	[[ -z $found ]] || wrong+=("the installer's log (found: $(one_line "$found"))")
+	check "apt's log" "[ -s $apt ] && ! grep -Eq '$script_errors' $apt" "grep -E '$script_errors' $apt | head -n 3; ls -l $apt"
+	# Debian's sources in apt's current format, with Debian's key named (debian-late.sh), and no sources.list,
+	# which apt would ask to have modernized (debian-hooks.sh sources).
+	check "Debian's sources" \
+		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
+		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
+	# The catalogues that list VS Code and Firefox in Software (debian-late.sh), each with its icon, among the
+	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
+	# the two apps is shown with them.
+	check "the apps' catalogues" \
+		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
+		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop'
+	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
+	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
+	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.
+	check 'the dock' "[ \"\$($as_user org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" \
+		"$as_user org.gnome.shell favorite-apps"
+	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
+		"$as_user org.gnome.desktop.interface icon-theme"
+	# Tare's dock and top bar, which are packages: the only two extensions that are on, each with its settings schema
+	# compiled, and none left where the setup used to download them to. And the folder icons, which the icons' package
+	# makes from Adwaita's.
+	check 'the extensions that are on' \
+		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" \
+		"$as_user org.gnome.shell enabled-extensions"
+	check "the extensions' settings schemas" \
+		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
+		'ls -l /usr/share/gnome-shell/extensions/*/schemas /usr/local/share/gnome-shell 2>&1'
+	check 'the folder icons' '[ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' \
+		'ls -l /usr/share/icons/Tare-yellow/scalable/places 2>&1 | head -n 5'
+	check "GTK 3's accent rules" '[ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' \
+		'ls -l /var/lib/tare'
+	check "LibreOffice's launcher" "grep -Fqx Icon=tare-libreoffice $launcher" "grep '^Icon=' $launcher"
+	# shellcheck disable=SC2016
+	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' \
+		'systemctl --global is-enabled gtk3-theme-auto.service'
+	[[ $firmware != bios ]] || return 0
+	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
+	# that keeps its copy in the path for removable disks, which the move goes by.
+	check "GRUB's folder on the EFI partition" "$tare_folder" 'ls /boot/efi/EFI /boot/efi/EFI/*'
+	check "the firmware's boot entries" "$from_tare" efibootmgr
+	check "GRUB's copy for removable disks" \
+		"debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" \
+		'debconf-show grub-efi-amd64 | grep extra_removable'
+}
+
+# The GRUB check, with Secure Boot. GRUB's folder in the EFI partition, and so its name in the firmware's boot
+# menu, is Tare's, with Debian's gone: tare-release moved it during the install, and the system has started so
+# once by now. It has to start so again, and once more after GRUB's package was set up again, as an update of it
+# does. The loader is Debian's signed one, which has Debian's folder built in: this is what shows that it reads
+# its menu from the folder it was started from.
+# grub_start NAME WHEN: the restart, and what has to be true after it. NAME is the picture of its screen.
+grub_start() {
+	local folders
+	restart_guest "$1"
+	login_screen "$1"
+	logged "$grub_state" || true
+	secure_boot_on || not_secure "$1" "the new system restarted $2"
+	efi_folders || true
+	folders=$output
+	[[ " $folders " == *' tare '* && " $folders " != *' debian '* ]] ||
+		stop "$1" "the new system restarted $2 has not GRUB under Tare's name alone: the EFI partition's folders are ${folders:-none}."
+	guest "$from_tare" ||
+		stop "$1" "the new system restarted $2 did not start from GRUB under Tare's name as the firmware's first boot entry. See $grub_log."
+	drawn
+	keep "$1" || true
+	say "restarted $2, after $(clock): at its login screen with Secure Boot on, started from Tare's entry; the EFI partition has ${folders// /, }" | kept
+}
+grub_check() {
+	grub_start grub-moved "with GRUB under Tare's name"
+	say "setting up GRUB's package again, as an update of it does..."
+	logged 'dpkg-reconfigure -fnoninteractive grub-efi-amd64' 300 ||
+		stop grub-again "setting up GRUB's package again failed with $?. See $grub_log."
+	grub_start grub-again "after GRUB's package was set up again"
+}
+
+# With Secure Boot the system is restarted in the machine, which ends on a restart while it installs.
+restarts=()
+[[ $firmware != secureboot ]] || restarts=(-action reboot=reset)
 say 'starting the new system from the disk...'
-start -boot c -snapshot
+start -boot c -snapshot "${restarts[@]}"
 began=$SECONDS limit=$(patient 300)
 until agent_up; do
 	running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
 	((SECONDS - began < limit)) ||
 		stop first-boot "the new system's guest agent did not answer in $limit seconds: it did not start, or not all the way."
 done
-# Its login screen: the graphical target, with the display manager running.
-until guest 'systemctl is-active --quiet graphical.target display-manager.service'; do
-	running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
-	((SECONDS - began < limit)) || {
-		guest 'systemctl list-jobs --no-legend --plain; systemctl --failed --no-legend --plain' || true
-		stop first-boot "the new system did not reach its login screen in $limit seconds. Its jobs and failed units: ${output:-none}"
-	}
-	sleep 1
-done
+login_screen first-boot
 guest "id -u $user >/dev/null && hostname" && [[ $output == "$host" ]] ||
 	stop first-boot "the new system is not the one the answers ask for: no user $user on $host (${output:-nothing})."
+if [[ $firmware != bios ]]; then
+	: >"$grub_log"
+	logged "$grub_state" || true
+fi
+[[ $firmware != secureboot ]] || secure_boot_on || not_secure first-boot 'the new system'
 guest ". /etc/os-release && echo \"\$PRETTY_NAME\"" || true
 name=${output:-the new system}
-# The toolbox's own log of the install, for the reader.
-if guest 'cat /var/log/linux-toolbox/system.log'; then
-	printf '%s\n' "$output" >"$out/$firmware-toolbox.log"
+# The setup's own log of the install, for the reader.
+if guest 'cat /var/log/tare/system.log'; then
+	printf '%s\n' "$output" >"$out/$firmware-setup.log"
 fi
 guest 'systemctl --failed --no-legend --plain | cut -d" " -f1' || true
 failed_units=$(xargs <<<"$output")
-# The screen once it is drawn: two pictures the same, a moment apart.
-for _ in {1..15}; do
-	shoot "$work/frame.ppm" || break
-	now=$(cksum <"$work/frame.ppm")
-	[[ $now != "$picture" ]] || break
-	picture=$now
-	sleep 1
-done
+drawn
 keep first-boot || true
+took=$((SECONDS - began))
+installed_checks
+if ((${#wrong[@]})); then
+	list=$(printf '%s; ' "${wrong[@]}")
+	echo >>"$checks_log"
+	fail "$firmware: the system it installed is not Tare's all through. Not as it should be: ${list%; }. Its screen is $out/$firmware-first-boot.ppm."
+fi
+all="its name, its look, its packages, the setup's last step and the desktop's settings"
+[[ $firmware == bios ]] || all+=", and GRUB under Tare's name"
+echo >>"$checks_log"
+say "the system it installed is Tare's all through: $all" | kept
+[[ $firmware != secureboot ]] || grub_check
 tell quit || true
 ended
 [[ -z $failed_units ]] || fail "$firmware: $name starts to its login screen, with units that failed: $failed_units."
-say "$name starts to its login screen after $((SECONDS - began)) seconds, with no unit that failed"
-printf 'install-test: %s installs Tare with %s in %s; the disk is %s\n' "$iso" "$firmware" "$(clock)" "$disk"
+say "$name starts to its login screen after $took seconds, with no unit that failed" | kept
+printf 'install-test: %s installs Tare with %s in %s; the disk is %s\n' "$iso" "$firmware" "$(clock)" "$disk" | kept

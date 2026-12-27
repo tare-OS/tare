@@ -1,0 +1,4 @@
+# GTK 4 reads its style sheet from each account's home and from no folder of the system, so a new account gets it here.
+tare-desktop-settings: package-contains-file-in-etc-skel [etc/skel/.config/*]
+# It is run by hand, with bash before its name, as root.
+tare-desktop-settings: script-not-executable [usr/share/tare/install.sh]

@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Tare: build Tare's own Debian packages, those of debian/control beside this script, all from one source and with
+# one version.
+#
+# Usage: packages/build.sh VERSION OUT_DIR
+#   VERSION  digits first, then digits, small letters and . ~ +, such as 0.1.0 or 0.1.0~rc.1
+#   OUT_DIR  the folder to write NAME_VERSION_all.deb to, for each package; it is made if it is missing
+# The build works on a copy, in a temporary folder, of packages/, logos/ and installers/install.sh. There it fills
+# the @WORDS@ of every file that ends in .in, from repository.conf, and writes debian/changelog. The date is
+# SOURCE_DATE_EPOCH, or else the commit's, so that a build can be repeated.
+# The apt source is turned on, with its key (keyring/tare-archive-keyring.asc), once there are both a key and an
+# address: one under example.org is a placeholder. Until then it is turned off and the package has no key. A key file
+# that is not one whole public key, or that has a secret one, stops the build.
+# tare-branding's pictures are made here from logos/: the mark under Debian's names for its logos, and the emblems.
+# TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
+# Needs dh (debhelper), dpkg-buildpackage (dpkg-dev), rsvg-convert (librsvg2-bin), gpg for the key, and git
+# for the commit's date.
+set -euo pipefail
+export LC_ALL=C
+
+fail() {
+	printf 'build: %s\n' "$1" >&2
+	exit 1
+}
+
+(($# == 2)) && [[ -n $2 ]] || fail "usage: $0 VERSION OUT_DIR"
+readonly version=$1 out_dir=$2
+[[ $version =~ ^[0-9][0-9a-z.~+]*$ ]] || fail "Not a version for a package: '$version'."
+command -v dh >/dev/null || fail 'debhelper is required: make setup'
+command -v rsvg-convert >/dev/null || fail 'librsvg2-bin is required: make setup'
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+packages=${TARE_PACKAGES_DIR:-$repo/packages}
+date=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct)} ||
+	fail 'No date for the packages: this is not a git clone, and SOURCE_DATE_EPOCH is not set.'
+# shellcheck source=repository.conf
+. "$packages/repository.conf"
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+source=$work/source
+mkdir -p "$source/installers"
+cp -R -- "$packages/." "$source/"
+cp -R -- "$repo/logos" "$source/logos"
+cp -- "$repo/installers/install.sh" "$source/installers/"
+
+# The key is looked at also while the address is a placeholder. A key that is cut short makes gpg fail; the file's last
+# line tells when it was cut between two of its parts. For a secret key gpg starts its agent, whose sockets are not in
+# the temporary folder.
+if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
+	key=keyring/tare-archive-keyring.asc whole=yes
+	mkdir -m 700 "$work/gnupg"
+	keys=$(gpg --homedir "$work/gnupg" --batch --with-colons --show-keys "$source/$key" 2>/dev/null) || whole=no
+	gpgconf --homedir "$work/gnupg" --kill all 2>/dev/null || true
+	gpgconf --homedir "$work/gnupg" --remove-socketdir 2>/dev/null || true
+	if grep -Eq '^(sec|ssb):' <<<"$keys"; then
+		fail "$key has a secret key: only the public one is for the package."
+	fi
+	if [[ $whole == no ]] || ! grep -q '^pub:' <<<"$keys" ||
+		! grep -Fqx -e '-----END PGP PUBLIC KEY BLOCK-----' "$source/$key"; then
+		fail "$key is not a whole public key."
+	fi
+	# apt would trust each of them.
+	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
+fi
+
+# The dock, the top bar and the icons: each the release that sources.conf pins, by the SHA-256 of its archive. take
+# NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its version, and
+# downloaded only where it is not there. One that is there with another checksum stops the build, and stays as it is.
+# shellcheck source=sources.conf
+. "$packages/sources.conf"
+sources=${TARE_SOURCES:-$work/sources}
+mkdir -p -- "$sources"
+take() {
+	local file=$sources/$2
+	if [[ ! -e $file ]]; then
+		command -v curl >/dev/null || fail "curl is required to download $3: make setup"
+		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$file.part" "$3" ||
+			fail "Unable to download $3."
+		[[ $(sha256sum <"$file.part") == "$4  -" ]] || {
+			rm -f -- "$file.part"
+			fail "$3 does not have the SHA-256 checksum that packages/sources.conf pins for $1."
+		}
+		mv -- "$file.part" "$file"
+	fi
+	[[ $(sha256sum <"$file") == "$4  -" ]] ||
+		fail "$file does not have the SHA-256 checksum that packages/sources.conf pins for $1: it is not used."
+	printf '%s\n' "$file"
+}
+# extension NAME UUID VERSION SHA256: the zip of the release, unpacked as GNOME Shell will find it. The zip must be the
+# extension and the version it is taken for. Its settings schema is compiled here, with the defaults beside it: an
+# extension from a zip gets that from the tool that installs it, and one from a package from nobody.
+extension() {
+	local name=$1 uuid=$2 zip file dir=$source/extensions/$2
+	command -v unzip >/dev/null || fail 'unzip is required: make setup'
+	command -v jq >/dev/null || fail 'jq is required: make setup'
+	command -v glib-compile-schemas >/dev/null || fail 'libglib2.0-bin is required: make setup'
+	zip=$(take "$name" "$name-$3.zip" "https://github.com/tare-OS/$name/releases/download/v$3/$uuid.zip" "$4")
+	mkdir -p -- "$dir"
+	unzip -q -- "$zip" -d "$dir" || fail "Unable to unpack $zip."
+	[[ $(jq -r '.uuid' "$dir/metadata.json") == "$uuid" ]] || fail "$zip is not the extension $uuid."
+	[[ $(jq -r '."version-name"' "$dir/metadata.json") == "$3" ]] ||
+		fail "$zip is not version $3 of $uuid: its metadata.json says $(jq -r '."version-name"' "$dir/metadata.json")."
+	glib-compile-schemas --strict "$dir/schemas" 2>"$work/schemas.err" || {
+		cat -- "$work/schemas.err" >&2
+		fail "The settings schema of $uuid does not compile."
+	}
+	chmod -R u=rwX,go=rX -- "$dir"
+	# Its licence, and its notice of the other projects' work in it where it has one, go in the package's
+	# /usr/share/doc too, beside the copyright file that names them.
+	[[ -s $dir/LICENSE ]] || fail "$zip has no LICENSE."
+	for file in LICENSE NOTICE; do
+		[[ ! -e $dir/$file ]] || echo "extensions/$uuid/$file" >>"$source/debian/gnome-shell-extension-$name.docs"
+	done
+}
+extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
+extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
+# The icons: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
+# release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
+icons=$(take tare-theme "tare-theme-$icons_version.tar.gz" \
+	"https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz" "$icons_sha256")
+mkdir -- "$source/icons"
+tar -xzf "$icons" --touch --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
+[[ -e $source/icons/folders && -e $source/icons/shades && -d $source/icons/Tare/cursors ]] ||
+	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
+chmod -R u=rwX,go=rX -- "$source/icons"
+# Their licence too, with the notice of the drawings that are other projects' and those projects' licences, which every
+# theme of an accent has: the yellow one's.
+[[ -s $source/icons/Tare/LICENSE ]] || fail "$icons has no Tare/LICENSE."
+echo icons/Tare/LICENSE >>"$source/debian/tare-icon-theme.docs"
+for file in NOTICE licenses; do
+	[[ ! -e $source/icons/Tare-yellow/$file ]] || echo "icons/Tare-yellow/$file" >>"$source/debian/tare-icon-theme.docs"
+done
+
+enabled=no
+if [[ $address != *.example.org && -e $source/keyring/tare-archive-keyring.asc ]]; then
+	enabled=yes
+	gpg --homedir "$work/gnupg" --batch --quiet --dearmor <"$source/keyring/tare-archive-keyring.asc" \
+		>"$source/keyring/tare-archive-keyring.gpg" || fail "Unable to read Tare's key."
+	echo 'keyring/tare-archive-keyring.gpg usr/share/keyrings' >>"$source/debian/tare-archive-keyring.install"
+fi
+
+# Tare's logos under the names of desktop-base's debian-logos. The names with text get the mark alone until there is
+# a logo with the name as an SVG, but for the one the login screen shows, which has a picture with the name.
+logos=$source/logos branding=$source/branding
+mkdir -- "$branding/logos" "$branding/emblems"
+for name in logo logo-text logo-text-version; do
+	cp -- "$logos/tare-logo.svg" "$branding/logos/$name.svg"
+	for size in 64 128 256; do
+		cp -- "$logos/tare-logo-$size.png" "$branding/logos/$name-$size.png"
+	done
+done
+cp -- "$logos/tare-boot.png" "$branding/logos/logo-text-version-64.png"
+# The emblems: the mark as it is, in one dark colour, and in white.
+cp -- "$logos/tare-logo.svg" "$branding/emblems/emblem-vendor.svg"
+sed 's/#e5a50a/#241f31/' "$logos/tare-logo.svg" >"$branding/emblems/emblem-vendor-symbolic.svg"
+sed 's/#e5a50a/#ffffff/' "$logos/tare-logo.svg" >"$branding/emblems/emblem-vendor-white.svg"
+for name in emblem-vendor emblem-vendor-symbolic emblem-vendor-white; do
+	for size in 64 128 256; do
+		rsvg-convert -w "$size" -h "$size" -o "$branding/emblems/$name-$size.png" "$branding/emblems/$name.svg" ||
+			fail "Unable to draw $name-$size.png."
+	done
+done
+# The light wallpaper, once there is one: until then the dark one is the light picture too.
+if [[ -e $logos/tare-wallpaper.svg ]]; then
+	sed -i '/^\[org\.gnome\.desktop\.background\]$/,/^$/s|^\(picture-uri=.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' \
+		"$branding/20_tare-branding.gschema.override"
+	sed -i 's|\(<filename>.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' "$branding/tare.xml"
+	echo 'logos/tare-wallpaper.svg usr/share/backgrounds/tare' >>"$source/debian/tare-branding.install"
+fi
+
+while IFS= read -r -d '' file; do
+	sed "s|@ADDRESS@|$address|g; s|@SUITE@|$suite|g; s|@ENABLED@|$enabled|g" "$file" >"${file%.in}"
+done < <(find "$source" -name '*.in' -print0)
+
+{
+	printf 'tare (%s) %s; urgency=medium\n\n' "$version" "$suite"
+	printf '  * Tare %s: https://github.com/tare-OS/tare/releases\n\n' "$version"
+	printf ' -- %s  %s\n' "$(sed -n 's/^Maintainer: //p' "$source/debian/control")" "$(date -u -R -d "@$date")"
+} >"$source/debian/changelog"
+
+# -d: whether dh is there is known already, also when it does not come from a package. dpkg-buildpackage writes the
+# packages beside the source, with a .buildinfo and a .changes that nobody needs.
+if ! (cd -- "$source" && dpkg-buildpackage -b -us -uc -d) >"$work/log" 2>&1; then
+	cat -- "$work/log" >&2
+	fail 'The packages did not build.'
+fi
+mkdir -p -- "$out_dir"
+cp -- "$work"/*.deb "$out_dir/"

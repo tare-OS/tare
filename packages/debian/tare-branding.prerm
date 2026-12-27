@@ -1,0 +1,12 @@
+#!/bin/sh
+# tare-branding, about to be removed: Debian's logos are back, and so is Plymouth's default boot screen where Tare's
+# is the one in use.
+set -e
+
+if [ "$1" = remove ]; then
+	update-alternatives --remove vendor-logos /usr/share/tare/logos
+	"${DPKG_ROOT:-}/usr/libexec/tare/boot-theme" remove ||
+		echo "tare-branding: Tare's boot screen could not be removed" >&2
+fi
+
+#DEBHELPER#

@@ -1,0 +1,209 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Tare
+Source: https://github.com/tare-OS/tare
+
+Files: *
+Copyright: 2026 Miguel Mariz
+License: Expat
+
+Files: extensions/tare-dock@tare-os/*
+Copyright: 2026 NarkAgni
+           2026 Miguel Mariz
+License: GPL-3+
+Comment:
+ Tare Dock, https://github.com/tare-OS/tare-dock, which is Dhruva,
+ https://github.com/narkagni/dhruva, with Tare's changes. The package
+ gnome-shell-extension-tare-dock is a release of it, as its project
+ published it.
+
+Files: extensions/tare-topbar@tare-os/*
+Copyright: 2026 Miguel Mariz
+License: GPL-3+
+Comment:
+ Tare Topbar, https://github.com/tare-OS/tare-topbar, which joins the work of
+ other projects into one extension: the parts below. The package
+ gnome-shell-extension-tare-topbar is a release of it, as its project
+ published it, and has its NOTICE, which says more of each part, in
+ /usr/share/doc/gnome-shell-extension-tare-topbar.
+
+Files: extensions/tare-topbar@tare-os/stylesheet.css
+Copyright: 2026 Miguel Mariz
+           maniacx and contributors
+License: GPL-3+
+Comment:
+ Tare Topbar's own styles, and below them those of Bluetooth Battery Meter,
+ which the build of Tare Topbar adds from src/bluetooth/stylesheet.css.
+
+Files: extensions/tare-topbar@tare-os/locale/*
+Copyright: 2026 Miguel Mariz
+           the translators of the three projects below, each named in the
+           translation files of the project they wrote for
+License: GPL-3+
+Comment:
+ Tare Topbar's own texts, joined with the translations of AppIndicator and
+ KStatusNotifierItem Support (version 2 or later of the licence, used here
+ under version 3), Bluetooth Battery Meter and Hide Top Bar.
+
+Files: extensions/tare-topbar@tare-os/src/tray/*
+       extensions/tare-topbar@tare-os/schemas/org.gnome.shell.extensions.tare-topbar.tray.gschema.xml
+Copyright: the authors listed in src/tray/AUTHORS.md, Jonas Kümmerlin first among them
+License: GPL-2+
+Comment:
+ AppIndicator and KStatusNotifierItem Support,
+ https://github.com/ubuntu/gnome-shell-extension-appindicator. Used in Tare
+ Topbar under version 3 of the licence.
+
+Files: extensions/tare-topbar@tare-os/src/bluetooth/*
+       extensions/tare-topbar@tare-os/schemas/org.gnome.shell.extensions.tare-topbar.bluetooth.gschema.xml
+Copyright: maniacx and contributors
+License: GPL-3+
+Comment:
+ Bluetooth Battery Meter, https://github.com/maniacx/Bluetooth-Battery-Meter.
+ Its files give credit to https://github.com/Deminder/battery-indicator-icon
+ for the drawing of the round battery icon (lib/widgets), and to
+ https://github.com/Genteure for the reading of a device's battery service
+ (lib/devices/gattBas/gattBasDbus.js).
+
+Files: extensions/tare-topbar@tare-os/src/hide/*
+       extensions/tare-topbar@tare-os/schemas/org.gnome.shell.extensions.tare-topbar.hide.gschema.xml
+Copyright: 2020 Thomas Vogt
+           Mathieu Lutfy and contributors
+License: GPL-3+
+Comment:
+ Hide Top Bar, https://gitlab.gnome.org/tuxor1337/hidetopbar.
+
+Files: extensions/tare-topbar@tare-os/src/hide/intellihide.js
+Copyright: 2020 Thomas Vogt
+           the authors of Dash to Dock
+License: GPL-3+
+Comment:
+ A file of Hide Top Bar which says that its code is taken from Dash to Dock,
+ https://github.com/micheleg/dash-to-dock, with only minor changes. Dash to
+ Dock is under version 2 or later of the licence, used here under version 3.
+
+Files: extensions/tare-topbar@tare-os/src/hide/desktopIconsIntegration.js
+Copyright: 2021 Sergio Costas
+License: BSD-1-clause
+Comment:
+ A file of Hide Top Bar that has a licence of its own.
+
+Files: extensions/tare-topbar@tare-os/src/prefs/PrefsWidgets.js
+       extensions/tare-topbar@tare-os/src/prefs/ResetButtons.js
+       extensions/tare-topbar@tare-os/src/prefs/SettingsSignals.js
+       extensions/tare-topbar@tare-os/src/prefs/ShortcutRow.js
+       extensions/tare-topbar@tare-os/src/prefs/AboutPage.js
+Copyright: 2026 NarkAgni
+License: GPL-3+
+Comment:
+ The widgets of the settings window, from Dhruva by way of Tare Dock.
+
+Files: icons/*
+Copyright: 2026 Miguel Mariz
+License: Expat
+Comment:
+ Tare's icons, https://github.com/tare-OS/tare-theme. The package
+ tare-icon-theme is a release of them, as their project published it. All are
+ Tare's own but for the eight drawings below, each of which is another
+ project's app icon with changes; the NOTICE in
+ /usr/share/doc/tare-icon-theme says what was changed in each.
+
+Files: icons/Tare-*/scalable/apps/org.gnome.Epiphany.svg
+Copyright: the Epiphany contributors, who are named in Epiphany's source
+License: GPL-3+
+Comment:
+ The app icon of GNOME Web, https://gitlab.gnome.org/GNOME/epiphany, changed
+ for Tare.
+
+Files: icons/Tare-*/scalable/apps/org.freedesktop.MalcontentControl.svg
+Copyright: 2015-2016 Richard Hughes
+           2015-2016 Red Hat, Inc.
+           2018-2020 Endless Mobile, Inc.
+License: GPL-2+
+Comment:
+ The app icon of Parental Controls,
+ https://gitlab.freedesktop.org/pwithnall/malcontent, changed for Tare.
+
+Files: icons/Tare-*/scalable/apps/libreoffice-writer.svg
+       icons/Tare-*/scalable/apps/libreoffice-calc.svg
+       icons/Tare-*/scalable/apps/libreoffice-impress.svg
+       icons/Tare-*/scalable/apps/libreoffice-draw.svg
+       icons/Tare-*/scalable/apps/libreoffice-math.svg
+       icons/Tare-*/scalable/apps/libreoffice-base.svg
+Copyright: 2000, 2010 Oracle and/or its affiliates
+           LibreOffice contributors and/or their affiliates
+License: MPL-2.0
+Comment:
+ The app icons of LibreOffice, https://git.libreoffice.org/core, changed for
+ Tare. LibreOffice is a trademark of The Document Foundation; Tare is not part
+ of it or endorsed by it.
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation, either version 3 of the License, or (at your option) any later
+ version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation; either version 2 of the License, or (at your option) any later
+ version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in "/usr/share/common-licenses/GPL-2".
+
+License: BSD-1-clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice,
+ this list of conditions and the following disclaimer.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+ LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ POSSIBILITY OF SUCH DAMAGE.
+
+License: MPL-2.0
+ This Source Code Form is subject to the terms of the Mozilla Public License,
+ v. 2.0.
+ .
+ On Debian systems, the complete text of the Mozilla Public License version
+ 2.0 can be found in "/usr/share/common-licenses/MPL-2.0".

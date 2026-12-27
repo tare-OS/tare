@@ -1,0 +1,5 @@
+// Written by Tare (tare-desktop-settings): convert the app catalogue's JPEG XL icons to PNG.
+// It runs after 50appstream's refresh, which unpacks the icons.
+APT::Update::Post-Invoke-Success {
+	"if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi";
+};

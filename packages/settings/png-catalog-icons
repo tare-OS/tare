@@ -1,0 +1,29 @@
+#!/bin/sh
+# Written by Tare (tare-desktop-settings). apt runs it after each update, through /etc/apt/apt.conf.d/60tare-png-catalog-icons,
+# and so does desktop-settings when the package is set up: it converts the app catalogue's JPEG XL icons
+# to PNG, under the same names, because GTK draws nothing for a JPEG XL app icon.
+command -v djxl >/dev/null || exit 0
+is_jxl() {
+	case $(head -c 2 "$1" | od -An -tx1 | tr -d ' \n') in
+	ff0a | 0000) return 0 ;;
+	esac
+	return 1
+}
+# An update replaces a whole folder, so its first icon tells whether the folder is converted. DPKG_ROOT is empty on a
+# real system.
+for dir in "${DPKG_ROOT:-}"/var/lib/swcatalog/icons/*/*/; do
+	set -- "$dir"*.jxl
+	if [ ! -f "$1" ] || ! is_jxl "$1"; then
+		continue
+	fi
+	# shellcheck disable=SC2016 # the inner sh's own variables
+	find "$dir" -maxdepth 1 -name '*.jxl' -type f -print0 |
+		xargs -0 -r -n 16 -P "$(nproc)" sh -c '
+			for file; do
+				if djxl --quiet "$file" "$file.png" >/dev/null 2>&1; then
+					mv -f "$file.png" "$file"
+				else
+					rm -f "$file.png"
+				fi
+			done' sh
+done

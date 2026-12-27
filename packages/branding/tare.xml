@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<!-- Tare's wallpaper among the backgrounds in GNOME's settings. Once logos/ has tare-wallpaper.svg, build.sh puts it
+in filename, the light picture. -->
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Tare</name>
+    <filename>/usr/share/backgrounds/tare/tare-wallpaper-dark.svg</filename>
+    <filename-dark>/usr/share/backgrounds/tare/tare-wallpaper-dark.svg</filename-dark>
+    <options>zoom</options>
+  </wallpaper>
+</wallpapers>

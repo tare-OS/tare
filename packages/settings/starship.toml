@@ -1,0 +1,12 @@
+# Written by Tare (tare-desktop-settings). Starship reads it when you have no ~/.config/starship.toml of your own.
+
+# Show the user name everywhere, not only over SSH.
+[username]
+show_always = true
+
+[hostname]
+disabled = true
+
+# Show the path from home (~/project/src) rather than from the repository's top folder.
+[directory]
+truncate_to_repo = false

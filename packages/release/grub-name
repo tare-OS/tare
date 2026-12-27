@@ -1,0 +1,104 @@
+#!/bin/sh
+# Tare: give GRUB Tare's name where the firmware starts it. With UEFI, GRUB is in a folder of the EFI partition that
+# has the name of its setting GRUB_DISTRIBUTOR, and that is also its name in the firmware's boot menu. The installer
+# puts GRUB in EFI/debian, before Tare's name is there.
+#
+# Usage: grub-name move
+# The package tare-release runs this once, when it is first installed on a computer with UEFI. By then the setting
+# says Tare (/etc/default/grub.d/tare-release.cfg). In this order:
+#   1. grub-install, as GRUB's own package runs it, writes EFI/tare and makes the firmware an entry for it.
+#   2. EFI/tare has to have every file that EFI/debian has, none of them empty: the loader and its menu file.
+#   3. The firmware's first boot entry has to start EFI/tare.
+#   4. Only then are the entries that start EFI/debian on that partition removed, and then EFI/debian itself.
+# Whatever fails in steps 1 to 3, Debian's entry and folder stay and the computer starts as before; the folder also
+# stays when an entry for it cannot be removed. This then says one line and still ends with 0, so that it never
+# stops the package from being set up. With no EFI/debian, or with no grub-install or efibootmgr, there is nothing
+# to move, and it says nothing.
+# Two of GRUB's answers in debconf are read first, because GRUB's own package installs GRUB by them, and this has
+# to do as it does:
+#   grub2/update_nvram: GRUB that was told not to change the firmware's boot entries is left as it is, with that
+#     one line: nothing is installed and nothing removed.
+#   grub2/force_efi_extra_removable: where it is true, GRUB is installed with its copy in EFI/BOOT, the path for
+#     removable disks, as before. Debian's installer turns that on by itself when EFI/BOOT is empty, so it is true
+#     after an install on an empty disk. EFI/BOOT is not moved or removed.
+# An answer that cannot be read counts as the default: change the entries, no copy.
+# The loader is Debian's signed one, which reads its menu file from the folder it was started from.
+# The folders are under DPKG_ROOT, which is empty on a real system; the commands are those of PATH.
+set -e
+
+readonly old=debian new=tare
+readonly efi="${DPKG_ROOT:-}/boot/efi/EFI"
+
+say() {
+	echo "grub-name: $1" >&2
+}
+# stay REASON: end here, with nothing of Debian's taken away. Never called in a subshell, where exit would not end
+# the script.
+stay() {
+	say "GRUB keeps its folder EFI/$old and the firmware's entry for it: $1"
+	exit 0
+}
+
+if [ "$#" -ne 1 ] || [ "$1" != move ]; then
+	say 'usage: grub-name move'
+	exit 2
+fi
+[ -d "$efi/$old" ] || exit 0
+command -v grub-install >/dev/null || exit 0
+command -v efibootmgr >/dev/null || exit 0
+
+# GRUB's answers, from the packages whose script installs GRUB with UEFI. debconf-show only reads: it takes no lock
+# and starts no frontend, so it works from a package script that does not use debconf, also while another does.
+answers=$(debconf-show grub-efi-amd64 grub-efi-ia32 grub-efi-arm64 grub-efi-arm grub-efi-riscv64 grub-efi-loong64 \
+	2>/dev/null) || answers=
+# answer NAME: GRUB's answer to grub2/NAME, or nothing.
+answer() {
+	printf '%s\n' "$answers" | sed -n "/^[* ] grub2\\/$1:/{s/^[^:]*: *//p;q}"
+}
+case $(answer update_nvram) in
+'' | true) ;;
+*)
+	stay "GRUB is set up not to change the firmware's boot entries (grub2/update_nvram), and its own package will use Tare's name at its next update."
+	;;
+esac
+
+# 1. As Debian's own script runs it, but for the platform, which grub-install then takes from the firmware: the
+# name comes from the setting, and the EFI partition is the one at /boot/efi.
+set --
+[ "$(answer force_efi_extra_removable)" != true ] || set -- --force-extra-removable
+newline='
+'
+said=$(grub-install "$@" 2>&1) || stay "grub-install failed (${said##*"$newline"})."
+
+# 2.
+for file in "$efi/$old"/*; do
+	[ -s "$efi/$new/${file##*/}" ] || stay "grub-install left EFI/$new without ${file##*/}."
+done
+
+# 3. efibootmgr prints an entry as: Boot0004* tare<tab>HD(1,GPT,...)/\EFI\tare\shimx64.efi
+tab=$(printf '\t')
+entries=$(efibootmgr 2>/dev/null) || stay "efibootmgr did not list the firmware's boot entries."
+first=$(printf '%s\n' "$entries" | sed -n 's/^BootOrder: \([0-9A-F]\{4\}\).*/\1/p')
+[ -n "$first" ] || stay "efibootmgr did not list the firmware's boot entries."
+loader=$(printf '%s\n' "$entries" | sed -n "s/^Boot$first\\* [^$tab]*$tab//p")
+case $loader in
+'HD('*")/\\EFI\\$new\\"*) partition=${loader%%')'*}')' ;;
+*) stay "the firmware's first boot entry does not start EFI/$new." ;;
+esac
+
+# 4. Another Debian's entry, on another disk, is not one of these.
+numbers=
+while IFS= read -r entry; do
+	case $entry in
+	Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F]?' '*"$tab$partition/\\EFI\\$old\\"*)
+		entry=${entry#Boot}
+		numbers="$numbers ${entry%"${entry#????}"}"
+		;;
+	esac
+done <<EOF
+$entries
+EOF
+for number in $numbers; do
+	efibootmgr -q -b "$number" -B >/dev/null 2>&1 || stay "efibootmgr did not remove the boot entry $number."
+done
+rm -rf -- "${efi:?}/${old:?}" || say "EFI/$old, which the firmware no longer starts, could not be removed."

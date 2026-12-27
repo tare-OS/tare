@@ -1,0 +1,15 @@
+#!/bin/sh
+# Tare: the folder icons of Tare's themes, which are Adwaita's in each accent's colour. They are made from the Adwaita
+# on this computer, when the package is set up and each time Adwaita's icons change (the trigger). Where Adwaita
+# cannot be read, folders keep their blue: that fails no install.
+set -e
+
+case $1 in
+configure | triggered)
+	icons=${DPKG_ROOT:-}/usr/share/icons
+	bash "${DPKG_ROOT:-}/usr/share/tare/icons/folders" "$icons/Adwaita" "$icons" ||
+		echo "tare-icon-theme: Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour" >&2
+	;;
+esac
+
+#DEBHELPER#

@@ -1,0 +1,7 @@
+/* Tare: window buttons set close together */
+windowcontrols {
+  border-spacing: 0;
+}
+windowcontrols > button {
+  margin: 0 1px;
+}

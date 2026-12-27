@@ -1,0 +1,3 @@
+# Written by Tare (tare-desktop-settings): NumLock on. Your own setting wins.
+[org/gnome/desktop/peripherals/keyboard]
+numlock-state=true

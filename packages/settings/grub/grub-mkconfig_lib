@@ -1,0 +1,10 @@
+# shellcheck shell=sh
+# What the scripts in /etc/grub.d read for GRUB's own file of this name, when tare-boot.cfg gives them this folder. It
+# is GRUB's own, with quiet_boot on: 10_linux then leaves "Loading Linux ..." and "Loading initial ramdisk ..." out of
+# the entry that starts by itself, and keeps them in the advanced options. Ubuntu builds its GRUB so, Debian does not,
+# and there is no setting for it.
+pkgdatadir=/usr/share/grub
+# shellcheck source=/dev/null
+. "$pkgdatadir/grub-mkconfig_lib"
+# shellcheck disable=SC2034 # 10_linux reads it
+quiet_boot=1

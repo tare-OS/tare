@@ -1,28 +1,28 @@
 #!/bin/sh
 # Tare: the Debian installer runs this at the end of an install from debian-preseed.cfg (debian-hooks.sh
-# late), as root inside the new system, with linux-toolbox's install.sh beside it in /tmp. Before it installs the
-# software, the installer asks it for GNOME's packages without the apps the toolbox leaves out (debian-hooks.sh
-# packages): debian-late.sh packages.
+# late), as root inside the new system, with the desktop setup, install.sh, beside it in /tmp, and Tare's own
+# packages in /tmp/tare-packages. Before it installs the software, the installer asks it for GNOME's packages
+# without the apps Tare leaves out (debian-hooks.sh packages): debian-late.sh packages.
 set -eu
-toolbox=/usr/local/share/linux-toolbox/install.sh
 # While the installer installs the software, this keeps the apps left out from coming with another package.
 # build-debian-iso.sh asks for the list too, with apt's settings of its own (APT_CONFIG), and the pin among them.
-pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/linux-toolbox-installer.pref}
+pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/tare-installer.pref}
 # From the installer image, the pin that puts the disc's packages before every other source (debian-hooks.sh).
-disc_pin=/etc/apt/preferences.d/linux-toolbox-disc.pref
-# From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the toolbox take
+disc_pin=/etc/apt/preferences.d/tare-disc.pref
+# From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the setup take
 # what they have of them in place of the network (fetch_url).
-if [ -d /tmp/linux-toolbox-downloads ]; then
-	export LINUX_TOOLBOX_DOWNLOADS=/tmp/linux-toolbox-downloads
+if [ -d /tmp/tare-downloads ]; then
+	export TARE_DOWNLOADS=/tmp/tare-downloads
 fi
 
-# The apps of Debian's GNOME that the toolbox leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the toolbox
+# The apps of Debian's GNOME that Tare leaves out: mail, contacts and calendar, the Help app and its
+# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the setup
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
-# the on-screen keyboard, stays too: GNOME Shell depends on it.
+# the on-screen keyboard, stays too: GNOME Shell depends on it. GNOME's own wallpapers are left out with the apps:
+# they are large, and Tare's wallpaper and Debian's are there.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
-leave_out="$leave_out epiphany-browser alacritty"
+leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
@@ -51,7 +51,7 @@ gnome_packages() {
 # when it fails (a package of the list is gone, or one now needs an app left out), there is no list and no pin,
 # the installer installs all of GNOME, and the apps are removed below, at the end.
 # Every other terminal and graphical browser is pinned out with them. Ptyxis comes with the list, after tasksel's
-# own run of apt, and Firefox only with the toolbox: meanwhile a package that recommends any terminal
+# own run of apt, and Firefox only with the setup: meanwhile a package that recommends any terminal
 # (x-terminal-emulator: libfile-desktopentry-perl) or a choice of browsers (the LibreOffice help: firefox-esr |
 # epiphany-browser | konqueror | ...) would get the next one apt finds. Text browsers (www-browser) stay.
 other_apps() {
@@ -77,8 +77,7 @@ fi
 rm -f "$pin"
 
 # Installed whole, the apps come with gnome-core, which apt removes along with them. Everything else gnome-core
-# brings is marked as installed on purpose first, so that apt's autoremove (the toolbox's system upgrade runs it)
-# keeps GNOME. So are the two above.
+# brings is marked as installed on purpose first, so that apt's autoremove keeps GNOME. So are the two above.
 keep=
 for package in $wanted; do
 	if installed "$package"; then
@@ -162,31 +161,28 @@ if [ -n "$formats" ]; then
 		LC_MEASUREMENT="$formats" LC_NAME="$formats" LC_ADDRESS="$formats" LC_TELEPHONE="$formats"
 fi
 
-# Two apps are offered and not installed: VS Code and Claude Desktop. Each gets its maker's signing key and apt
-# source, in the files the toolbox's own items write, so a run of install.sh by hand finds them and adds no second
-# one. Neither repository has an app catalogue, without which Software shows no app of theirs, so each gets one of
-# its own among the system's catalogues in /var/lib, which Software Next reads too. Software names an app's source
-# after its catalogue's origin, so each origin is its repository's address. A catalogue says only what the package
-# says of itself (VS Code's description and AppStream file, without its screenshot, whose address is gone; Claude
-# Desktop's description and launcher), and its icon is the package's own, at 128x128, where Software looks for
-# that origin's icons. Reviews are not the toolbox's: Software asks GNOME's review server (ODRS) for those of the
-# app's ID, as it does for every app. An app whose key cannot be downloaded, or is not its maker's, is left out,
-# and the install goes on.
+# VS Code is offered and not installed. It gets Microsoft's signing key and apt source, and, as that repository has no
+# app catalogue, without which Software shows no app of it, one of its own among the system's catalogues in
+# /usr/share: not in /var/lib/swcatalog, whose icons AppStream empties whenever apt brings a newer catalogue.
+# Software names an app's source after its catalogue's origin, so the origin is the repository's address.
+# The catalogue says only what the package says of itself (its description and AppStream file, without its
+# screenshot, whose address is gone), and its icon is the package's own, at 128x128, where Software looks for that
+# origin's icons. Reviews are not the setup's: Software asks GNOME's review server (ODRS) for those of the app's ID,
+# as it does for every app. When the key cannot be downloaded, or is not Microsoft's, the app is left out, and the
+# install goes on.
 apt_helper=/usr/lib/apt/apt-helper
-catalogs=/var/lib/swcatalog
+catalogs=/usr/share/swcatalog
 microsoft_key=/etc/apt/keyrings/packages.microsoft.asc
-claude_key=/usr/share/keyrings/claude-desktop-archive-keyring.asc
 
-# fetch_key URL FILE [FINGERPRINT]: the key, checked against the fingerprint when one is given.
+# fetch_key URL FILE FINGERPRINT: the key, when it has the fingerprint.
 fetch_key() {
 	[ ! -s "$2" ] || return 0
 	work=$(mktemp -d) || return 1
 	# From the installer image, the key is among its downloads, under the SHA-256 of its address (fetch_url).
-	saved=${LINUX_TOOLBOX_DOWNLOADS:-/nonexistent}/$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)
+	saved=${TARE_DOWNLOADS:-/nonexistent}/$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)
 	if { cp "$saved" "$work/key" 2>/dev/null || "$apt_helper" download-file "$1" "$work/key" >/dev/null 2>&1; } &&
-		[ -s "$work/key" ] &&
-		{ [ -z "${3:-}" ] || gpg --homedir "$work" --with-colons --show-keys "$work/key" 2>/dev/null |
-			awk -F: -v want="$3" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}'; }; then
+		gpg --homedir "$work" --with-colons --show-keys "$work/key" 2>/dev/null |
+		awk -F: -v want="$3" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}'; then
 		install -D -m 644 "$work/key" "$2"
 		rm -rf -- "$work"
 		return 0
@@ -195,20 +191,7 @@ fetch_key() {
 	return 1
 }
 
-# catalog ORIGIN ICON PRINT_ICON: the catalogue of the repository ORIGIN, with the app read from the input, and the
-# app's icon, ICON, from the base64 that PRINT_ICON prints.
-catalog() {
-	mkdir -p "$catalogs/xml" "$catalogs/icons/$1/128x128" &&
-		"$3" | base64 -d >"$catalogs/icons/$1/128x128/$2" &&
-		{
-			printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' "<components version=\"1.0\" origin=\"$1\">"
-			cat
-			echo '</components>'
-		} >"$catalogs/xml/$1.xml"
-}
-
-# The icons, from the packages: VS Code's /usr/share/pixmaps/vscode.png made 128x128, and Claude Desktop's
-# /usr/share/icons/hicolor/128x128/apps/claude-desktop.png.
+# The icon, from the package: its /usr/share/pixmaps/vscode.png made 128x128.
 vscode_icon() {
 	cat <<'ICON'
 iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAp4UlEQVR42u1dCXxTVdY/9yXpCrRAoayl7CCgCIiCgqCOuOACOoIjoqyKMogooh+fON/o
@@ -338,222 +321,6 @@ i3plyiH/AKXtIoo9hGMAqCHC2YPoyQPvHM4bQlsbVuxUevbq1at/M+OMAeAcp3M+JzAGgBid0/T/8D66
 ICON
 }
 
-claude_desktop_icon() {
-	cat <<'ICON'
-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
-ICON
-}
-
 offer_vscode() {
 	command -v gpg >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q gnupg >/dev/null || return 1
 	fetch_key https://packages.microsoft.com/keys/microsoft.asc "$microsoft_key" \
@@ -563,7 +330,11 @@ offer_vscode() {
 		>/etc/apt/sources.list.d/vscode.sources || return 1
 	# Otherwise the package adds a vscode.list of its own when it is installed, the same source twice.
 	echo 'code code/add-microsoft-repo boolean false' | debconf-set-selections || return 1
-	catalog packages.microsoft.com com.microsoft.VSCode.png vscode_icon <<'EOF'
+	mkdir -p "$catalogs/xml" "$catalogs/icons/packages.microsoft.com/128x128" || return 1
+	vscode_icon | base64 -d >"$catalogs/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png" || return 1
+	cat >"$catalogs/xml/packages.microsoft.com.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="packages.microsoft.com">
   <component type="desktop-application">
     <id>com.microsoft.VSCode.desktop</id>
     <pkgname>code</pkgname>
@@ -586,185 +357,320 @@ offer_vscode() {
       <keyword>vscode</keyword>
     </keywords>
   </component>
+</components>
 EOF
 }
 
-offer_claude_desktop() {
-	fetch_key https://downloads.claude.ai/claude-desktop/key.asc "$claude_key" || return 1
-	# Only this machine's architecture: with arm64 listed as well, apt reads that index too, and Software, given
-	# two packages of the one name, shows the app as installed and to be updated.
-	echo "deb [arch=$(dpkg --print-architecture) signed-by=$claude_key] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
-		>/etc/apt/sources.list.d/claude-desktop.list || return 1
-	catalog downloads.claude.ai com.anthropic.Claude.png claude_desktop_icon <<'EOF'
+offer_vscode ||
+	echo 'debian-late: VS Code is not offered in Software: its key, source or catalogue could not be written' >&2
+
+# Tare's own packages (packages/build.sh), which debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from
+# the installer image or from beside the answers: Tare's apt source, the system's name, its logos, boot screen and
+# wallpaper, and the desktop's settings: GNOME's defaults, NumLock and power among them, also at the login screen, the
+# shell's, GRUB's hidden menu, and the script that makes the settings which depend on what is installed. apt installs
+# them from the files, before the setup, and takes what they depend on from the sources the installer left: from the
+# image that is the disc, with a network and without one. No list is updated for it. Whatever goes wrong, the install
+# goes on, with Debian's name and look, and this script ends with an error that says what it was.
+packages=/tmp/tare-packages
+packages_failed=
+
+# install_packages NAME...: all of them, or none. None where a file is missing or cannot be read to its end, and
+# none where the system is another Debian than the one the packages are for. Their codename is the one in
+# tare-release's system name file, and the system's is read before that file takes its place: an install from
+# Debian's own image takes whatever its testing is that day, and the packages would call a later one by this
+# one's name. packages_failed is then what went wrong, in a line, and stays empty otherwise.
+install_packages() {
+	files=
+	for package; do
+		file=$packages/$package.deb
+		if [ ! -s "$file" ]; then
+			packages_failed="Tare's packages are left out: $package.deb is missing"
+			return 0
+		fi
+		if ! dpkg-deb -f "$file" Package >/dev/null 2>&1 || ! dpkg-deb -c "$file" >/dev/null 2>&1; then
+			packages_failed="Tare's packages are left out: $package.deb is damaged"
+			return 0
+		fi
+		files="$files $file"
+	done
+	theirs=$(dpkg-deb --fsys-tarfile "$packages/tare-release.deb" 2>/dev/null | tar -xO ./usr/lib/os-release 2>/dev/null |
+		sed -n 's/^VERSION_CODENAME=//p')
+	ours=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
+	if [ -z "$theirs" ] || [ "$theirs" != "$ours" ]; then
+		packages_failed="Tare's packages are left out: they are for ${theirs:-no Debian by name}, and this system is Debian ${ours:-with no codename}"
+		return 0
+	fi
+	# shellcheck disable=SC2086 # one word per file
+	if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q $files; then
+		missing=
+		for package; do
+			installed "$package" || missing="$missing $package"
+		done
+		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
+	fi
+}
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme
+
+# The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
+# depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,
+# and no copy of it is left here: the package tare-desktop-settings has one, /usr/share/tare/install.sh, to be run
+# again by hand.
+mkdir -p /var/log/tare
+code=0
+HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null || code=$?
+rm -f /tmp/tare-install.sh
+
+# Firefox, which the setup installed from Mozilla's repository, gets a catalogue as VS Code has: that repository
+# has none either, so Software would show Firefox only while it is installed, and not again once it is removed.
+# Only where the setup added the repository. Mozilla's package has a launcher and no AppStream file, so the app's ID
+# is the launcher's name, and the catalogue says what the launcher and the package say; the icon is the package's
+# own, at 128x128.
+firefox_icon() {
+	cat <<'ICON'
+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
+fwAAAABJRU5ErkJggg==
+ICON
+}
+
+offer_firefox() {
+	[ -e /etc/apt/sources.list.d/mozilla.sources ] || return 0
+	mkdir -p "$catalogs/xml" "$catalogs/icons/packages.mozilla.org/128x128" || return 1
+	firefox_icon | base64 -d >"$catalogs/icons/packages.mozilla.org/128x128/firefox.png" || return 1
+	cat >"$catalogs/xml/packages.mozilla.org.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="packages.mozilla.org">
   <component type="desktop-application">
-    <id>com.anthropic.Claude.desktop</id>
-    <pkgname>claude-desktop</pkgname>
-    <name>Claude</name>
-    <summary>Desktop application for Claude.ai</summary>
+    <id>firefox.desktop</id>
+    <pkgname>firefox</pkgname>
+    <name>Firefox</name>
+    <summary>Fast and private browser</summary>
     <description>
-      <p>Desktop application for Claude.ai</p>
+      <p>Mozilla Firefox is a fast and private web browser.</p>
     </description>
-    <developer id="com.anthropic"><name>Anthropic</name></developer>
-    <project_license>LicenseRef-proprietary</project_license>
-    <url type="homepage">https://claude.ai</url>
-    <launchable type="desktop-id">com.anthropic.Claude.desktop</launchable>
-    <icon type="cached" width="128" height="128">com.anthropic.Claude.png</icon>
+    <developer id="org.mozilla"><name>Mozilla</name></developer>
+    <project_license>MPL-2.0</project_license>
+    <url type="homepage">https://www.mozilla.org/firefox/</url>
+    <launchable type="desktop-id">firefox.desktop</launchable>
+    <icon type="cached" width="128" height="128">firefox.png</icon>
     <categories>
-      <category>Utility</category>
-      <category>Development</category>
+      <category>Network</category>
+      <category>WebBrowser</category>
     </categories>
     <keywords>
-      <keyword>AI</keyword>
-      <keyword>Chat</keyword>
-      <keyword>Assistant</keyword>
-      <keyword>Claude</keyword>
-      <keyword>Code</keyword>
-      <keyword>LLM</keyword>
+      <keyword>Internet</keyword>
+      <keyword>WWW</keyword>
+      <keyword>Browser</keyword>
+      <keyword>Web</keyword>
     </keywords>
   </component>
+</components>
 EOF
 }
-
-for app in vscode claude_desktop; do
-	"offer_$app" || echo "debian-late: $app is not offered in Software: its key, source or catalogue could not be written" >&2
-done
-
-# NumLock is on at the login screen and at a first login, where GNOME starts with it off. For every user it is a
-# default beside the toolbox's own, in the system database that the toolbox's image part publishes below, and
-# GNOME goes on remembering the state each user leaves it in. The login screen reads a database of its own, which
-# GDM makes anew from this folder each time it starts. Text consoles and the prompt for a disk's password keep
-# the state the computer starts with.
-numlock='[org/gnome/desktop/peripherals/keyboard]
-numlock-state=true'
-mkdir -p /etc/dconf/db/linux_toolbox.d /etc/dconf/profile
-printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on. Your own setting wins.' "$numlock" \
-	>/etc/dconf/db/linux_toolbox.d/10-numlock
-# Power, beside it: the screen blanks after 15 minutes idle, not GNOME's 5, and the computer does not suspend by
-# itself while plugged in. On battery it still suspends after 15 minutes, GNOME's own default. The login screen
-# does not suspend on mains power either, so a computer left there stays reachable.
-no_ac_suspend='[org/gnome/settings-daemon/plugins/power]
-sleep-inactive-ac-type='"'nothing'"
-printf '%s\n' '# Written by Tare (debian-late.sh): screen blank after 15 minutes, no suspend when plugged in.' \
-	'# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 900' '' "$no_ac_suspend" \
-	>/etc/dconf/db/linux_toolbox.d/20-power
-[ -e /etc/dconf/profile/user ] || echo user-db:user >/etc/dconf/profile/user
-grep -Fqx system-db:linux_toolbox /etc/dconf/profile/user || echo system-db:linux_toolbox >>/etc/dconf/profile/user
-! command -v dconf >/dev/null || dconf update /etc/dconf/db
-if [ -d /usr/share/gdm/dconf ]; then
-	printf '%s\n' '# Written by Tare (debian-late.sh): NumLock on and no suspend when plugged in at the login screen.' \
-		"$numlock" '' "$no_ac_suspend" >/usr/share/gdm/dconf/95-linux-toolbox
-fi
-
-# Tare's boot screen, from the installer image, whose mark debian-hooks.sh put in /tmp: a Plymouth theme of its
-# own, tare, which the toolbox's boot step sets in place of bgrt. It is Plymouth's spinner, with its pictures,
-# and Tare's mark in brass as its watermark: at the foot of the screen under the maker's logo, where the firmware
-# has one, and in the middle of the screen where it has none (a virtual machine, a BIOS). With bgrt, Debian's
-# initramfs hook puts Debian's own logo at the foot, as it does for any such theme with no watermark.png.
-boot_mark=/tmp/linux-toolbox-boot.png
-themes=/usr/share/plymouth/themes
-if [ -s "$boot_mark" ]; then
-	[ -e "$themes/spinner/throbber-0001.png" ] ||
-		DEBIAN_FRONTEND=noninteractive apt-get install -y -q plymouth plymouth-themes >/dev/null || true
-	if [ -e "$themes/spinner/throbber-0001.png" ]; then
-		firmware_logo=false
-		mark_height=.45
-		if [ -e /sys/firmware/acpi/bgrt/image ]; then
-			firmware_logo=true
-			mark_height=.96
-		fi
-		mkdir -p "$themes/tare"
-		cp "$themes"/spinner/*.png "$themes/tare/"
-		install -m 644 "$boot_mark" "$themes/tare/watermark.png"
-		cat >"$themes/tare/tare.plymouth" <<EOF
-# Written by Tare (debian-late.sh): Plymouth's spinner with Tare's mark.
-[Plymouth Theme]
-Name=Tare
-Description=Plymouth's spinner with Tare's mark
-ModuleName=two-step
-
-[two-step]
-Font=Cantarell 12
-TitleFont=Cantarell Light 30
-ImageDir=$themes/tare
-DialogHorizontalAlignment=.5
-DialogVerticalAlignment=.382
-TitleHorizontalAlignment=.5
-TitleVerticalAlignment=.382
-HorizontalAlignment=.5
-VerticalAlignment=.7
-WatermarkHorizontalAlignment=.5
-WatermarkVerticalAlignment=$mark_height
-Transition=none
-TransitionDuration=0.0
-BackgroundStartColor=0x000000
-BackgroundEndColor=0x000000
-ProgressBarBackgroundColor=0x606060
-ProgressBarForegroundColor=0xe5a50a
-DialogClearsFirmwareBackground=true
-MessageBelowAnimation=true
-
-[boot-up]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[shutdown]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[reboot]
-UseEndAnimation=false
-UseFirmwareBackground=$firmware_logo
-
-[updates]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Installing Updates...
-SubTitle=Do not turn off your computer
-
-[system-upgrade]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Upgrading System...
-SubTitle=Do not turn off your computer
-
-[firmware-upgrade]
-SuppressMessages=true
-ProgressBarShowPercentComplete=true
-UseProgressBar=true
-Title=Upgrading Firmware...
-SubTitle=Do not turn off your computer
-EOF
-	fi
-	rm -f "$boot_mark"
-fi
-
-# The toolbox, from its install.sh: its image part, as root. That is the system part of the items below,
-# with their settings (extensions, dock, look, prompt) as the defaults of every user, so nothing is left for a login
-# or the first start to do. The other items, and Git setup, wait for a run of install.sh by hand: VS Code and
-# Claude Desktop among them, or Software Next, which needs the network and cannot install inside the installer.
-items='packages shell prompt firefox libreoffice software gnome extensions look boot'
-install -Dm644 /tmp/linux-toolbox-install.sh "$toolbox"
-rm -f /tmp/linux-toolbox-install.sh
-mkdir -p /var/log/linux-toolbox
-code=0
-HOME=/root LINUX_TOOLBOX_PART=image LINUX_TOOLBOX_ENVIRONMENT=desktop LINUX_TOOLBOX_ITEMS="$items" \
-	bash "$toolbox" >/var/log/linux-toolbox/system.log 2>&1 </dev/null || code=$?
+offer_firefox ||
+	echo 'debian-late: Firefox has no entry in Software'"'"'s catalogue: it could not be written' >&2
 
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
-# updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's, as the
-# installer writes them, with the security updates and the release updates. The installer then switches the
-# disc off as a source.
+# updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's goes in, with the
+# security updates and the release updates, in apt's current format (debian.sources) and with Debian's key
+# named, which the package apt always brings. The installer's own sources.list is left to it: it switches the
+# disc off as a source there, and debian-hooks.sh sources then takes the file away.
 rm -f "$disc_pin"
-if ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
+debian_sources=/etc/apt/sources.list.d/debian.sources
+if [ ! -e "$debian_sources" ] && ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
 	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
 	codename=${codename:-testing}
-	printf '%s\n' '' "deb http://deb.debian.org/debian $codename main non-free-firmware" \
-		"deb http://security.debian.org/debian-security $codename-security main non-free-firmware" \
-		"deb http://deb.debian.org/debian $codename-updates main non-free-firmware" >>/etc/apt/sources.list
+	mkdir -p "${debian_sources%/*}"
+	printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' "Suites: $codename $codename-updates" \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' "Suites: $codename-security" \
+		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+		>"$debian_sources"
+	chmod 644 "$debian_sources"
 fi
 
 rm -f -- "$0"
-# The toolbox's own exit code is the script's.
+# The setup's own exit code is the script's. Tare's packages left out are an error too, and the last thing said.
+if [ -n "$packages_failed" ]; then
+	echo "debian-late: $packages_failed" >&2
+	[ "$code" -ne 0 ] || code=1
+fi
 (exit "$code")

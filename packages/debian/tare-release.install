@@ -1,0 +1,5 @@
+release/os-release usr/lib
+release/issue usr/share/tare
+release/issue.net usr/share/tare
+release/grub-release.cfg usr/share/tare
+release/grub-name usr/libexec/tare

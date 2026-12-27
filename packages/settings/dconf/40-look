@@ -1,0 +1,9 @@
+# Written by Tare (tare-desktop-settings): the defaults of every user, whose own settings win.
+[org/gnome/desktop/wm/preferences]
+button-layout='appmenu:minimize,maximize,close'
+
+[org/gnome/desktop/wm/keybindings]
+show-desktop=['<Super>d']
+
+[org/gnome/desktop/interface]
+accent-color='yellow'
