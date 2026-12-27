@@ -246,7 +246,7 @@ copy=$(mktemp -d -p /dev/shm) &&
   }
 ```
 
-The `!` leaves other subkeys out. gpg asks for the passphrase at the export, the import and `--passwd`, and then for a new one: leave that empty, and confirm it. When the import fails, the rest does not run. After an import that says `secret keys imported: 1`, `--passwd` says `error changing passphrase: No secret key` once. That is about the main key, whose secret is not in the copy, and does no harm.
+The `!` leaves other subkeys out. gpg asks for the passphrase three times: at the export, at the import and at `--passwd`. Then it asks for a new one: leave that empty. It asks once more whether the key is to have no protection: confirm that, or it asks for the new passphrase again. An export that says `No passphrase given - skipped` was given an empty passphrase, and has no key. When the import fails, the rest does not run. After an import that says `secret keys imported: 1`, `--passwd` says `error changing passphrase: No secret key` once. That is about the main key, whose secret is not in the copy, and does no harm.
 
 Whatever gpg said, look at the file:
 
@@ -264,6 +264,20 @@ A good copy shows this. The number can differ, and an RSA key has more `skey` li
 ```
 
 `gnu-dummy` stands for the main key's secret, which is not there. When there is nothing, when `gnu-dummy` is missing, or when a line says `protected`, which is a passphrase, do not use the file: clean up as below and start again.
+
+Then sign with it as GitHub does: from a folder that has only this file's key, with nobody to ask for a passphrase. A copy that still has one fails here with `No pinentry`, as the **Repository** workflow would:
+
+```bash
+try=$(mktemp -d -p /dev/shm) &&
+  gpg --homedir "$try" --batch --quiet --import "$copy/tare-signing-key.asc" &&
+  echo test | gpg --homedir "$try" --batch --quiet --no-tty --pinentry-mode error --clearsign >/dev/null &&
+  echo 'It signs with no passphrase.'
+gpgconf --homedir "${try:?}" --kill all
+gpgconf --homedir "${try:?}" --remove-socketdir
+rm -r "$try"
+```
+
+Go on only when it says `It signs with no passphrase.`
 
 Put it in the secret from the file, never as text in a command:
 
