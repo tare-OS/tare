@@ -23,7 +23,7 @@ Seven Debian packages hold what makes an installed system Tare's. They are built
 
 | Package | What it holds |
 |---|---|
-| `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Until the repository has an address and a key, the source is turned off and the package has no key |
+| `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Built with a placeholder for the address, or with no key, the source is turned off and the package has no key |
 | `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
 | `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the mark as text for fastfetch, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
 | `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
@@ -186,10 +186,10 @@ The first release needs [some things set up](#before-the-first-release).
 
 ### What merging does
 
-Merging creates the tag and publishes ten files:
+Merging creates the tag and publishes thirteen files:
 
 - `tare-amd64.iso` and `tare-amd64.iso.sha256`.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb` and `tare-desktop-settings.deb`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-icon-theme.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
@@ -203,7 +203,7 @@ When one of these fails after the merge, nothing is published. If the cause was 
 
 ### The apt repository
 
-Installed systems update Tare's packages from an apt repository on GitHub Pages. It has the packages of the newest release alone, and an index signed with Tare's key.
+Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
 After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
@@ -213,14 +213,16 @@ The repository signs the files of the release as they are on GitHub. So the sett
 
 ### Before the first release
 
-`packages/repository.conf` still has a placeholder for the repository's address. Until it has a real one and the repository answers there, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
+Tare has done steps 1 to 6 below, but for the merge to `main`. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
+
+Until then, an image can only be tried without a network. apt takes a repository with no index for an error, so on a computer with a network the desktop setup stops at its first step. `make install-test` has no network unless `TARE_TEST_NIC=1` gives it one.
 
 1. Point the domain's `apt` name at `tare-os.github.io` with a CNAME record, and verify the domain in the organization's settings.
 2. In this repository's settings, create the environment `github-pages` and let only the branch `main` deploy to it. Do this before the workflows reach `main`: when a workflow names an environment that is missing, GitHub can make it with no such rule. If it is there already, check its rule.
 3. Under Pages, choose GitHub Actions as the source, set the custom domain and enforce HTTPS.
-4. On a computer that is kept offline, make the main key, which only certifies, and a signing subkey valid for two years.
+4. Make the main key, which only certifies, and a signing subkey valid for two years. Make them on a computer that is kept offline, or in memory (`/dev/shm`) with swap off, and keep the main key off every computer, on USB sticks.
 5. Add the secret `TARE_SIGNING_KEY` to the environment `github-pages`, and not to the repository, where any branch's workflow could read it. It holds [a copy of the signing subkey](#the-copy-of-the-signing-subkey) alone.
-6. Put the public key in `packages/keyring/tare-archive-keyring.asc` and the address in `packages/repository.conf`. In the same pull request, change the tests in `tests/packages.sh` that expect the placeholder, or its Check fails. Merge it to `main`. This writes the public key. Without the fingerprint it would write every key gpg has, and `packages/build.sh` stops at a file with more than one:
+6. Put the public key in `packages/keyring/tare-archive-keyring.asc` and the address in `packages/repository.conf`. `tests/packages.sh` expects that address: change it there too. Merge it to `main`. This writes the public key. Without the fingerprint it would write every key gpg has, and `packages/build.sh` stops at a file with more than one:
 
    ```bash
    gpg --armor --export MAIN_KEY_FINGERPRINT >packages/keyring/tare-archive-keyring.asc

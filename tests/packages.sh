@@ -143,7 +143,7 @@ package_files() {
 	dpkg-deb --fsys-tarfile "$test_dir/packages/$1"_*.deb | tar -t | sed '/\/$/d' | LC_ALL=C sort
 }
 
-# Tare's apt source: turned off, and without a key, until the repository has both an address and a key.
+# Tare's apt source: on, with Tare's key, and turned off without a key where the address or the key is missing.
 test_packages_keyring() {
 	local root="$test_dir/packages-keyring" bad wanted key=/usr/share/keyrings/tare-archive-keyring.gpg
 	local source=etc/apt/sources.list.d/tare.sources
@@ -156,34 +156,36 @@ test_packages_keyring() {
 		"tare-icon-theme_$icons_stand_in+tare0.1.0~test_all.deb" tare-release_0.1.0~test_all.deb) \
 		<(LC_ALL=C ls "$test_dir/packages")
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
-	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.example.org' 'Suites: forky' 'Components: main' \
-		'Architectures: amd64' "Signed-By: $key" 'Enabled: no') "$root/fs/$source"
-	[[ ! -e $root/fs$key ]]
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tareos.dev' 'Suites: forky' 'Components: main' \
+		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/fs/$source"
+	# The key is this tree's, as apt reads it: not armored.
+	mkdir -m 700 "$root/gnupg"
+	cmp <(gpg --homedir "$root/gnupg" --batch --dearmor <packages/keyring/tare-archive-keyring.asc) "$root/fs$key"
 	diff -u <(printf '%s\n' "./$source" ./usr/share/doc/tare-archive-keyring/changelog.gz \
-		./usr/share/doc/tare-archive-keyring/copyright ./usr/share/lintian/overrides/tare-archive-keyring) \
+		./usr/share/doc/tare-archive-keyring/copyright ".$key" ./usr/share/lintian/overrides/tare-archive-keyring) \
 		<(package_files tare-archive-keyring)
 	[[ $(dpkg-deb -f "$test_dir/packages"/tare-archive-keyring_*.deb Architecture) == all ]]
 	# xz, whatever the build machine's default is.
 	ar t "$test_dir/packages"/tare-archive-keyring_*.deb | grep -Fqx data.tar.xz
 
-	# A key alone does not turn the source on while the address is the placeholder. Debian's CD key stands in for Tare's.
+	# A key alone does not turn the source on while the address is a placeholder. Debian's CD key stands in for Tare's.
 	packages_tree "$root/tree"
+	sed -i 's/^address=.*/address=apt.example.org/' "$root/tree/repository.conf"
 	cp installers/debian-cd-key.asc "$root/tree/keyring/tare-archive-keyring.asc"
 	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/key"
 	dpkg-deb -x "$root/key/tare-archive-keyring_0.1.0_all.deb" "$root/key/fs"
 	grep -Fqx 'Enabled: no' "$root/key/fs/$source"
 	[[ ! -e $root/key/fs$key ]]
-	# With an address too, the source is on and the key is there, as apt reads it: not armored.
+	# With an address too, the source is on and the key is there.
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
 	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both"
 	dpkg-deb -x "$root/both/tare-archive-keyring_0.1.0_all.deb" "$root/both/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: forky' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
-	mkdir -m 700 "$root/gnupg"
 	cmp <(gpg --homedir "$root/gnupg" --batch --dearmor <installers/debian-cd-key.asc) "$root/both/fs$key"
 	# A key file that is cut short, that has no key, that has a secret key, alone or after the public one, or that has
 	# a second public key, as an export of all that gpg has, is not packaged: the build stops, also while the address is
-	# the placeholder. The key is one made for this.
+	# a placeholder. The key is one made for this.
 	gpg --homedir "$root/gnupg" --batch --quiet --passphrase '' --quick-gen-key 'Test <test@tare.test>' ed25519 cert 1y \
 		2>/dev/null
 	gpg --homedir "$root/gnupg" --armor --export-secret-keys >"$root/secret.asc"
@@ -205,7 +207,7 @@ test_packages_keyring() {
 		diff -u <(echo "build: keyring/tare-archive-keyring.asc $wanted") "$root/err"
 		[[ ! -e $root/bad ]]
 	done
-	cp packages/repository.conf "$root/tree/repository.conf"
+	sed -i 's/^address=.*/address=apt.example.org/' "$root/tree/repository.conf"
 	cp "$root/secret.asc" "$root/tree/keyring/tare-archive-keyring.asc"
 	if TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/bad" 2>/dev/null; then return 1; fi
 	[[ ! -e $root/bad ]]
@@ -223,8 +225,8 @@ test_packages_keyring() {
 	if PATH="$root/empty" "$BASH" packages/build.sh 0.1.0 "$root/out" 2>"$root/err"; then return 1; fi
 	grep -Fqx 'build: debhelper is required: make setup' "$root/err"
 	[[ ! -e $root/out ]]
-	[[ $(grep -rlF apt.example.org packages installers .github Makefile) == packages/repository.conf ]]
-	pass "Tare's apt source: turned off without an address or a key, on with both, and bad keys and versions refused"
+	[[ $(grep -rlF apt.tareos.dev packages installers .github Makefile) == packages/repository.conf ]]
+	pass "Tare's apt source: on with Tare's address and key, turned off without either, and bad keys and versions refused"
 }
 
 # The tests below run dpkg in a throwaway folder that stands for a system's /. They set fs to it, and tools to the
@@ -2029,11 +2031,11 @@ holds_secret() {
 # The repository: an index that apt takes from the key alone, signed with a secret that goes nowhere else, and the
 # check that comes before a release.
 test_packages_repository() {
-	local root="$test_dir/packages-repository" debs placeholder_debs good short other renewed subkeys secret file time pid
+	local root="$test_dir/packages-repository" debs older_debs good short other renewed subkeys secret file time pid
 	local release hashes secret_hex leaks packages=main/binary-amd64/Packages
 	# Every key here is one made for this test, in a GNUPGHOME of the test's.
 	local -x GNUPGHOME=$root/gnupg HOME=$root/home TMPDIR=$root/tmp
-	debs=$root/debs placeholder_debs=$test_dir/packages release=$root/site/dists/forky/Release
+	debs=$root/debs older_debs=$test_dir/packages release=$root/site/dists/forky/Release
 	mkdir -p "$root/none" "$root/bin" "$root/reversed" "$HOME" "$TMPDIR"
 	mkdir -m 700 "$GNUPGHOME"
 	printf '%s\n' batch quiet 'trust-model always' >"$GNUPGHOME/gpg.conf"
@@ -2071,7 +2073,7 @@ test_packages_repository() {
 		"$root/apt/var/cache/apt/archives/partial"
 	sed "s|^URIs:.*|URIs: file://$root/site|; s|^Signed-By: |&$root/fs|" "$root/fs/etc/apt/sources.list.d/tare.sources" \
 		>"$root/apt/etc/apt/sources.list.d/tare.sources"
-	for file in "$placeholder_debs"/*.deb; do
+	for file in "$older_debs"/*.deb; do
 		printf 'Status: install ok installed\n'
 		dpkg-deb -f "$file"
 		echo
@@ -2125,9 +2127,13 @@ test_packages_repository() {
 	[[ ! -s $root/out ]]
 	keyring_debs "$root/good-debs" "$good"
 	packages/repository.sh verify "$root/site" "$root/good-debs"
-	# It refuses the placeholder, no package, no index, another key's signature, and a key with 60 days left; each
+	# It refuses a placeholder, no package, no index, another key's signature, and a key with 60 days left; each
 	# with one line.
-	refused 'apt.example.org is a placeholder' packages/repository.sh check "$placeholder_debs"
+	mkdir "$root/placeholder-debs"
+	dpkg-deb -R "$debs"/tare-archive-keyring_*.deb "$root/placeholder"
+	sed -i 's/apt\.tare\.test/apt.example.org/' "$root/placeholder/etc/apt/sources.list.d/tare.sources"
+	dpkg-deb --root-owner-group -b "$root/placeholder" "$root/placeholder-debs/tare-archive-keyring.deb" >/dev/null
+	refused 'apt.example.org is a placeholder' packages/repository.sh check "$root/placeholder-debs"
 	refused 'does not have one tare-archive-keyring package' packages/repository.sh check "$root/none"
 	TARE_REPOSITORY_URL=file://$root/missing refused 'Unable to download' packages/repository.sh check "$debs"
 	signed_site "$root/other-site" "$other"
