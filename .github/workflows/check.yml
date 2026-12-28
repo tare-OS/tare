@@ -25,7 +25,7 @@ jobs:
         shell: bash
     steps:
       # First, since the checkout needs git to be a clone, whose date the packages take. The tests build Tare's packages,
-      # from stand-ins for the dock, the top bar and the icons that they zip themselves, sign and read their apt
+      # from stand-ins for the dock, the top bar and the theme that they zip themselves, sign and read their apt
       # repository, and read GNOME's settings with GLib's and dconf's tools.
       - name: Install the package tools
         run: |
@@ -66,11 +66,11 @@ jobs:
       - name: Check them with lintian
         run: lintian --fail-on error "$RUNNER_TEMP"/packages/*.deb
 
-  # A release takes the latest dock, top bar and icons: its pull request, which comes from a branch dev/v, does not
+  # A release takes the latest dock, top bar and theme: its pull request, which comes from a branch dev/v, does not
   # pass while packages/sources.conf pins an older release of one. make pins writes the three, and the push of that
   # starts this again. The token is for GitHub to answer a runner, whose address many share, and can only read.
   pins:
-    name: Latest dock, top bar and icons
+    name: Latest dock, top bar and theme
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5

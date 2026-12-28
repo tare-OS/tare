@@ -29,19 +29,19 @@ Seven Debian packages hold what makes an installed system Tare's. They are built
 | `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
-| `tare-icon-theme` | [Tare's icons and pointer](https://github.com/tare-OS/tare-theme). It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
+| `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme), Tare's icons and pointer. It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
 
 `make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) does the work.
 
 The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
 
-### The dock, the top bar and the icons
+### The dock, the top bar and the theme
 
 [`packages/sources.conf`](../packages/sources.conf) names the release each of the three is made from: its version, and the SHA-256 of its archive. A build downloads the three archives from their projects' releases on GitHub, over HTTPS, and stops at one with another checksum. `make packages` keeps them in `dist/cache/sources`, each under a name with its version, so it downloads each only once. `TARE_SOURCES=DIR` names another folder for `packages/build.sh`.
 
 The build also checks that each zip is the extension and the version it is taken for, and compiles its settings schema, with the defaults that come beside it. Each package depends on the oldest GNOME Shell its extension lists, and on no newest one: GNOME switches an extension off by itself where it does not list the running version. So the image's build stops while Debian testing has a GNOME Shell that the dock or the top bar does not list.
 
-To move to a newer dock, top bar or icons:
+To move to a newer dock, top bar or theme:
 
 1. Release it in its own repository.
 2. Run `make pins`. It writes, for each of the three, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
@@ -49,7 +49,7 @@ To move to a newer dock, top bar or icons:
 
 The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive: the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
 
-Every release of Tare takes the latest three. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar or icons released after the last push is not seen until the next one.
+Every release of Tare takes the latest three. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar or theme released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
@@ -68,7 +68,7 @@ Their tests install them in a folder made for the test, never in your system: `b
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
 
-It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the icons.
+It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the theme.
 
 The netinst image and the packages are kept in `dist/cache` for the next build. A build uses what still matches Debian's signed checksums and downloads the rest, so the image is the same as one built without the cache.
 
@@ -136,7 +136,7 @@ The test asks the new system whether it is Tare's:
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
 - Tare's seven packages, all set up, with none half installed.
 - The desktop setup's log: the last of its five steps ran, and it ended well.
-- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that the icons' package makes.
+- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
@@ -169,7 +169,7 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Take the latest dock, top bar and icons, and commit `packages/sources.conf` if it changed:
+2. Take the latest dock, top bar and theme, and commit `packages/sources.conf` if it changed:
 
    ```bash
    make pins
@@ -198,13 +198,13 @@ The first release needs [some things set up](#before-the-first-release).
 Merging creates the tag and publishes thirteen files:
 
 - `tare-amd64.iso` and `tare-amd64.iso.sha256`.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-icon-theme.deb`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-theme.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
 A release is published only when:
 
-- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar and icons.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar and theme.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
 

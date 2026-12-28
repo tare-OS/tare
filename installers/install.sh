@@ -167,7 +167,7 @@ language_pack() {
 # ---------- Step 1: system packages ----------
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
 # prompt that the shell's settings in tare-desktop-settings start, and Extension Manager, which opens the settings of
-# Tare's dock and top bar. Those two and Tare's icons are packages of Tare's own, which debian-late.sh installs.
+# Tare's dock and top bar. Those two and Tare Theme are packages of Tare's own, which debian-late.sh installs.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
 step_packages() {

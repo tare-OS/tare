@@ -85,14 +85,14 @@ sudo systemctl --global enable gtk3-theme-auto.service
 
 ### Where it is
 
-The program and the service are files of the package `tare-desktop-settings`, in [`packages/settings`](../packages/settings). The package's script makes the rules. The icons are still the desktop setup's, [`installers/install.sh`](../installers/install.sh), in its step "Tare's icons".
+The program and the service are files of the package `tare-desktop-settings`, in [`packages/settings`](../packages/settings). The package's script makes the rules. The icon themes are another package's, `tare-theme`, which is a release of [Tare Theme](https://github.com/tare-OS/tare-theme).
 
 | In this repository | On the computer |
 |---|---|
 | `packages/settings/gtk3-theme-auto` | `/usr/libexec/tare/gtk3-theme-auto`, the program: a POSIX shell script |
 | `packages/settings/gtk3-theme-auto.service` | `/usr/lib/systemd/user/gtk3-theme-auto.service`, enabled for every user but the login screen's when the package is installed |
 | `do_accent` in `packages/settings/desktop-settings`, with `accent-rules.awk` | `/var/lib/tare/gtk3-accent.css` and `gtk3-accent-dark.css`, the rules |
-| `install_icons` in `installers/install.sh` | `/usr/share/icons/Tare-*`, the icon themes |
+| The package `tare-theme`, built by `packages/build.sh` | `/usr/share/icons/Tare-*`, the icon themes |
 
 Before the package, `install.sh` wrote the first three itself, as `theme_program`, `theme_service` and `write_accent_rules`, under `/usr/local` and `/etc`.
 
@@ -106,13 +106,8 @@ The colours in `apply` are the ones GNOME's GTK 4 apps use. If GNOME adds an acc
 
 ### Test it
 
-`bash test test_packages_settings_theme` runs the program against stand-ins for GNOME's settings. `bash test test_setup_tare_icons` checks how the icons are installed. Neither needs a GNOME session.
+`bash test test_packages_settings_theme` runs the program against stand-ins for GNOME's settings. `bash test test_packages_theme` checks how the icons are installed. Neither needs a GNOME session.
 
-### Take a new release of the icons
+### Take a new release of Tare Theme
 
-The icons are in their own repository, [tare-OS/tare-theme](https://github.com/tare-OS/tare-theme). To move to a new release, change two lines in `install.sh`:
-
-- `icons_version`, the version without the `v`
-- `icons_sha256`, the SHA-256 checksum of the release's `tare-theme-VERSION.tar.gz`
-
-`build-debian-iso.sh` reads the same lines and puts that archive on the installer image, so an install from the image does not download it. The version is also in the addresses that `tests/setup.sh` and `tests/iso.sh` expect.
+The icons are in their own repository, [tare-OS/tare-theme](https://github.com/tare-OS/tare-theme), and the package `tare-theme` is made from one of its releases, which [`packages/sources.conf`](../packages/sources.conf) pins. `make pins` writes the latest one there: see [the dock, the top bar and the theme](development.md#the-dock-the-top-bar-and-the-theme).

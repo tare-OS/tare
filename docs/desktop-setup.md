@@ -2,7 +2,7 @@
 
 The desktop setup, [`install.sh`](../installers/install.sh), adds to Debian's GNOME the programs that make it Tare's. The installer runs it at the end of the install, as root and for every account, so the first login finds the desktop ready and has nothing to run.
 
-The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar and Tare's icons are three of those.
+The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar and Tare Theme are three of those.
 
 ## What it sets up
 
@@ -16,7 +16,7 @@ It has five steps:
 | GNOME Software | Flatpak apps from Flathub and FlatPark |
 | Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons for the accounts that are there |
 
-## The dock, the top bar and the icons
+## The dock, the top bar and the theme
 
 Each is a package of its own, made from a release of its project:
 
@@ -24,7 +24,7 @@ Each is a package of its own, made from a release of its project:
 |---|---|
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), the dock, which also keeps GNOME's overview closed when you log in |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar): tray icons, the battery of Bluetooth devices, and a top bar that hides |
-| `tare-icon-theme` | [Tare's icons and pointer](https://github.com/tare-OS/tare-theme), with folders in each accent's colour |
+| `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme): Tare's icons and pointer, with folders in each accent's colour |
 
 Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` recommends the three, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
 
@@ -49,7 +49,7 @@ Its script, `/usr/libexec/tare/desktop-settings`, makes the settings that depend
 | Accent rules | The rules that give GTK 3 apps the accent, read from the GTK 3 that is installed |
 | LibreOffice's launcher | One launcher for all of LibreOffice, with Tare's icon |
 
-dpkg runs the script when the package is set up or updated, and whenever a launcher in `/usr/share/applications` or GTK 3's library changes, or Tare's icons are installed or removed. So an update of LibreOffice or GTK 3 makes its part again. The setup runs it once more as its last step.
+dpkg runs the script when the package is set up or updated, and whenever a launcher in `/usr/share/applications` or GTK 3's library changes, or Tare Theme is installed or removed. So an update of LibreOffice or GTK 3 makes its part again. The setup runs it once more as its last step.
 
 The boot screen itself, the logos and the wallpaper come with another package, `tare-branding`. So does Tare's mark as text, with the defaults that make fastfetch show it, `/etc/xdg/fastfetch/config.jsonc`. A configuration of your own, in `~/.config/fastfetch`, is read in their place.
 
@@ -57,7 +57,7 @@ The boot screen itself, the logos and the wallpaper come with another package, `
 
 Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates. NVIDIA's and Docker's apt repositories are sources as well, with nothing installed from them ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver), [Docker](#rust-and-docker-from-their-makers)).
 
-The dock, the top bar and the icons are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
+The dock, the top bar and the theme are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
 
 ## Rust and Docker from their makers
 

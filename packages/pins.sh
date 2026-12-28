@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar and the icons, which three of Tare's packages are made from,
+# Tare: pin the latest releases of the dock, the top bar and the theme, which three of Tare's packages are made from,
 # or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
@@ -82,7 +82,7 @@ pin() {
 }
 pin dock tare-dock tare-dock@tare-os.zip
 pin topbar tare-topbar tare-topbar@tare-os.zip
-pin icons tare-theme tare-theme-VERSION.tar.gz
+pin theme tare-theme tare-theme-VERSION.tar.gz
 
 if [[ $mode == check ]]; then
 	((${#behind[@]})) || exit 0

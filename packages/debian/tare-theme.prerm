@@ -7,7 +7,7 @@ case $1 in
 remove)
 	root=${DPKG_ROOT:-}
 	list=$(mktemp)
-	dpkg-query --root="${root:-/}" -L tare-icon-theme | sort >"$list"
+	dpkg-query --root="${root:-/}" -L tare-theme | sort >"$list"
 	for theme in "$root"/usr/share/icons/Tare "$root"/usr/share/icons/Tare-*; do
 		[ -d "$theme" ] || continue
 		find "$theme" -type f | sed "s|^$root||" | sort | comm -23 - "$list" | while IFS= read -r file; do

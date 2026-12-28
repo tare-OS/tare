@@ -57,7 +57,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -669,7 +669,7 @@ kept() {
 # A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
 # were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
 # there is to see.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-icon-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -747,7 +747,7 @@ installed_checks() {
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
 	# Tare's dock and top bar, which are packages: the only two extensions that are on, each with its settings schema
-	# compiled, and none left where the setup used to download them to. And the folder icons, which the icons' package
+	# compiled, and none left where the setup used to download them to. And the folder icons, which Tare Theme's package
 	# makes from Adwaita's.
 	check 'the extensions that are on' \
 		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" \
