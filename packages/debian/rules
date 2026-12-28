@@ -2,7 +2,7 @@
 
 # dh also switches the user service of tare-desktop-settings on, for every user (dh_installsystemduser).
 include /usr/share/dpkg/pkg-info.mk
-# The releases the dock, the top bar and the icons are made from: names and values that make reads too.
+# The releases the dock, the top bar and the theme are made from: names and values that make reads too.
 include sources.conf
 
 %:
@@ -16,7 +16,7 @@ override_dh_gencontrol:
 		-Vtare:DockShell=$(call oldest_shell,tare-dock@tare-os)
 	dh_gencontrol -pgnome-shell-extension-tare-topbar -- -v$(topbar_version)+tare$(DEB_VERSION) \
 		-Vtare:TopbarShell=$(call oldest_shell,tare-topbar@tare-os)
-	dh_gencontrol -ptare-icon-theme -- -v$(icons_version)+tare$(DEB_VERSION)
+	dh_gencontrol -ptare-theme -- -v$(theme_version)+tare$(DEB_VERSION)
 	dh_gencontrol --remaining-packages
 
 # xz, which Debian's own packages use: dpkg on Ubuntu, where a release is built, would take zstd.

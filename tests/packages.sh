@@ -4,9 +4,9 @@
 : "${test_dir:?run these with: bash test}"
 
 # Stand-ins for the releases that three of the packages are made from: the dock and the top bar, each a zip as its
-# release has it, and Tare's icons. They are made once for a run, in $test_dir/sources, which is TARE_SOURCES for every
+# release has it, and Tare Theme. They are made once for a run, in $test_dir/sources, which is TARE_SOURCES for every
 # test (the test file sets it): no build of a test downloads anything. These are their versions.
-readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 icons_stand_in=9.3.0
+readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 theme_stand_in=9.3.0
 
 # checksum FILE: its SHA-256.
 checksum() {
@@ -52,13 +52,13 @@ EOF
 	rm -r "$dir"
 }
 
-# icons_archive FILE: a small release of Tare's icons: a theme for the pointer and one for each accent, the table of
+# theme_archive FILE: a small release of Tare Theme: a theme for the pointer and one for each accent, the table of
 # shades, and the script for the folders, folders ADWAITA THEMES, which here makes the teal one alone, from Adwaita's.
 # As in the release, every file is root's and dated 1970, each theme has the licence, and each theme of an accent the
 # notice of the drawings that are other projects' and the folder of their licences, which are long. The pointer's has no
 # index.theme, so that no list of icon themes shows it. With NO_LICENSE set, the pointer's theme, from which the package
 # takes the licence, has none.
-icons_archive() {
+theme_archive() {
 	local dir theme
 	dir=$(mktemp -d -p "$test_dir")
 	for theme in Tare Tare-{blue,teal,green,yellow,orange,red,pink,purple,slate}; do
@@ -95,7 +95,7 @@ EOF
 pins() {
 	printf '%s\n' "dock_version=$dock_stand_in" "dock_sha256=$(checksum "$1/tare-dock-$dock_stand_in.zip")" \
 		"topbar_version=$topbar_stand_in" "topbar_sha256=$(checksum "$1/tare-topbar-$topbar_stand_in.zip")" \
-		"icons_version=$icons_stand_in" "icons_sha256=$(checksum "$1/tare-theme-$icons_stand_in.tar.gz")"
+		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")"
 }
 
 # stand_in_sources: the three, where the run has not made them yet, and beside their folder the sources.conf that pins
@@ -106,7 +106,7 @@ stand_in_sources() {
 	mkdir -p "$dir"
 	extension_zip "$dir/tare-dock-$dock_stand_in.zip" tare-dock tare-dock@tare-os "$dock_stand_in" '["51", "45", "46"]'
 	extension_zip "$dir/tare-topbar-$topbar_stand_in.zip" tare-topbar tare-topbar@tare-os "$topbar_stand_in" '["46", "51"]'
-	icons_archive "$dir/tare-theme-$icons_stand_in.tar.gz"
+	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	pins "$dir" >"$dir.conf"
 }
 
@@ -153,7 +153,7 @@ test_packages_keyring() {
 	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
-		"tare-icon-theme_$icons_stand_in+tare0.1.0~test_all.deb" tare-release_0.1.0~test_all.deb) \
+		tare-release_0.1.0~test_all.deb "tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tareos.dev' 'Suites: forky' 'Components: main' \
@@ -1066,7 +1066,7 @@ test_packages_extensions() {
 	mkdir -p "$root/bin" "$root/web"
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
-	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 icons_version icons_sha256) \
+	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 theme_version theme_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
 	if grep -Evx '#.*|[a-z]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
 	# field NAME FIELD: that field of the built package.
@@ -1125,7 +1125,7 @@ EOF
 	packages_tree "$root/tree"
 	cp "$test_dir/sources/tare-dock-$dock_stand_in.zip" "$root/web/tare-dock@tare-os.zip"
 	cp "$test_dir/sources/tare-topbar-$topbar_stand_in.zip" "$root/web/tare-topbar@tare-os.zip"
-	cp "$test_dir/sources/tare-theme-$icons_stand_in.tar.gz" "$root/web/"
+	cp "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" "$root/web/"
 	# build OUT: a build of that tree, with the archives of $sources and that curl.
 	build() {
 		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$1"
@@ -1134,7 +1134,7 @@ EOF
 	build "$root/next"
 	diff -u <(printf '%s\n' "$address/tare-dock/releases/download/v$dock_stand_in/tare-dock@tare-os.zip" \
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
-		"$address/tare-theme/releases/download/v$icons_stand_in/tare-theme-$icons_stand_in.tar.gz") "$root/asked"
+		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
 	diff -u <(cd "$test_dir/sources" && sha256sum -- *) <(cd "$sources" && sha256sum -- *)
 	build "$root/again"
 	[[ $(wc -l <"$root/asked") == 3 ]]
@@ -1174,7 +1174,7 @@ EOF
 	}
 	# An archive that is there with another checksum than the pinned one is not used, and not replaced either: the
 	# build stops, and the file is as it was.
-	for file in "tare-dock-$dock_stand_in.zip" "tare-theme-$icons_stand_in.tar.gz"; do
+	for file in "tare-dock-$dock_stand_in.zip" "tare-theme-$theme_stand_in.tar.gz"; do
 		fresh
 		echo 'another archive' >"$sources/$file"
 		name=${file%-*}
@@ -1190,7 +1190,7 @@ EOF
 	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-topbar."
 	rm "$root/web/tare-topbar@tare-os.zip"
 	stops "Unable to download $file."
-	diff -u <(printf '%s\n' "tare-dock-$dock_stand_in.zip" "tare-theme-$icons_stand_in.tar.gz") <(ls "$sources")
+	diff -u <(printf '%s\n' "tare-dock-$dock_stand_in.zip" "tare-theme-$theme_stand_in.tar.gz") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
 	file=$sources/tare-dock-$dock_stand_in.zip
 	fresh
@@ -1216,31 +1216,31 @@ EOF
 	pins "$sources" >"$root/tree/sources.conf"
 	stops 'The settings schema of tare-dock@tare-os does not compile.'
 	grep -Fq no-such-key "$root/err"
-	# And an archive that is no release of Tare's icons.
+	# And an archive that is no release of Tare Theme.
 	fresh
-	file=$sources/tare-theme-$icons_stand_in.tar.gz
+	file=$sources/tare-theme-$theme_stand_in.tar.gz
 	tar -czf "$file" -C "$root" bin
 	pins "$sources" >"$root/tree/sources.conf"
-	stops "$file is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
+	stops "$file is not a release of Tare Theme: it has no folders, shades or Tare/cursors."
 	# And a release of them without its licence.
-	NO_LICENSE=1 icons_archive "$file"
+	NO_LICENSE=1 theme_archive "$file"
 	pins "$sources" >"$root/tree/sources.conf"
 	stops "$file has no Tare/LICENSE."
 	pass "The dock and the top bar: packages from the pinned zips, schemas compiled, and any other archive refused"
 }
 
-# Tare's icons as a package: the themes, and the folder icons, which the package makes from the Adwaita that is
+# Tare Theme as a package: the themes, and the folder icons, which the package makes from the Adwaita that is
 # installed, makes again when Adwaita changes, and takes away with itself. The desktop's settings have Tare's icons
 # as the default only while they are installed, in whichever order the two packages come.
-test_packages_icons() {
+test_packages_theme() {
 	local root="$test_dir/packages-icons" fs tools icons settings name before topbar=extensions/tare-topbar@tare-os
 	local folder=usr/share/icons/Tare-teal/scalable/places/folder.svg defaults=etc/dconf/db/tare.d/46-icons
 	mkdir -p "$root"
 	setup_system "$root"
 	build_packages
-	icons=$test_dir/packages/tare-icon-theme_$icons_stand_in+tare0.1.0~test_all.deb
+	icons=$test_dir/packages/tare-theme_$theme_stand_in+tare0.1.0~test_all.deb
 	settings=$test_dir/packages/tare-desktop-settings_0.1.0~test_all.deb
-	[[ $(dpkg-deb -f "$icons" Version) == "$icons_stand_in+tare0.1.0~test" && $(dpkg-deb -f "$icons" Architecture) == all ]]
+	[[ $(dpkg-deb -f "$icons" Version) == "$theme_stand_in+tare0.1.0~test" && $(dpkg-deb -f "$icons" Architecture) == all ]]
 	[[ -z $(dpkg-deb -f "$icons" Depends) && $(dpkg-deb -f "$icons" Recommends) == adwaita-icon-theme ]]
 	# No file has the date of the release's archive, 1970, which Debian's checks refuse in a package.
 	if dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep ' 1970-'; then return 1; fi
@@ -1248,7 +1248,7 @@ test_packages_icons() {
 	# notice and the licences of the drawings that are other projects', compressed as long ones are, and nothing else.
 	# The copyright file, which is the same in all of Tare's packages, has a part for the dock, the top bar and each
 	# project in it, the icons and each of those drawings, and the text of every licence that a part names.
-	dpkg-deb --fsys-tarfile "$icons" | tar -xO ./usr/share/doc/tare-icon-theme/copyright >"$root/copyright"
+	dpkg-deb --fsys-tarfile "$icons" | tar -xO ./usr/share/doc/tare-theme/copyright >"$root/copyright"
 	for name in 'extensions/tare-dock@tare-os/*' "$topbar/"{'*',stylesheet.css,'locale/*','src/tray/*'} \
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
@@ -1263,14 +1263,14 @@ test_packages_icons() {
 	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
 		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
-	[[ $(package_files tare-icon-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
-	package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
-	if package_files tare-icon-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
+	[[ $(package_files tare-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
+	package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
+	if package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
 	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
-	diff -u <(printf '%s\n' ./usr/share/doc/tare-icon-theme/LICENSE ./usr/share/doc/tare-icon-theme/NOTICE \
-		./usr/share/doc/tare-icon-theme/changelog.gz ./usr/share/doc/tare-icon-theme/copyright \
-		./usr/share/doc/tare-icon-theme/licenses/GPL-3.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
-		<(package_files tare-icon-theme | grep -v '^\./usr/share/icons/Tare\(-[a-z]*\)\?/')
+	diff -u <(printf '%s\n' ./usr/share/doc/tare-theme/LICENSE ./usr/share/doc/tare-theme/NOTICE \
+		./usr/share/doc/tare-theme/changelog.gz ./usr/share/doc/tare-theme/copyright \
+		./usr/share/doc/tare-theme/licenses/GPL-3.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
+		<(package_files tare-theme | grep -v '^\./usr/share/icons/Tare\(-[a-z]*\)\?/')
 
 	fs=$root/dpkg tools=$root/tools
 	export MOCK=$root
@@ -1303,9 +1303,9 @@ test_packages_icons() {
 
 	# Without Adwaita there is nothing to make the folders from: the package is installed all the same, and says so.
 	dpkg_in -i "$icons"
-	diff -u <(echo "tare-icon-theme: Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour") \
+	diff -u <(echo "tare-theme: Adwaita's folder icons could not be read: folders keep their blue whatever the accent colour") \
 		"$fs.err"
-	[[ $(installed tare-icon-theme) == "install ok installed $icons_stand_in+tare0.1.0~test" ]]
+	[[ $(installed tare-theme) == "install ok installed $theme_stand_in+tare0.1.0~test" ]]
 	[[ ! -e $fs/$folder && -s $fs/usr/share/icons/Tare-teal/index.theme && -s $fs/usr/share/tare/icons/folders ]]
 	# Adwaita comes, and changes: the folders are made of it each time, without a word.
 	dpkg_in -i "$root/adwaita-icon-theme_1-blue.deb"
@@ -1320,7 +1320,7 @@ test_packages_icons() {
 	audited
 	[[ $(<"$fs/$folder") == 'teal, not navy' ]]
 	# Removed: the folders it made go with it, and Adwaita's stay.
-	dpkg_in -r tare-icon-theme
+	dpkg_in -r tare-theme
 	audited
 	[[ -z $(find "$fs/usr/share/icons" -name 'Tare*') && ! -e $fs/usr/share/tare ]]
 	[[ $(<"$fs/usr/share/icons/Adwaita/scalable/places/folder.svg") == navy ]]
@@ -1334,7 +1334,7 @@ test_packages_icons() {
 	audited
 	diff -u <(printf '%s\n' '[org/gnome/desktop/interface]' "icon-theme='Tare-yellow'" "cursor-theme='Tare'") \
 		<(tail -n +2 "$fs/$defaults")
-	dpkg_in -r tare-icon-theme
+	dpkg_in -r tare-theme
 	audited
 	[[ ! -e $fs/$defaults && $(installed tare-desktop-settings) == 'install ok installed 0.1.0~test' ]]
 	# The other order, and both in one run of dpkg: the same.
@@ -1343,15 +1343,15 @@ test_packages_icons() {
 	dpkg_in -i "$settings"
 	audited
 	[[ -s $fs/$defaults && $(<"$fs/$folder") == 'teal, not navy' ]]
-	dpkg_in -P tare-desktop-settings tare-icon-theme
+	dpkg_in -P tare-desktop-settings tare-theme
 	dpkg_in -i "$settings" "$icons"
 	audited
 	[[ -s $fs/$defaults && $(<"$fs/$folder") == 'teal, not navy' ]]
 	# All purged, the system is as it was.
-	dpkg_in -P tare-desktop-settings tare-icon-theme adwaita-icon-theme
+	dpkg_in -P tare-desktop-settings tare-theme adwaita-icon-theme
 	audited
 	diff -u <(printf '%s\n' "$before") <(cd "$fs" && find . ! -path './var/lib/dpkg*' | LC_ALL=C sort)
-	pass "Tare's icons: the themes, folders made from Adwaita and gone with the package, and the default only while installed"
+	pass "Tare Theme: the themes, folders made from Adwaita and gone with the package, and the default only while installed"
 }
 
 # systemd_stand_in DIR: deb-systemd-helper for PATH, in DIR: Debian's own, which makes the links of a service that is
@@ -1381,8 +1381,8 @@ test_packages_settings_files() {
 	dpkg-deb -x "$settings" "$fs"
 	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
 	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
-	# The dock, the top bar and the icons come with it, and each of them can be taken away again.
-	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-icon-theme' ]]
+	# The dock, the top bar and the theme come with it, and each of them can be taken away again.
+	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme' ]]
 	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-png-catalog-icons ./etc/dconf/db/tare.d/10-numlock \
 		./etc/dconf/db/tare.d/20-power ./etc/dconf/db/tare.d/30-extensions ./etc/dconf/db/tare.d/40-look \
 		./etc/default/grub.d/tare-boot.cfg ./etc/skel/.config/gtk-4.0/gtk.css "./$service" \
@@ -1537,7 +1537,7 @@ test_packages_settings_script() {
 		(cd "$fs" && find . -printf '%p %i %T@\n' | LC_ALL=C sort)
 	}
 	system "$fs"
-	tar -xzf "$test_dir/sources/tare-theme-$icons_stand_in.tar.gz" -C "$fs/usr/share/icons"
+	tar -xzf "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" -C "$fs/usr/share/icons"
 	mkdir -p "$fs/var/lib/swcatalog/icons/debian/64x64"
 	printf '\xff\x0a one' >"$fs/var/lib/swcatalog/icons/debian/64x64/one.jxl"
 	(cd "$fs" && find . | LC_ALL=C sort) >"$root/before"
@@ -1700,7 +1700,7 @@ test_packages_settings_script() {
 		"$fs/usr/local/share" "$fs/boot/grub"
 	echo menu >"$fs/boot/grub/grub.cfg"
 	echo '# Debian' >"$fs/etc/bash.bashrc"
-	tar -xzf "$test_dir/sources/tare-theme-$icons_stand_in.tar.gz" -C "$fs/usr/share/icons"
+	tar -xzf "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" -C "$fs/usr/share/icons"
 	mkdir -p "$root/depends/DEBIAN" "$root/depends/etc" "$root/depends/usr/share"
 	printf '%s\n' 'Package: depends' 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
 		"Provides: $(dpkg-deb -f "$settings" Depends)" 'Description: stands in for what the settings depend on' \
@@ -1854,7 +1854,7 @@ test_packages_settings_theme() {
 	echo '/* the light rules */' >"$accent/gtk3-accent.css"
 	echo '/* the dark rules */' >"$accent/gtk3-accent-dark.css"
 	# Tare's icons, a theme for each accent, as the setup puts them there.
-	tar -xzf "$test_dir/sources/tare-theme-$icons_stand_in.tar.gz" -C "$root/fs/usr/share/icons"
+	tar -xzf "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" -C "$root/fs/usr/share/icons"
 	# With GNOME's own blue it writes nothing. With another accent it writes the colour beside your gtk.css for
 	# GTK 3, which gets one line in front of what it has; the rules are the dark ones in dark style. Back on blue, the
 	# colour goes and the line stays. A change of the accent or the style is taken, and one of another setting is not.
@@ -1950,6 +1950,126 @@ test_packages_settings_catalog() {
 	MOCK="$root" DPKG_ROOT="$root/fs" PATH="$root/bin:$PATH" sh packages/settings/png-catalog-icons
 	[[ $(wc -l <"$root/djxl") == 2 ]]
 	pass "The desktop's settings: the app catalogue's icons as PNG"
+}
+
+# The pins: make pins writes in sources.conf the latest release of the dock, the top bar and the theme, each with the
+# SHA-256 that GitHub gives for its archive, and its check, which a release's pull request has to pass, stops at an
+# older pin. Neither downloads an archive, and a release that either cannot take leaves the file as it was. GitHub is
+# a curl of the test's, which answers for each project with the file of its name in web.
+test_packages_pins() {
+	local root="$test_dir/packages-pins" api=https://api.github.com/repos/tare-OS conf token='' before
+	local new_dock new_topbar new_theme other
+	mkdir -p "$root/bin" "$root/web"
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$MOCK/asked"
+for address; do
+	[ "$address" != @- ] || cat >"$MOCK/header"
+done
+name=${address%/releases/latest}
+cat "$MOCK/web/${name##*/}.json" 2>/dev/null
+EOF
+	chmod +x "$root/bin/curl"
+	packages_tree "$root/tree"
+	conf=$root/tree/sources.conf
+	# With a comment, as the real file has.
+	{
+		echo '# The releases.'
+		cat "$test_dir/sources.conf"
+	} >"$conf"
+	# shellcheck source=packages/sources.conf
+	. "$conf"
+	new_dock=$(printf '%064d' 1) new_topbar=$(printf '%064d' 2) new_theme=$(printf '%064d' 3) other=$(printf '%064d' 4)
+	# release NAME TAG ARCHIVE SHA256: what GitHub says of the latest release of NAME, which has another file too.
+	release() {
+		jq -n --arg tag "$2" --arg archive "$3" --arg sha "$4" '{tag_name: $tag, assets: [
+			{name: "notes.txt", digest: ("sha256:" + ("f" * 64))}, {name: $archive, digest: ("sha256:" + $sha)}]}' \
+			>"$root/web/$1.json"
+	}
+	# run [check]: the script for that tree, with that curl, and with the token $token where there is one.
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_PACKAGES_DIR=$root/tree GH_TOKEN=$token packages/pins.sh "$@"
+	}
+	# The dock is its latest release, and the top bar and the theme are not.
+	release tare-dock "v$dock_stand_in" tare-dock@tare-os.zip "$dock_sha256"
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$new_topbar"
+	release tare-theme v9.4.0 tare-theme-9.4.0.tar.gz "$new_theme"
+	before=$(<"$conf")
+	# The check says which, and writes nothing.
+	if run check >"$root/out" 2>"$root/err"; then return 1; fi
+	diff -u <(printf 'pins: %s\n' "tare-topbar is pinned at $topbar_stand_in, and its latest release is 9.2.1." \
+		"tare-theme is pinned at $theme_stand_in, and its latest release is 9.4.0." \
+		'packages/sources.conf does not pin the latest releases: make pins') "$root/err"
+	[[ ! -s $root/out && $(<"$conf") == "$before" ]]
+	# It asks GitHub of each, once, and without a token it sends no header from its input.
+	diff -u <(printf "$api/%s/releases/latest\n" tare-dock tare-topbar tare-theme) <(sed 's/.* //' "$root/asked")
+	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
+	# Without check it writes the two, says so, and leaves the rest of the file.
+	run >"$root/out" 2>"$root/err"
+	diff -u <(printf '%s\n' "tare-topbar: $topbar_stand_in to 9.2.1" "tare-theme: $theme_stand_in to 9.4.0") "$root/out"
+	[[ ! -s $root/err ]]
+	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
+		topbar_version=9.2.1 "topbar_sha256=$new_topbar" theme_version=9.4.0 "theme_sha256=$new_theme") "$conf"
+	# Then the check passes, and a second run has nothing to write.
+	run check >"$root/out" 2>"$root/err"
+	[[ ! -s $root/out && ! -s $root/err ]]
+	before=$(<"$conf")
+	run >"$root/out" 2>"$root/err"
+	diff -u <(echo 'packages/sources.conf pins the latest releases already.') "$root/out"
+	[[ ! -s $root/err && $(<"$conf") == "$before" ]]
+
+	# A token goes to curl on its input, and never as an argument, which every user of the computer can read.
+	rm "$root/asked"
+	token='secret-of-the-test'
+	run check
+	token=''
+	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 3 ]]
+	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
+
+	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
+	# the file stays as it was.
+	stopped() {
+		local message=$1 before
+		shift
+		before=$(<"$conf")
+		if run "$@" >"$root/out" 2>"$root/err"; then return 1; fi
+		diff -u <(echo "pins: $message") <(tail -n 1 "$root/err")
+		[[ ! -s $root/out && $(<"$conf") == "$before" ]]
+	}
+	stops() {
+		stopped "$1"
+		stopped "$1" check
+	}
+	# No answer for the last of the three: the newer dock, which comes first, is not written either.
+	release tare-dock v9.1.1 tare-dock@tare-os.zip "$new_dock"
+	mv "$root/web/tare-theme.json" "$root/kept.json"
+	stops 'Unable to read the latest release of tare-theme.'
+	# An answer that is not GitHub's.
+	echo 'not JSON' >"$root/web/tare-theme.json"
+	stops 'Unable to read the latest release of tare-theme.'
+	# A tag that is no version.
+	release tare-theme nightly tare-theme-9.4.0.tar.gz "$new_theme"
+	stops "The latest release of tare-theme has the tag 'nightly', which is not a version such as v1.2.0."
+	# A release without its archive, here with the one of the version before, and one whose archive has no SHA-256.
+	release tare-theme v9.5.0 tare-theme-9.4.0.tar.gz "$new_theme"
+	stops 'GitHub gives no SHA-256 for tare-theme-9.5.0.tar.gz of tare-theme 9.5.0.'
+	release tare-theme v9.5.0 tare-theme-9.5.0.tar.gz ''
+	stops 'GitHub gives no SHA-256 for tare-theme-9.5.0.tar.gz of tare-theme 9.5.0.'
+	mv "$root/kept.json" "$root/web/tare-theme.json"
+	# The pinned version with another archive than the pinned one: a release's archive does not change.
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$other"
+	stops "tare-topbar 9.2.1 is pinned with another SHA-256 than GitHub gives for tare-topbar@tare-os.zip."
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$new_topbar"
+	# A file that does not pin one of the three.
+	sed -i '/^theme_/d' "$conf"
+	stops 'packages/sources.conf does not pin tare-theme.'
+
+	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
+	make -n pins | grep -Fqx packages/pins.sh
+	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/check.yml
+	grep -Fqx '        run: packages/pins.sh check' .github/workflows/check.yml
+	pass "The pins: the latest dock, top bar and theme written by make pins, and a release stopped at an older one"
 }
 
 # apt_in DIR ARGUMENT...: apt on the system in DIR, which apt.conf there describes, and with none of this computer's
@@ -2094,8 +2214,8 @@ test_packages_repository() {
 		"dists/forky/$packages.gz" "pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
 		"pool/main/gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.1_all.deb" \
 		pool/main/tare-archive-keyring_0.1.1_all.deb pool/main/tare-branding_0.1.1_all.deb \
-		pool/main/tare-desktop-settings_0.1.1_all.deb "pool/main/tare-icon-theme_$icons_stand_in+tare0.1.1_all.deb" \
-		pool/main/tare-release_0.1.1_all.deb) \
+		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-release_0.1.1_all.deb \
+		"pool/main/tare-theme_$theme_stand_in+tare0.1.1_all.deb") \
 		<(find "$root/site" -type f -printf '%P\n' | LC_ALL=C sort)
 	diff -u <(printf '%s\n' 'Architectures: amd64' 'Codename: forky' 'Components: main' 'Label: Tare' 'Origin: Tare' \
 		'Suite: forky') <(grep '^[A-Z][a-z-]*: ' "$release" | grep -v '^Date: ' | LC_ALL=C sort)
@@ -2112,7 +2232,7 @@ test_packages_repository() {
 	apt_in "$root/apt" update >/dev/null
 	apt_in "$root/apt" list --upgradable >"$root/upgradable"
 	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 4 ]]
-	[[ $(grep -c '^\(gnome-shell-extension-tare-[a-z]*\|tare-icon-theme\)/.* 9\.[123]\.0+tare0\.1\.1 ' "$root/upgradable") == 3 ]]
+	[[ $(grep -c '^\(gnome-shell-extension-tare-[a-z]*\|tare-theme\)/.* 9\.[123]\.0+tare0\.1\.1 ' "$root/upgradable") == 3 ]]
 	# The same packages, whatever order their folder has them in, give the same index but for its date.
 	for file in $(cd "$debs" && ls -r); do
 		cp "$debs/$file" "$root/reversed/"

@@ -2,7 +2,7 @@
 
 Status: approved by the owner on 2026-12-22.
 
-A second design, [the dock, the top bar and the icons as packages](packages-extensions-design.md), added three packages to the four of this one, and took the extensions and the icons out of the desktop setup.
+A second design, [the dock, the top bar and the theme as packages](packages-extensions-design.md), added three packages to the four of this one, and took the extensions and the theme out of the desktop setup.
 
 `apt.example.org` stands for the package address everywhere below. The domain was bought afterwards: the address is `apt.tareos.dev`.
 
@@ -202,7 +202,7 @@ Removing it takes away what the script made and the two lines; the links go with
 ### The key
 
 - The main key is made and kept offline by the owner, and is used only to certify. A signing subkey, valid for two years, is the only secret GitHub has.
-- The subkey is a secret of the `github-pages` environment, which only `main` may use. A merged pull request's run counts as `main`, and a run for an open one does not.
+- The subkey is a secret of the `github-pages` environment, which only `main` may use. A pull request's run is not one of `main`, merged or open: the first release showed that. So the release starts the publishing workflow on `main` and waits for it, and does not call it.
 - The release stops when the valid signing subkey that ends last, read from the package's public key alone, has less than 90 days left, and it takes a live index signed by any valid signing subkey of that key. Renewing moves the subkey's end date, as `SECURITY.md` describes, and the renewed key has to reach computers through `tare-archive-keyring` before the old date.
 - Whoever gets the subkey can run code as root on every Tare computer. `SECURITY.md` says how to revoke it.
 

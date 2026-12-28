@@ -29,24 +29,27 @@ Seven Debian packages hold what makes an installed system Tare's. They are built
 | `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
-| `tare-icon-theme` | [Tare's icons and pointer](https://github.com/tare-OS/tare-theme). It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
+| `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme), Tare's icons and pointer. It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
 
 `make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) does the work.
 
 The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
 
-### The dock, the top bar and the icons
+### The dock, the top bar and the theme
 
 [`packages/sources.conf`](../packages/sources.conf) names the release each of the three is made from: its version, and the SHA-256 of its archive. A build downloads the three archives from their projects' releases on GitHub, over HTTPS, and stops at one with another checksum. `make packages` keeps them in `dist/cache/sources`, each under a name with its version, so it downloads each only once. `TARE_SOURCES=DIR` names another folder for `packages/build.sh`.
 
 The build also checks that each zip is the extension and the version it is taken for, and compiles its settings schema, with the defaults that come beside it. Each package depends on the oldest GNOME Shell its extension lists, and on no newest one: GNOME switches an extension off by itself where it does not list the running version. So the image's build stops while Debian testing has a GNOME Shell that the dock or the top bar does not list.
 
-To move to a newer dock, top bar or icons:
+To move to a newer dock, top bar or theme:
 
 1. Release it in its own repository.
-2. Download the release's archive and take its checksum, with `sha256sum`.
-3. Write the version and the checksum in its two lines of `packages/sources.conf`.
-4. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
+2. Run `make pins`. It writes, for each of the three, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
+
+The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive: the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
+
+Every release of Tare takes the latest three. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar or theme released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
@@ -65,7 +68,7 @@ Their tests install them in a folder made for the test, never in your system: `b
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
 
-It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the icons.
+It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the theme.
 
 The netinst image and the packages are kept in `dist/cache` for the next build. A build uses what still matches Debian's signed checksums and downloads the rest, so the image is the same as one built without the cache.
 
@@ -133,7 +136,7 @@ The test asks the new system whether it is Tare's:
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
 - Tare's seven packages, all set up, with none half installed.
 - The desktop setup's log: the last of its five steps ran, and it ended well.
-- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that the icons' package makes.
+- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
@@ -166,15 +169,21 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Commit your changes, then open the pull request:
+2. Take the latest dock, top bar and theme, and commit `packages/sources.conf` if it changed:
+
+   ```bash
+   make pins
+   ```
+
+3. Commit your changes, then open the pull request:
 
    ```bash
    make open-pr
    ```
 
-3. Run the **Image** workflow on the branch and look at the pictures. Every build takes that day's Debian testing, so an image can fail, or outgrow the 2 GiB GitHub takes, with no change here.
+4. Run the **Image** workflow on the branch and look at the pictures. Every build takes that day's Debian testing, so an image can fail, or outgrow the 2 GiB GitHub takes, with no change here.
 
-4. Merge the pull request:
+5. Merge the pull request:
 
    ```bash
    make merge-release
@@ -189,13 +198,13 @@ The first release needs [some things set up](#before-the-first-release).
 Merging creates the tag and publishes thirteen files:
 
 - `tare-amd64.iso` and `tare-amd64.iso.sha256`.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-icon-theme.deb`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-theme.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
 A release is published only when:
 
-- The pull request's Check workflow passed.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar and theme.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
 
@@ -205,7 +214,7 @@ When one of these fails after the merge, nothing is published. If the cause was 
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow calls the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml). It downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 
@@ -213,7 +222,7 @@ The repository signs the files of the release as they are on GitHub. So the sett
 
 ### Before the first release
 
-Tare has done steps 1 to 6 below, but for the merge to `main`. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
+Tare did these steps for `v0.1.0`. They are kept for a repository at a new address, or one made anew. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.
 
 Until then, an image can only be tried without a network. apt takes a repository with no index for an error, so on a computer with a network the desktop setup stops at its first step. `make install-test` has no network unless `TARE_TEST_NIC=1` gives it one.
 
@@ -246,7 +255,7 @@ copy=$(mktemp -d -p /dev/shm) &&
   }
 ```
 
-The `!` leaves other subkeys out. gpg asks for the passphrase at the export, the import and `--passwd`, and then for a new one: leave that empty, and confirm it. When the import fails, the rest does not run. After an import that says `secret keys imported: 1`, `--passwd` says `error changing passphrase: No secret key` once. That is about the main key, whose secret is not in the copy, and does no harm.
+The `!` leaves other subkeys out. gpg asks for the passphrase three times: at the export, at the import and at `--passwd`. Then it asks for a new one: leave that empty. It asks once more whether the key is to have no protection: confirm that, or it asks for the new passphrase again. An export that says `No passphrase given - skipped` was given an empty passphrase, and has no key. When the import fails, the rest does not run. After an import that says `secret keys imported: 1`, `--passwd` says `error changing passphrase: No secret key` once. That is about the main key, whose secret is not in the copy, and does no harm.
 
 Whatever gpg said, look at the file:
 
@@ -264,6 +273,20 @@ A good copy shows this. The number can differ, and an RSA key has more `skey` li
 ```
 
 `gnu-dummy` stands for the main key's secret, which is not there. When there is nothing, when `gnu-dummy` is missing, or when a line says `protected`, which is a passphrase, do not use the file: clean up as below and start again.
+
+Then sign with it as GitHub does: from a folder that has only this file's key, with nobody to ask for a passphrase. A copy that still has one fails here with `No pinentry`, as the **Repository** workflow would:
+
+```bash
+try=$(mktemp -d -p /dev/shm) &&
+  gpg --homedir "$try" --batch --quiet --import "$copy/tare-signing-key.asc" &&
+  echo test | gpg --homedir "$try" --batch --quiet --no-tty --pinentry-mode error --clearsign >/dev/null &&
+  echo 'It signs with no passphrase.'
+gpgconf --homedir "${try:?}" --kill all
+gpgconf --homedir "${try:?}" --remove-socketdir
+rm -r "$try"
+```
+
+Go on only when it says `It signs with no passphrase.`
 
 Put it in the secret from the file, never as text in a command:
 

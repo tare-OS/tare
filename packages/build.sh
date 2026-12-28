@@ -63,7 +63,7 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar and the icons: each the release that sources.conf pins, by the SHA-256 of its archive. take
+# The dock, the top bar and the theme: each the release that sources.conf pins, by the SHA-256 of its archive. take
 # NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its version, and
 # downloaded only where it is not there. One that is there with another checksum stops the build, and stays as it is.
 # shellcheck source=sources.conf
@@ -114,21 +114,21 @@ extension() {
 }
 extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
 extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
-# The icons: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
+# Tare Theme: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
 # release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
-icons=$(take tare-theme "tare-theme-$icons_version.tar.gz" \
-	"https://github.com/tare-OS/tare-theme/releases/download/v$icons_version/tare-theme-$icons_version.tar.gz" "$icons_sha256")
+theme=$(take tare-theme "tare-theme-$theme_version.tar.gz" \
+	"https://github.com/tare-OS/tare-theme/releases/download/v$theme_version/tare-theme-$theme_version.tar.gz" "$theme_sha256")
 mkdir -- "$source/icons"
-tar -xzf "$icons" --touch --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $icons."
+tar -xzf "$theme" --touch --no-same-owner --no-same-permissions -C "$source/icons" || fail "Unable to unpack $theme."
 [[ -e $source/icons/folders && -e $source/icons/shades && -d $source/icons/Tare/cursors ]] ||
-	fail "$icons is not a release of Tare's icons: it has no folders, shades or Tare/cursors."
+	fail "$theme is not a release of Tare Theme: it has no folders, shades or Tare/cursors."
 chmod -R u=rwX,go=rX -- "$source/icons"
 # Their licence too, with the notice of the drawings that are other projects' and those projects' licences, which every
 # theme of an accent has: the yellow one's.
-[[ -s $source/icons/Tare/LICENSE ]] || fail "$icons has no Tare/LICENSE."
-echo icons/Tare/LICENSE >>"$source/debian/tare-icon-theme.docs"
+[[ -s $source/icons/Tare/LICENSE ]] || fail "$theme has no Tare/LICENSE."
+echo icons/Tare/LICENSE >>"$source/debian/tare-theme.docs"
 for file in NOTICE licenses; do
-	[[ ! -e $source/icons/Tare-yellow/$file ]] || echo "icons/Tare-yellow/$file" >>"$source/debian/tare-icon-theme.docs"
+	[[ ! -e $source/icons/Tare-yellow/$file ]] || echo "icons/Tare-yellow/$file" >>"$source/debian/tare-theme.docs"
 done
 
 enabled=no

@@ -6,7 +6,7 @@
 # Tare's packages, in the order the installer's scripts name them. The tests of the packages themselves, and what
 # builds them here (build_packages), are in tests/packages.sh.
 readonly tare_package_names=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
-	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
+	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
 
 # Tare's own names, in every file: no other project is named. And a clean system: what the installer image carries and
 # sets up has none of the programs that are not Tare's. The words are in pieces, so that this test does not find itself.
@@ -630,6 +630,54 @@ EOF
 	if grep -q '^apt-get .*update' "$root/log"; then
 		return 1
 	fi
+	# The release starts the workflow that indexes them on main, where the signing key is, and its job ends as that
+	# run does. The step is the workflow's last, run here as GitHub runs it, with a gh that says what GH_SAYS has:
+	# the newest run's number at each asking, then that run's state at each.
+	sed -n '/^      - name: Start the Repository workflow on main, and wait for it$/,$p' .github/workflows/release.yml |
+		sed -n '/^        run: |$/,$p' | sed '1d; s/^          //' >"$root/start-repository"
+	grep -Fq 'gh workflow run repository.yml' "$root/start-repository"
+	if grep -q 'uses: .*repository\.yml' .github/workflows/release.yml; then return 1; fi
+	mkdir "$root/gh"
+	cat >"$root/gh/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >>"$GH_LOG"
+[[ $1 == api ]] || exit 0
+[[ $2 == */actions/workflows/repository.yml/runs\?event=workflow_dispatch\&branch=main\&per_page=1 ||
+	$2 == repos/tare-OS/tare/actions/runs/7 ]] || exit 1
+said=$(head -n 1 "$GH_SAYS")
+sed -i 1d "$GH_SAYS"
+printf '%b\n' "$said"
+EOF
+	cat >"$root/gh/sleep" <<'EOF'
+#!/bin/sh
+echo "sleep $*" >>"$GH_LOG"
+EOF
+	chmod +x "$root/gh/gh" "$root/gh/sleep"
+	local started=(env PATH="$root/gh:$PATH" GH_LOG="$root/gh.log" GH_SAYS="$root/gh.says" GITHUB_REPOSITORY=tare-OS/tare
+		GITHUB_SERVER_URL=https://github.test bash --noprofile --norc -eo pipefail "$root/start-repository")
+	# The run is not there at once, and is then waited for.
+	printf '%s\n' 5 5 7 'in_progress\t' 'completed\tsuccess' >"$root/gh.says"
+	: >"$root/gh.log"
+	output=$(TAG=v0.1.1 "${started[@]}")
+	[[ $output == 'The Repository run: https://github.test/tare-OS/tare/actions/runs/7' ]]
+	grep -Fqx 'gh workflow run repository.yml -R tare-OS/tare --ref main -f tag=v0.1.1' "$root/gh.log"
+	[[ $(grep -c '^gh api repos/tare-OS/tare/actions/runs/7 ' "$root/gh.log") == 2 && ! -s $root/gh.says ]]
+	# A run that fails, one that never starts, and a tag that is no release's: each ends the job with an error.
+	printf '%s\n' 5 7 'completed\tfailure' >"$root/gh.says"
+	if output=$(TAG=v0.1.1 "${started[@]}") || [[ $output != *"::error::The Repository run ended as 'failure'."* ]]; then
+		return 1
+	fi
+	for _ in {1..40}; do echo 5; done >"$root/gh.says"
+	if output=$(TAG=v0.1.1 "${started[@]}") || [[ $output != '::error::The Repository workflow did not start.'* ]]; then
+		return 1
+	fi
+	: >"$root/gh.log"
+	for name in '' v0.1.1-rc.1 0.1.1; do
+		if output=$(TAG=$name "${started[@]}") || [[ $output != "::error::'$name' is not the tag of a release"* ]]; then
+			return 1
+		fi
+	done
+	[[ ! -s $root/gh.log ]]
 	# With the image's downloads beside it (debian-hooks.sh puts them there), the setup is told where they are.
 	late_script
 	mkdir "$root/fs/tmp/tare-downloads"
@@ -1335,7 +1383,7 @@ EOF
 	[[ $(head -n 1 "$root/notices") == "build-debian-iso: Building Tare's packages..." ]]
 	diff -u <(printf '%s.deb\n' "${tare_package_names[@]}" | LC_ALL=C sort) <(LC_ALL=C ls "$out/tare/packages")
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-release.deb" Package Version | xargs) == 'Package: tare-release Version: 0~dev' ]]
-	[[ $(dpkg-deb -f "$out/tare/packages/tare-icon-theme.deb" Version) == [0-9]*+tare0~dev ]]
+	[[ $(dpkg-deb -f "$out/tare/packages/tare-theme.deb" Version) == [0-9]*+tare0~dev ]]
 	rm -r "$out"
 	MOCK_SIG=good TARE_VERSION=0.1.0~rc.1 "${built[@]}" >/dev/null 2>&1
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-branding.deb" Package Version | xargs) == 'Package: tare-branding Version: 0.1.0~rc.1' ]]
@@ -1814,11 +1862,11 @@ EOF
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
-	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-icon-theme): |.*' /var/log/apt/term.log\$" "$root/log"
+	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
 	# The dock and the top bar are the two extensions that are on, each from its package, and the folders have Tare's
-	# icons, which the icons' package made.
+	# icons, which Tare Theme's package made.
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' "$root/log"

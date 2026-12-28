@@ -196,7 +196,7 @@ https://download.docker.com/linux/debian/gpg
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
 	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
-	# top bar and icons are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
+	# top bar and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/docker.gpg
 ./etc/apt/keyrings/github-cli.gpg

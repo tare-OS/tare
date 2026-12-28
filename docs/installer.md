@@ -56,7 +56,7 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's seven packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar and Tare's icons.
+`debian-late.sh` installs [Tare's seven packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar and Tare Theme.
 
 The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the seven from beside the answers.
 
@@ -65,7 +65,7 @@ All seven are installed, or none. They are left out when:
 - One of the seven is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
-The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar and Tare's icons. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
+The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar and Tare Theme. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
 To add them later, download the seven `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 

@@ -14,7 +14,7 @@
 # The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
 # /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
-# desktop's settings, the dock, the top bar and the icons, which debian-late.sh installs.
+# desktop's settings, the dock, the top bar and the theme, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
@@ -51,7 +51,7 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shell
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-icon-theme)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
