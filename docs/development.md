@@ -11,7 +11,7 @@
 | `make boot-test` | Starts the image and checks its first screens | `make setup`, an image |
 | `make install-test` | Installs the image and starts the new system | `make setup`, an image |
 
-`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
+`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU, and then what [the build of Tare Store](#tare-store) needs, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
 
 To run one test, name it: `bash test test_debian_iso`.
 
@@ -19,7 +19,7 @@ The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU e
 
 ## Tare's packages
 
-Seven Debian packages hold what makes an installed system Tare's. They are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. The other three are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`.
+Eight Debian packages hold what makes an installed system Tare's. Seven are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. The other three are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`. The eighth, [Tare Store](#tare-store), is a release of its own project too, and the only one that is compiled.
 
 | Package | What it holds |
 |---|---|
@@ -30,8 +30,9 @@ Seven Debian packages hold what makes an installed system Tare's. They are built
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme), Tare's icons and pointer. It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
+| `tare-store` | [Tare Store](https://github.com/tare-OS/tare-store), the app store, for Debian packages, Flatpak apps and firmware. It takes the place of Debian's GNOME Software, whose five packages it replaces and whose names it provides |
 
-`make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) does the work.
+`make packages` builds them in `dist/packages`, with the version `0~dev`. `make packages TARE_VERSION=0.1.0` gives them another. [`packages/build.sh`](../packages/build.sh) builds the first seven, and [`packages/store.sh`](../packages/store.sh) the store.
 
 The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
 
@@ -44,20 +45,40 @@ The build also checks that each zip is the extension and the version it is taken
 To move to a newer dock, top bar or theme:
 
 1. Release it in its own repository.
-2. Run `make pins`. It writes, for each of the three, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+2. Run `make pins`. It writes, for each of the three and for the store, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
 3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
 
 The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive: the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
 
-Every release of Tare takes the latest three. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar or theme released after the last push is not seen until the next one.
+Every release of Tare takes the latest three, and the latest store. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, theme or store released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
 The tests make small stand-ins for the three archives, so they download nothing.
 
+### Tare Store
+
+`tare-store` is made from the source archive of a [Tare Store](https://github.com/tare-OS/tare-store) release, `tare-store-VERSION.tar.xz`, which `packages/sources.conf` pins as it pins the other three, and which `make pins` moves with them. [`packages/store.sh`](../packages/store.sh) builds it, with the Debian packaging that is in the archive, `build-aux/debian`. Tare has no packaging of its own for it: what the package holds, depends on and replaces is the store's to say.
+
+The store is a program in C, so its package differs from the other seven:
+
+- **It is built on Debian testing alone.** It is linked to the libraries of the system that builds it, and only testing has them in the versions it needs. `make setup` installs what the build needs: it unpacks the pinned source and has apt read the packaging's own list (`packages/store.sh unpack DIR`, then `apt-get build-dep DIR`), so no list of them is kept here. A build without one of them stops and names it.
+- **It is for one architecture.** Its file is `tare-store_VERSION_amd64.deb`.
+- **Every release of Tare builds it again**, against the libraries testing has that day. Its version is the store's and then Tare's, `1:1.0.2+tare0.1.1`, so apt takes the new build even when the store itself has not changed. The `1:` is the store's own: Debian's `gnome-core` asks for `gnome-software` 51 or newer, which `tare-store` provides with its version.
+
+Between two releases of Tare nothing builds it again. When Debian testing moves to a library that the installed store was not built against, apt holds that library back, or offers to remove the store, until a release of Tare brings a new build.
+
+The build stops unless the archive has the pinned checksum, is the pinned version by its own `meson.build`, and makes one package, `tare-store`.
+
+On GitHub the store is compiled in a job of its own, [`store.yml`](../.github/workflows/store.yml), in a container of Debian testing: the runners are Ubuntu, which cannot build it. The job can only read. The Check workflow calls it for every pull request, and checks the package with lintian; the Image and Release workflows call it and hand its package to the job that builds the image.
+
+The image's build reads what the store depends on from the package itself, and puts those packages on the image.
+
+The tests make a stand-in for the store's archive too, with nothing to compile: `bash test test_packages_store`.
+
 ### On the image
 
-The image has the seven in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
+The image has the eight in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
 
 Their tests install them in a folder made for the test, never in your system: `bash test test_packages_release`, and the other tests named `test_packages_`.
 
@@ -68,7 +89,7 @@ Their tests install them in a folder made for the test, never in your system: `b
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
 
-It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar and the theme.
+It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar, the theme and the store's source.
 
 The netinst image and the packages are kept in `dist/cache` for the next build. A build uses what still matches Debian's signed checksums and downloads the rest, so the image is the same as one built without the cache.
 
@@ -134,7 +155,7 @@ The test asks the new system whether it is Tare's:
 
 - Its name, the logos, GRUB's menu and the boot screen.
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
-- Tare's seven packages, all set up, with none half installed.
+- Tare's eight packages, all set up, with none half installed.
 - The desktop setup's log: the last of its five steps ran, and it ended well.
 - The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
@@ -157,7 +178,7 @@ QEMU starts the installer's kernel itself, and not through Debian's signed loade
 
 ## Test on GitHub
 
-The **Image** workflow builds the image of a branch and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab. It keeps the pictures, the report and the image as the run's artifacts.
+The **Image** workflow builds the image of a branch, with the store compiled in a job of its own, and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab. It keeps the pictures, the report and the image as the run's artifacts.
 
 ## Releases
 
@@ -169,7 +190,7 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Take the latest dock, top bar and theme, and commit `packages/sources.conf` if it changed:
+2. Take the latest dock, top bar, theme and store, and commit `packages/sources.conf` if it changed:
 
    ```bash
    make pins
@@ -195,16 +216,16 @@ The first release needs [some things set up](#before-the-first-release).
 
 ### What merging does
 
-Merging creates the tag and publishes thirteen files:
+Merging creates the tag and publishes fourteen files:
 
 - `tare-amd64.iso` and `tare-amd64.iso.sha256`.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's seven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb` and `tare-theme.deb`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's eight packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb`, `tare-theme.deb` and `tare-store.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
 A release is published only when:
 
-- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar and theme.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, theme and store, and that the store compiled.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
 
@@ -214,7 +235,7 @@ When one of these fails after the merge, nothing is published. If the cause was 
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's seven packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's eight packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 

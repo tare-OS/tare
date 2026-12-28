@@ -6,7 +6,7 @@
 # Usage: sudo bash install.sh
 #
 # It installs and downloads what Tare is made of, for every user of the computer: the tools of a terminal, Mozilla's
-# Firefox, LibreOffice and GNOME Software with Flatpak. The settings of the
+# Firefox, LibreOffice and Tare Store with Flatpak. The settings of the
 # desktop are not written here. They are the package tare-desktop-settings's, which is installed before the setup
 # runs, and whose script the last step runs, for the settings that depend on what is installed by then. Every package
 # comes from Debian, but for Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt
@@ -118,6 +118,25 @@ apt_install() {
 	apt_get install -y "${missing[@]}"
 }
 
+# apt_install_optional PACKAGE...: the tools the system works without. Debian takes a package out of testing while
+# it has a serious bug, and apt installs nothing of an install that names a package it does not have. So each is
+# installed only where apt has a version of it. The others are left out, each with a notice, and left_out names
+# them for the step's own message. The image is built the same way (optional_packages in build-debian-iso.sh).
+apt_install_optional() {
+	local package candidate there=()
+	left_out=()
+	for package; do
+		candidate=$(pkg_candidate "$package")
+		if pkg_installed "$package" || [[ -n $candidate && $candidate != '(none)' ]]; then
+			there+=("$package")
+		else
+			left_out+=("$package")
+			notice "Debian testing does not have $package now: it is left out. Once it is back, sudo apt install $package adds it"
+		fi
+	done
+	((! ${#there[@]})) || apt_install "${there[@]}"
+}
+
 # add_repository NAME KEY_ADDRESS FINGERPRINT ADDRESS SUITE [COMPONENT]: a maker's apt repository, with its signing
 # key. Of what the key's address gives, the one key with that fingerprint is taken; without it there, nothing is
 # added. A suite that ends in / is a folder of the address with the packages and their index in it, which has no
@@ -170,8 +189,10 @@ language_pack() {
 # Tare's dock and top bar. Those two and Tare Theme are packages of Tare's own, which debian-late.sh installs.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
+# The tools are installed where Debian testing has them (apt_install_optional): the shell's settings start Starship,
+# and name fastfetch neofetch, only where each is installed.
 step_packages() {
-	local bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
+	local left_out bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
 	# and GitHub from the installer image.
@@ -206,9 +227,10 @@ Pin-Priority: 100'
 Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
-	apt_install git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-shell-extension-manager
+	apt_install git gh make gnome-shell-extension-manager
+	apt_install_optional jq ripgrep shellcheck shfmt starship rustup fastfetch
 	((! bad)) || fail 'A package repository could not be added'
-	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager'
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 2: Firefox ----------
@@ -236,21 +258,24 @@ step_firefox() {
 # Writer, Calc and Impress, drawn with GTK, and GNOME's Document Scanner. The dock gets one launcher for all of
 # them, the Start Center, with an icon of Tare's own (tare-desktop-settings).
 step_libreoffice() {
-	local pack
+	local pack left_out
 	pack=$(language_pack libreoffice-l10n)
-	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan ${pack:+"$pack"}
-	ok 'LibreOffice Writer, Calc and Impress, and Document Scanner'
+	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome ${pack:+"$pack"}
+	apt_install_optional simple-scan
+	ok "LibreOffice Writer, Calc and Impress, and Document Scanner${left_out[*]:+, except ${left_out[*]}}"
 }
 
-# ---------- Step 4: GNOME Software ----------
-# GNOME Software installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
-# every user. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing for such an app icon: with
-# djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
+# ---------- Step 4: Tare Store ----------
+# Tare Store installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
+# every user. It is Tare's own package, tare-store, which debian-late.sh installs before the setup with Tare's
+# others, and which takes the place of Debian's GNOME Software: here apt has nothing to do for it, or takes it from
+# Tare's apt source where it was removed. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing
+# for such an app icon: with djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
 step_software() {
-	apt_install gnome-software gnome-software-plugin-flatpak flatpak libjxl-tools
+	apt_install tare-store flatpak libjxl-tools
 	add_remote flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 	add_remote flatpark https://dl.flatpark.org/flatpark.flatpakrepo
-	ok 'GNOME Software with Flathub and FlatPark'
+	ok 'Tare Store with Flathub and FlatPark'
 }
 add_remote() {
 	local file=$tmp_dir/$1.flatpakrepo
@@ -300,7 +325,7 @@ write_window_buttons() {
 
 # ---------- The steps ----------
 steps=(packages firefox libreoffice software settings)
-names=('System packages' Firefox LibreOffice 'GNOME Software' 'Desktop settings')
+names=('System packages' Firefox LibreOffice 'Tare Store' 'Desktop settings')
 failed=()
 for i in "${!steps[@]}"; do
 	info "$((i + 1))/${#steps[@]} ${names[i]}"

@@ -51,6 +51,12 @@ apt-cache)
 		[[ -e $sources/mozilla.sources ]] && echo '  Candidate: 150.0~build1' || echo '  Candidate: (none)'
 		;;
 	policy:firefox-l10n-pt-pt | policy:libreoffice-l10n-pt) echo '  Candidate: 1' ;;
+	# The tools the setup can do without: apt has each, but for the ones MOCK_GONE names, which Debian testing does
+	# not have. apt does not know those: it says nothing of them, and an install that names one stops.
+	policy:jq | policy:ripgrep | policy:shellcheck | policy:shfmt | policy:starship | policy:rustup | policy:fastfetch | \
+		policy:simple-scan)
+		[[ " ${MOCK_GONE:-} " == *" $last "* ]] || echo '  Candidate: 1.0-1'
+		;;
 	policy:*) echo '  Candidate: (none)' ;;
 	madison:firefox)
 		[[ ! -e $sources/mozilla.sources ]] ||
@@ -75,6 +81,9 @@ apt-get)
 		;;
 	*' install '*)
 		[[ " $* " != *" ${MOCK_NO_PACKAGE:-none} "* ]] || exit 100
+		for package in ${MOCK_GONE:-}; do
+			[[ " $* " != *" $package "* ]] || exit 100
+		done
 		packages=" $* "
 		for package in ${packages#* install }; do
 			case $package in
@@ -178,15 +187,15 @@ test_setup() {
 		return 1
 	fi
 	output=$("${run[@]}" 2>&1)
-	diff -u <(printf ' [ INFO ] %s\n' '1/5 System packages' '2/5 Firefox' '3/5 LibreOffice' '4/5 GNOME Software' \
+	diff -u <(printf ' [ INFO ] %s\n' '1/5 System packages' '2/5 Firefox' '3/5 LibreOffice' '4/5 Tare Store' \
 		'5/5 Desktop settings') <(grep -E ' [0-9]+/[0-9]+ ' <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
 	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
-		gnome-shell-extension-manager gnome-software gnome-software-plugin-flatpak gnupg jq \
+		gnome-shell-extension-manager gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		ripgrep rustup shellcheck shfmt simple-scan starship) <(LC_ALL=C sort "$root/packages")
+		ripgrep rustup shellcheck shfmt simple-scan starship tare-store) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
@@ -302,7 +311,7 @@ test_setup_failures() {
 		return 1
 	fi
 	grep -Fq 'does not hold the key 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' <<<"$output"
-	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: System packages, Firefox, GNOME Software' ]]
+	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: System packages, Firefox, Tare Store' ]]
 	[[ ! -e $root/fs/etc/apt/sources.list.d/mozilla.sources && ! -e $root/fs/etc/apt/keyrings/mozilla.gpg ]]
 	if grep -Eq '^firefox' "$root/packages" || grep -q ' purge ' "$root/log"; then return 1; fi
 	grep -Fqx gh "$root/packages"
@@ -325,6 +334,25 @@ test_setup_failures() {
 	MOCK_LOCKED="$root/locked" "${run[@]}" >/dev/null
 	[[ $(grep -c '^apt-get .*update' "$root/log") == 2 ]]
 	grep -Fqx 'sleep 10' "$root/log"
+	# A tool the system works without is left out while Debian testing does not have it, and the setup says so, here
+	# for one of the first step and the one of the third: each step's other packages are installed and the setup
+	# finishes. A later run, with the tools back in testing, installs them.
+	rm -r "$root"
+	setup_system "$root"
+	output=$(MOCK_GONE='starship simple-scan' "${run[@]}" 2>&1)
+	diff -u <(printf ' [NOTICE] Debian testing does not have %s now: it is left out. Once it is back, sudo apt install %s adds it\n' \
+		starship starship simple-scan simple-scan) <(grep -F NOTICE <<<"$output")
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager, except starship' <<<"$output"
+	grep -Fqx ' [  OK  ] LibreOffice Writer, Calc and Impress, and Document Scanner, except simple-scan' <<<"$output"
+	grep -Fqx shfmt "$root/packages"
+	grep -Fqx gnome-shell-extension-manager "$root/packages"
+	grep -Fqx libreoffice-writer "$root/packages"
+	if grep -Eqx 'starship|simple-scan' "$root/packages"; then return 1; fi
+	output=$("${run[@]}" 2>&1)
+	if grep -Eq 'NOTICE|except' <<<"$output"; then return 1; fi
+	grep -Fqx starship "$root/packages"
+	grep -Fqx simple-scan "$root/packages"
 	# A package that apt cannot install fails its own step alone.
 	rm -r "$root"
 	setup_system "$root"

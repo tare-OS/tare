@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar and the theme, which three of Tare's packages are made from,
-# or check that they are the pinned ones.
+# Tare: pin the latest releases of the dock, the top bar, the theme and the store, which four of Tare's packages are
+# made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the three, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the four, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the three that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the four that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
-# the archive, so no archive is downloaded: packages/build.sh downloads it, and stops unless it has that checksum.
+# the archive, so no archive is downloaded: packages/build.sh and packages/store.sh download it, and stop unless it
+# has that checksum.
 # A release that this cannot take stops both before anything is written: one that GitHub does not answer for, a tag
 # that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
 # the pinned one, since a release's archive does not change.
@@ -83,6 +84,7 @@ pin() {
 pin dock tare-dock tare-dock@tare-os.zip
 pin topbar tare-topbar tare-topbar@tare-os.zip
 pin theme tare-theme tare-theme-VERSION.tar.gz
+pin store tare-store tare-store-VERSION.tar.xz
 
 if [[ $mode == check ]]; then
 	((${#behind[@]})) || exit 0

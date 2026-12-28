@@ -11,8 +11,25 @@ permissions:
   pull-requests: read
 
 jobs:
+  # Tare Store's package, which only Debian testing compiles, from the merged commit and with the release's version.
+  # It runs under the release's own conditions, can only read, and publishes nothing: the release job takes the package
+  # from this run, after its own checks.
+  store:
+    name: Tare Store
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'dev/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/store.yml
+    with:
+      version: ${{ github.event.pull_request.head.ref }}
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
   release:
     name: Publish image
+    needs: store
     # Only merged release PRs from this repository: forks cannot publish.
     if: >-
       github.event.pull_request.merged == true &&
@@ -41,7 +58,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           persist-credentials: false
-      # The PR's Check run already passed make check and make test; nothing downloaded runs in this job.
+      # The PR's Check run already passed make check and make test; nothing downloaded runs in this job. The store's
+      # source is compiled in the job above, which has no right to write.
       - name: Validate tag
         id: tag
         env:
@@ -61,7 +79,12 @@ jobs:
           bash -n dist/install.sh
       # Tare's own packages, built once: the image, the release and the repository get the same files. v0.1.0-rc.1 is
       # version 0.1.0~rc.1, which apt sorts before 0.1.0. In the release each is named without its version, as an
-      # install from the network asks for it.
+      # install from the network asks for it. Tare Store's comes first, from the job that compiled it.
+      - name: Get Tare Store's package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: store
+          path: dist/packages
       - name: Build the packages
         run: |
           sudo apt-get update -q
@@ -69,8 +92,8 @@ jobs:
             libglib2.0-bin unzip jq apt-utils gnupg gpgv curl
           version=${RELEASE_TAG#v}
           packages/build.sh "${version/-/'~'}" dist/packages
-          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme; do
-            cp dist/packages/"$name"_*_all.deb "dist/$name.deb"
+          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store; do
+            cp dist/packages/"$name"_*.deb "dist/$name.deb"
           done
       # Before anything is published: the packages name a real address, their key has 90 days left, and the index at
       # that address is signed by it. A release that fails here would leave computers without updates.
@@ -118,7 +141,7 @@ jobs:
           files=(dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
             dist/debian-hooks.sh dist/debian-late.sh dist/tare-archive-keyring.deb dist/tare-release.deb
             dist/tare-branding.deb dist/tare-desktop-settings.deb dist/gnome-shell-extension-tare-dock.deb
-            dist/gnome-shell-extension-tare-topbar.deb dist/tare-theme.deb)
+            dist/gnome-shell-extension-tare-topbar.deb dist/tare-theme.deb dist/tare-store.deb)
           release_args=()
           [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
           # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub

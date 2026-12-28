@@ -2,7 +2,7 @@
 
 The desktop setup, [`install.sh`](../installers/install.sh), adds to Debian's GNOME the programs that make it Tare's. The installer runs it at the end of the install, as root and for every account, so the first login finds the desktop ready and has nothing to run.
 
-The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar and Tare Theme are three of those.
+The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar, Tare Theme and Tare Store are four of those.
 
 ## What it sets up
 
@@ -13,8 +13,10 @@ It has five steps:
 | System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
-| GNOME Software | Flatpak apps from Flathub and FlatPark |
+| Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
 | Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons for the accounts that are there |
+
+The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eight, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it.
 
 ## The dock, the top bar and the theme
 
@@ -55,9 +57,9 @@ The boot screen itself, the logos and the wallpaper come with another package, `
 
 ## Where it comes from
 
-Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with GNOME Software's updates. NVIDIA's and Docker's apt repositories are sources as well, with nothing installed from them ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver), [Docker](#rust-and-docker-from-their-makers)).
+Every program is a package: Debian's, except for Firefox and the GitHub CLI, which come from Mozilla's and GitHub's own apt repositories. So apt updates all of them, with Tare Store's updates. NVIDIA's and Docker's apt repositories are sources as well, with nothing installed from them ([CUDA and NVIDIA's driver](#cuda-and-nvidias-driver), [Docker](#rust-and-docker-from-their-makers)).
 
-The dock, the top bar and the theme are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
+The dock, the top bar, the theme and the store are packages too, Tare's own, so apt updates them with the rest once [Tare's apt source](development.md#tares-packages) is turned on. The installer image has all of it, so an install from the image downloads nothing.
 
 ## Rust and Docker from their makers
 

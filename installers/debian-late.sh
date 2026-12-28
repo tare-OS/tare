@@ -19,10 +19,13 @@ fi
 # documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the setup
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
 # the on-screen keyboard, stays too: GNOME Shell depends on it. GNOME's own wallpapers are left out with the apps:
-# they are large, and Tare's wallpaper and Debian's are there.
+# they are large, and Tare's wallpaper and Debian's are there. So is GNOME Software, with its plugins: Tare Store,
+# the package tare-store below, takes its place and provides its names.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
 leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds"
+leave_out="$leave_out gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak"
+leave_out="$leave_out gnome-software-plugin-fwupd"
 
 installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
@@ -162,12 +165,12 @@ if [ -n "$formats" ]; then
 fi
 
 # VS Code is offered and not installed. It gets Microsoft's signing key and apt source, and, as that repository has no
-# app catalogue, without which Software shows no app of it, one of its own among the system's catalogues in
+# app catalogue, without which Tare Store shows no app of it, one of its own among the system's catalogues in
 # /usr/share: not in /var/lib/swcatalog, whose icons AppStream empties whenever apt brings a newer catalogue.
-# Software names an app's source after its catalogue's origin, so the origin is the repository's address.
+# The store names an app's source after its catalogue's origin, so the origin is the repository's address.
 # The catalogue says only what the package says of itself (its description and AppStream file, without its
-# screenshot, whose address is gone), and its icon is the package's own, at 128x128, where Software looks for that
-# origin's icons. Reviews are not the setup's: Software asks GNOME's review server (ODRS) for those of the app's ID,
+# screenshot, whose address is gone), and its icon is the package's own, at 128x128, where the store looks for that
+# origin's icons. Reviews are not the setup's: the store asks GNOME's review server (ODRS) for those of the app's ID,
 # as it does for every app. When the key cannot be downloaded, or is not Microsoft's, the app is left out, and the
 # install goes on.
 apt_helper=/usr/lib/apt/apt-helper
@@ -362,11 +365,11 @@ EOF
 }
 
 offer_vscode ||
-	echo 'debian-late: VS Code is not offered in Software: its key, source or catalogue could not be written' >&2
+	echo 'debian-late: VS Code is not offered in Tare Store: its key, source or catalogue could not be written' >&2
 
-# Tare's own packages (packages/build.sh), which debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from
-# the installer image or from beside the answers: Tare's apt source, the system's name, its logos, boot screen and
-# wallpaper, and the desktop's settings: GNOME's defaults, NumLock and power among them, also at the login screen, the
+# Tare's own packages (packages/build.sh and packages/store.sh), which debian-hooks.sh put in /tmp/tare-packages,
+# each as NAME.deb, from the installer image or from beside the answers: Tare's apt source, the system's name, its
+# logos, boot screen and wallpaper, Tare Store, and the desktop's settings: GNOME's defaults, NumLock and power among them, also at the login screen, the
 # shell's, GRUB's hidden menu, and the script that makes the settings which depend on what is installed. apt installs
 # them from the files, before the setup, and takes what they depend on from the sources the installer left: from the
 # image that is the disc, with a network and without one. No list is updated for it. Whatever goes wrong, the install
@@ -409,7 +412,7 @@ install_packages() {
 		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
 	fi
 }
-install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store
 
 # The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
 # depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,
@@ -421,7 +424,7 @@ HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null |
 rm -f /tmp/tare-install.sh
 
 # Firefox, which the setup installed from Mozilla's repository, gets a catalogue as VS Code has: that repository
-# has none either, so Software would show Firefox only while it is installed, and not again once it is removed.
+# has none either, so the store would show Firefox only while it is installed, and not again once it is removed.
 # Only where the setup added the repository. Mozilla's package has a launcher and no AppStream file, so the app's ID
 # is the launcher's name, and the catalogue says what the launcher and the package say; the icon is the package's
 # own, at 128x128.
@@ -646,7 +649,7 @@ offer_firefox() {
 EOF
 }
 offer_firefox ||
-	echo 'debian-late: Firefox has no entry in Software'"'"'s catalogue: it could not be written' >&2
+	echo 'debian-late: Firefox has no entry in Tare Store'"'"'s catalogue: it could not be written' >&2
 
 # From the installer image, the system was installed from the disc alone (debian-hooks.sh); from now on,
 # updates come from Debian's mirror. Such an install has no mirror in its sources yet: Debian's goes in, with the

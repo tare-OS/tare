@@ -1,0 +1,73 @@
+name: Store
+
+# Tare Store's package, tare-store, compiled from the release that packages/sources.conf pins. Tare's other packages
+# are files that any system packs; this one is a program in C, linked to the libraries of the system that builds it.
+# So it is built apart, in Debian testing, which Tare is made of and the runners' Ubuntu is not. The Check, Image
+# and Release workflows call this one, and the run that called it gets the package as its artifact "store". The job
+# can only read: what it downloads and compiles is the store's source, by the checksum that is pinned.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          Tare's version for the package, such as 0.1.1 or 0~dev. A release branch, dev/v0.1.1-rc.1, is read as its
+          version, 0.1.1~rc.1.
+        required: true
+        type: string
+      ref:
+        description: The commit to build from. Without one, the commit of the run that called.
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    name: Compile Tare Store
+    runs-on: ubuntu-latest
+    container: debian:testing
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # First, since the checkout needs git to be a clone, whose date the package takes.
+      - name: Install the package tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates curl xz-utils debhelper dpkg-dev fakeroot \
+            lintian
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # The folder is another user's than the container's root, and git reads no such clone unless told to.
+      - name: Let git read the clone
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+      # No list of them here: the store's own packaging names them, and apt reads it from the pinned source.
+      - name: Install what the store's build needs
+        run: |
+          packages/store.sh unpack "$RUNNER_TEMP/store"
+          apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/store"
+      - name: Build the package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$VERSION" == dev/* ]]; then
+            [[ "$VERSION" =~ ^dev/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]]
+            VERSION=${VERSION#dev/v}
+            VERSION=${VERSION/-/'~'}
+          fi
+          packages/store.sh "$VERSION" dist/packages
+      # As root, which the container's only user is.
+      - name: Check it with lintian
+        run: lintian --allow-root --fail-on error dist/packages/*.deb
+      - name: Keep the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store
+          path: dist/packages/tare-store_*.deb
+          if-no-files-found: error
+          retention-days: 3

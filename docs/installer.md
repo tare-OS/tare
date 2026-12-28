@@ -31,6 +31,7 @@ Debian's GNOME comes with these apps, and Tare does not:
 - The Orca screen reader
 - Firefox ESR and GNOME Web, replaced by Mozilla's Firefox
 - Alacritty, a second terminal beside GNOME's Ptyxis
+- GNOME Software and its plugins, replaced by [Tare Store](https://github.com/tare-OS/tare-store), one of [Tare's packages](#tares-packages)
 
 You can install any of them once the system is running. Connections stays, and so does Tecla, the keyboard layout viewer, which GNOME Shell depends on.
 
@@ -56,50 +57,50 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's seven packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar and Tare Theme.
+`debian-late.sh` installs [Tare's eight packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
 
-The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the seven from beside the answers.
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the eight from beside the answers.
 
-All seven are installed, or none. They are left out when:
+All eight are installed, or none. They are left out when:
 
-- One of the seven is missing, or is damaged and cannot be read to its end.
+- One of the eight is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
-The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar and Tare Theme. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
+The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme and Tare Store. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
-To add them later, download the seven `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the eight `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 
 ### VS Code
 
-VS Code is offered in GNOME Software and not installed. Install it from there, or with `sudo apt install code`.
+VS Code is offered in Tare Store and not installed. Install it from there, or with `sudo apt install code`.
 
 For this, `debian-late.sh` adds three things before the desktop setup runs:
 
 - Microsoft's signing key, checked against its fingerprint. When the key cannot be downloaded, VS Code is left out and the install goes on.
 - Microsoft's apt source.
-- An app catalogue (`/usr/share/swcatalog/xml/packages.microsoft.com.xml`). Microsoft's repository has none, and Software lists no app without one.
+- An app catalogue (`/usr/share/swcatalog/xml/packages.microsoft.com.xml`). Microsoft's repository has none, and the store lists no app without one.
 
-The catalogue's origin is the repository's address, which Software shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/usr/share/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
+The catalogue's origin is the repository's address, which the store shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/usr/share/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
 
 The catalogue is in `/usr/share/swcatalog`, among the system's own, and not in `/var/lib/swcatalog`: AppStream empties that folder's icons whenever apt brings a newer catalogue.
 
-Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, Software shows Firefox only while it is installed, and not again once it is removed.
+Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, the store shows Firefox only while it is installed, and not again once it is removed.
 
 ## What is on the image
 
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
-- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists.
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. A tool that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) is left out when testing does not have it on the day of the build: the build names it, and the image is made without it.
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
-- **Tare's packages**, in `/tare/packages`: the seven that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
+- **Tare's packages**, in `/tare/packages`: the eight that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 
 ### Installing from the image alone
 
-The system is the same with a network and without one: Debian's mirror is not used during the install, so nothing comes in a newer version than the image's own. Once the system is running, it takes newer packages from the mirror, with GNOME Software's updates.
+The system is the same with a network and without one: Debian's mirror is not used during the install, so nothing comes in a newer version than the image's own. Once the system is running, it takes newer packages from the mirror, with Tare Store's updates.
 
 The image's package index is not signed, because Debian's own for testing stops being valid a week after it is made. The new system trusts the image only during the install: at the end, the image's line in the package sources is turned off.
 
