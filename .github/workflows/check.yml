@@ -25,13 +25,15 @@ jobs:
         shell: bash
     steps:
       # First, since the checkout needs git to be a clone, whose date the packages take. The tests build Tare's packages,
-      # from stand-ins for the dock, the top bar and the theme that they zip themselves, sign and read their apt
-      # repository, and read GNOME's settings with GLib's and dconf's tools.
+      # from stand-ins for the dock, the top bar, the theme and the store that they zip themselves, sign and read their
+      # apt repository, and read GNOME's settings with GLib's and dconf's tools. build-essential is for the store's
+      # stand-in: packages/store.sh asks dpkg-checkbuilddeps what is missing, which always counts build-essential,
+      # and --no-install-recommends leaves it out of dpkg-dev.
       - name: Install the package tools
         run: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends git ca-certificates make debhelper dpkg-dev fakeroot librsvg2-bin \
-            libglib2.0-bin dconf-cli apt-utils gnupg gpgv curl unzip cpio jq python3
+          apt-get install -y -q --no-install-recommends git ca-certificates make build-essential debhelper dpkg-dev \
+            fakeroot librsvg2-bin libglib2.0-bin dconf-cli apt-utils gnupg gpgv curl unzip cpio jq python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

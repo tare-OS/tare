@@ -46,7 +46,7 @@ test: ## Run every test
 # machine's saved states) to start it. What the build of Tare Store needs is no list here: the store's own packaging
 # names it, in the release that packages/sources.conf pins, and apt reads it there. Debian testing alone has all of it.
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
-	debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
+	build-essential debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
 
 setup: ## Install what make test, packages, iso, boot-test and install-test need (debhelper, xorriso, QEMU, OVMF), with apt
 	@command -v apt-get >/dev/null || { echo 'make setup needs apt (Debian, Ubuntu and their derivatives).' >&2; exit 1; }
