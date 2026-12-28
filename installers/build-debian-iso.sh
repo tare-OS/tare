@@ -45,10 +45,14 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch firefox
+readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt rustup fastfetch firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
+# What the setup installs and can do without: Debian takes a package out of testing while it has a serious bug, and
+# puts it back later. One that testing does not have is left out of the image, which is built all the same, and
+# the setup leaves it out too.
+readonly optional_packages=(starship)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
@@ -463,9 +467,26 @@ printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: re
 	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
 stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
+# Of the packages the setup can do without, the ones that Debian testing has now: apt knows no version to install
+# of the others, and an install that names one of them stops there.
+optional=() left_out=()
+for package in "${optional_packages[@]}"; do
+	candidate=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
+	if [[ -n $candidate && $candidate != '(none)' ]]; then
+		optional+=("$package")
+	else
+		left_out+=("$package")
+	fi
+done
+# Said here, and again at the end of the build, where it is not lost among the downloads.
+say_left_out() {
+	((${#left_out[@]})) || return 0
+	printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' "${left_out[@]}" >&2
+}
+say_left_out
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
-	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}")
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${optional[@]}")
 fetch_set "${system_packages[@]}"
 # The languages go in with the system's own set and not apart, so that apt gives them what that set already has
 # in place of another package that would do; the set above stays whole, whatever the two together leave out.
@@ -629,3 +650,4 @@ sizes() {
 		}' - "$index/binary-amd64/Packages" <<<"$largest"
 }
 sizes | tee "${output%.iso}.sizes.txt"
+say_left_out

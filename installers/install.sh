@@ -170,7 +170,12 @@ language_pack() {
 # Tare's dock and top bar. Those two and Tare Theme are packages of Tare's own, which debian-late.sh installs.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
+# Starship alone is installed only when apt has it: Debian takes a package out of testing while it has a serious bug,
+# and one package that is missing would stop the install of all of them. The shell's settings start Starship only
+# where it is installed.
 step_packages() {
+	local candidate prompt=' Starship,'
+	local packages=(git gh make jq ripgrep shellcheck shfmt rustup fastfetch gnome-shell-extension-manager)
 	local bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
@@ -206,9 +211,16 @@ Pin-Priority: 100'
 Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
-	apt_install git gh make jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-shell-extension-manager
+	candidate=$(pkg_candidate starship)
+	if pkg_installed starship || [[ -n $candidate && $candidate != '(none)' ]]; then
+		packages+=(starship)
+	else
+		prompt=''
+		notice 'Debian testing does not have Starship now: the shell keeps its plain prompt. Once it is back, sudo apt install starship adds it'
+	fi
+	apt_install "${packages[@]}"
 	((! bad)) || fail 'A package repository could not be added'
-	ok 'git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager'
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt,$prompt rustup, fastfetch and Extension Manager"
 }
 
 # ---------- Step 2: Firefox ----------
