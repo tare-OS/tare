@@ -952,11 +952,14 @@ apt-get | apt-cache)
 	printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
 	lists=$(sed -n 's/^Dir::State::Lists "\(.*\)";$/\1/p' "$APT_CONFIG")
 	archives=$(sed -n 's/^Dir::Cache "\(.*\)";$/\1/p' "$APT_CONFIG")/archives
-	# With MOCK_NO_STARSHIP, Debian testing does not have Starship: apt does not know the package, and stops at an
-	# install that names it.
-	if [[ -n ${MOCK_NO_STARSHIP:-} && " $* " == *' install '*' starship '* ]]; then
-		echo 'E: Unable to locate package starship' >&2
-		exit 100
+	# Debian testing does not have the packages MOCK_GONE names: apt does not know them, and stops at an install
+	# that names one.
+	if [[ " $* " == *' install '* ]]; then
+		for package in ${MOCK_GONE:-}; do
+			[[ " $* " == *" $package "* ]] || continue
+			echo "E: Unable to locate package $package" >&2
+			exit 100
+		done
 	fi
 	case $* in
 	update*)
@@ -1006,7 +1009,11 @@ apt-get | apt-cache)
 			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 MD5Sum:0"
 		;;
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
-	'policy starship') [[ -n ${MOCK_NO_STARSHIP:-} ]] || printf '%s\n' starship: '  Installed: (none)' '  Candidate: 1.27.0-3' ;;
+	# The tools the setup can do without. Of one that it does not know, apt says nothing.
+	'policy jq' | 'policy ripgrep' | 'policy shellcheck' | 'policy shfmt' | 'policy starship' | 'policy rustup' | \
+		'policy fastfetch' | 'policy simple-scan')
+		[[ " ${MOCK_GONE:-} " == *" ${!#} "* ]] || printf '%s\n' "${!#}:" '  Installed: (none)' '  Candidate: 1.0-1'
+		;;
 	# Its progress on the status descriptor it is given.
 	# A package that is there already is not downloaded again.
 	*--download-only*grub-pc*)
@@ -1217,12 +1224,12 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make jq ripgrep shellcheck shfmt rustup fastfetch firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin starship$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin starship task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
@@ -1428,15 +1435,18 @@ EOF
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
-	# Starship, which the setup can do without, is left out when Debian testing does not have it: the build says so
-	# as it finds out and again at its end, asks apt for the other packages alone, and writes the image.
+	# The tools the setup can do without are left out when Debian testing does not have them, two of them here: the
+	# build names each as it finds out and again at its end, asks apt for the other packages alone, and writes the
+	# image.
 	rm "$root/out.iso"
 	: >"$root/log"
-	MOCK_SIG=good MOCK_NO_STARSHIP=1 "${build[@]}" >/dev/null 2>"$root/notices"
-	[[ $(grep -Fxc 'build-debian-iso: Debian testing does not have starship now: the image is built without it.' "$root/notices") == 2 ]]
-	[[ $(tail -n 1 "$root/notices") == 'build-debian-iso: Debian testing does not have starship now: the image is built without it.' ]]
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* shfmt rustup fastfetch firefox .* libglib2.0-bin$' "$root/log"
-	if grep -q '^apt-get .* install .*starship' "$root/log"; then return 1; fi
+	MOCK_SIG=good MOCK_GONE='shfmt starship' "${build[@]}" >/dev/null 2>"$root/notices"
+	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
+		shfmt starship shfmt starship) <(grep -F 'does not have' "$root/notices")
+	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
+		shfmt starship) <(tail -n 2 "$root/notices")
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin jq ripgrep shellcheck rustup fastfetch simple-scan$' "$root/log"
+	if grep -Eq '^apt-get .* install .* (starship|shfmt)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.

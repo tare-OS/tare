@@ -16,7 +16,7 @@ It has five steps:
 | GNOME Software | Flatpak apps from Flathub and FlatPark |
 | Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons for the accounts that are there |
 
-Starship is the one package the setup can do without. Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have Starship, the setup installs the rest, says that Starship is left out, and the shell keeps its plain prompt. Once it is back, `sudo apt install starship` adds it.
+The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eight, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it.
 
 ## The dock, the top bar and the theme
 

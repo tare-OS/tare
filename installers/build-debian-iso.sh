@@ -45,14 +45,15 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
-readonly setup_packages=(ca-certificates curl gnupg git gh make jq ripgrep shellcheck shfmt rustup fastfetch firefox
-	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan gnome-software
+readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
+	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome gnome-software
 	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
-# What the setup installs and can do without: Debian takes a package out of testing while it has a serious bug, and
-# puts it back later. One that testing does not have is left out of the image, which is built all the same, and
-# the setup leaves it out too.
-readonly optional_packages=(starship)
+# What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
+# package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
+# out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
+# install.sh, with the same packages).
+readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)

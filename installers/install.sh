@@ -118,6 +118,25 @@ apt_install() {
 	apt_get install -y "${missing[@]}"
 }
 
+# apt_install_optional PACKAGE...: the tools the system works without. Debian takes a package out of testing while
+# it has a serious bug, and apt installs nothing of an install that names a package it does not have. So each is
+# installed only where apt has a version of it. The others are left out, each with a notice, and left_out names
+# them for the step's own message. The image is built the same way (optional_packages in build-debian-iso.sh).
+apt_install_optional() {
+	local package candidate there=()
+	left_out=()
+	for package; do
+		candidate=$(pkg_candidate "$package")
+		if pkg_installed "$package" || [[ -n $candidate && $candidate != '(none)' ]]; then
+			there+=("$package")
+		else
+			left_out+=("$package")
+			notice "Debian testing does not have $package now: it is left out. Once it is back, sudo apt install $package adds it"
+		fi
+	done
+	((! ${#there[@]})) || apt_install "${there[@]}"
+}
+
 # add_repository NAME KEY_ADDRESS FINGERPRINT ADDRESS SUITE [COMPONENT]: a maker's apt repository, with its signing
 # key. Of what the key's address gives, the one key with that fingerprint is taken; without it there, nothing is
 # added. A suite that ends in / is a folder of the address with the packages and their index in it, which has no
@@ -170,13 +189,10 @@ language_pack() {
 # Tare's dock and top bar. Those two and Tare Theme are packages of Tare's own, which debian-late.sh installs.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
-# Starship alone is installed only when apt has it: Debian takes a package out of testing while it has a serious bug,
-# and one package that is missing would stop the install of all of them. The shell's settings start Starship only
-# where it is installed.
+# The tools are installed where Debian testing has them (apt_install_optional): the shell's settings start Starship,
+# and name fastfetch neofetch, only where each is installed.
 step_packages() {
-	local candidate prompt=' Starship,'
-	local packages=(git gh make jq ripgrep shellcheck shfmt rustup fastfetch gnome-shell-extension-manager)
-	local bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
+	local left_out bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
 	# and GitHub from the installer image.
@@ -211,16 +227,10 @@ Pin-Priority: 100'
 Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
-	candidate=$(pkg_candidate starship)
-	if pkg_installed starship || [[ -n $candidate && $candidate != '(none)' ]]; then
-		packages+=(starship)
-	else
-		prompt=''
-		notice 'Debian testing does not have Starship now: the shell keeps its plain prompt. Once it is back, sudo apt install starship adds it'
-	fi
-	apt_install "${packages[@]}"
+	apt_install git gh make gnome-shell-extension-manager
+	apt_install_optional jq ripgrep shellcheck shfmt starship rustup fastfetch
 	((! bad)) || fail 'A package repository could not be added'
-	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt,$prompt rustup, fastfetch and Extension Manager"
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 2: Firefox ----------
@@ -248,10 +258,11 @@ step_firefox() {
 # Writer, Calc and Impress, drawn with GTK, and GNOME's Document Scanner. The dock gets one launcher for all of
 # them, the Start Center, with an icon of Tare's own (tare-desktop-settings).
 step_libreoffice() {
-	local pack
+	local pack left_out
 	pack=$(language_pack libreoffice-l10n)
-	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome simple-scan ${pack:+"$pack"}
-	ok 'LibreOffice Writer, Calc and Impress, and Document Scanner'
+	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome ${pack:+"$pack"}
+	apt_install_optional simple-scan
+	ok "LibreOffice Writer, Calc and Impress, and Document Scanner${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 4: GNOME Software ----------

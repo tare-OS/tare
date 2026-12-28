@@ -51,8 +51,12 @@ apt-cache)
 		[[ -e $sources/mozilla.sources ]] && echo '  Candidate: 150.0~build1' || echo '  Candidate: (none)'
 		;;
 	policy:firefox-l10n-pt-pt | policy:libreoffice-l10n-pt) echo '  Candidate: 1' ;;
-	# A package that Debian testing does not have is one apt does not know: it says nothing of it.
-	policy:starship) [[ -n ${MOCK_NO_STARSHIP:-} ]] || echo '  Candidate: 1.27.0-3' ;;
+	# The tools the setup can do without: apt has each, but for the ones MOCK_GONE names, which Debian testing does
+	# not have. apt does not know those: it says nothing of them, and an install that names one stops.
+	policy:jq | policy:ripgrep | policy:shellcheck | policy:shfmt | policy:starship | policy:rustup | policy:fastfetch | \
+		policy:simple-scan)
+		[[ " ${MOCK_GONE:-} " == *" $last "* ]] || echo '  Candidate: 1.0-1'
+		;;
 	policy:*) echo '  Candidate: (none)' ;;
 	madison:firefox)
 		[[ ! -e $sources/mozilla.sources ]] ||
@@ -77,7 +81,9 @@ apt-get)
 		;;
 	*' install '*)
 		[[ " $* " != *" ${MOCK_NO_PACKAGE:-none} "* ]] || exit 100
-		[[ -z ${MOCK_NO_STARSHIP:-} || " $* " != *' starship '* ]] || exit 100
+		for package in ${MOCK_GONE:-}; do
+			[[ " $* " != *" $package "* ]] || exit 100
+		done
 		packages=" $* "
 		for package in ${packages#* install }; do
 			case $package in
@@ -328,19 +334,25 @@ test_setup_failures() {
 	MOCK_LOCKED="$root/locked" "${run[@]}" >/dev/null
 	[[ $(grep -c '^apt-get .*update' "$root/log") == 2 ]]
 	grep -Fqx 'sleep 10' "$root/log"
-	# Starship, when Debian testing does not have it, is left out and the setup says so: the step's other packages
-	# are installed and the setup finishes. A later run, with Starship back in testing, installs it.
+	# A tool the system works without is left out while Debian testing does not have it, and the setup says so, here
+	# for one of the first step and the one of the third: each step's other packages are installed and the setup
+	# finishes. A later run, with the tools back in testing, installs them.
 	rm -r "$root"
 	setup_system "$root"
-	output=$(MOCK_NO_STARSHIP=1 "${run[@]}" 2>&1)
-	grep -Fqx ' [NOTICE] Debian testing does not have Starship now: the shell keeps its plain prompt. Once it is back, sudo apt install starship adds it' <<<"$output"
+	output=$(MOCK_GONE='starship simple-scan' "${run[@]}" 2>&1)
+	diff -u <(printf ' [NOTICE] Debian testing does not have %s now: it is left out. Once it is back, sudo apt install %s adds it\n' \
+		starship starship simple-scan simple-scan) <(grep -F NOTICE <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, rustup, fastfetch and Extension Manager' <<<"$output"
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager, except starship' <<<"$output"
+	grep -Fqx ' [  OK  ] LibreOffice Writer, Calc and Impress, and Document Scanner, except simple-scan' <<<"$output"
+	grep -Fqx shfmt "$root/packages"
 	grep -Fqx gnome-shell-extension-manager "$root/packages"
-	if grep -Fqx starship "$root/packages"; then return 1; fi
+	grep -Fqx libreoffice-writer "$root/packages"
+	if grep -Eqx 'starship|simple-scan' "$root/packages"; then return 1; fi
 	output=$("${run[@]}" 2>&1)
-	if grep -q NOTICE <<<"$output"; then return 1; fi
+	if grep -Eq 'NOTICE|except' <<<"$output"; then return 1; fi
 	grep -Fqx starship "$root/packages"
+	grep -Fqx simple-scan "$root/packages"
 	# A package that apt cannot install fails its own step alone.
 	rm -r "$root"
 	setup_system "$root"
