@@ -6,7 +6,7 @@
 # Usage: sudo bash install.sh
 #
 # It installs and downloads what Tare is made of, for every user of the computer: the tools of a terminal, Mozilla's
-# Firefox, LibreOffice and GNOME Software with Flatpak. The settings of the
+# Firefox, LibreOffice and Tare Store with Flatpak. The settings of the
 # desktop are not written here. They are the package tare-desktop-settings's, which is installed before the setup
 # runs, and whose script the last step runs, for the settings that depend on what is installed by then. Every package
 # comes from Debian, but for Firefox and the GitHub CLI, which come from their makers' own apt repositories: apt
@@ -265,15 +265,17 @@ step_libreoffice() {
 	ok "LibreOffice Writer, Calc and Impress, and Document Scanner${left_out[*]:+, except ${left_out[*]}}"
 }
 
-# ---------- Step 4: GNOME Software ----------
-# GNOME Software installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
-# every user. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing for such an app icon: with
-# djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
+# ---------- Step 4: Tare Store ----------
+# Tare Store installs and updates Debian's packages and Flatpak apps, which come from Flathub and FlatPark, for
+# every user. It is Tare's own package, tare-store, which debian-late.sh installs before the setup with Tare's
+# others, and which takes the place of Debian's GNOME Software: here apt has nothing to do for it, or takes it from
+# Tare's apt source where it was removed. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing
+# for such an app icon: with djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
 step_software() {
-	apt_install gnome-software gnome-software-plugin-flatpak flatpak libjxl-tools
+	apt_install tare-store flatpak libjxl-tools
 	add_remote flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 	add_remote flatpark https://dl.flatpark.org/flatpark.flatpakrepo
-	ok 'GNOME Software with Flathub and FlatPark'
+	ok 'Tare Store with Flathub and FlatPark'
 }
 add_remote() {
 	local file=$tmp_dir/$1.flatpakrepo
@@ -323,7 +325,7 @@ write_window_buttons() {
 
 # ---------- The steps ----------
 steps=(packages firefox libreoffice software settings)
-names=('System packages' Firefox LibreOffice 'GNOME Software' 'Desktop settings')
+names=('System packages' Firefox LibreOffice 'Tare Store' 'Desktop settings')
 failed=()
 for i in "${!steps[@]}"; do
 	info "$((i + 1))/${#steps[@]} ${names[i]}"

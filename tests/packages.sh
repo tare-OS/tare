@@ -3,10 +3,11 @@
 # tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
-# Stand-ins for the releases that three of the packages are made from: the dock and the top bar, each a zip as its
-# release has it, and Tare Theme. They are made once for a run, in $test_dir/sources, which is TARE_SOURCES for every
-# test (the test file sets it): no build of a test downloads anything. These are their versions.
-readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 theme_stand_in=9.3.0
+# Stand-ins for the releases that four of the packages are made from: the dock and the top bar, each a zip as its
+# release has it, Tare Theme, and the source of Tare Store. They are made once for a run, in $test_dir/sources, which
+# is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
+# the store. These are their versions.
+readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 theme_stand_in=9.3.0 store_stand_in=9.5.0
 
 # checksum FILE: its SHA-256.
 checksum() {
@@ -91,14 +92,45 @@ EOF
 	rm -r "$dir"
 }
 
-# pins DIR: a sources.conf that pins the three stand-ins as they are in DIR.
+# store_archive FILE VERSION: the source archive of a release of Tare Store, as far as packages/store.sh reads one:
+# one folder with a meson.build that names the version, and in build-aux/debian a packaging that makes one package,
+# tare-store, of one file. Nothing in it is compiled, and its build needs debhelper alone. The package depends on
+# three others, one with a version and one of a choice, as the real one's dependencies are written.
+# STORE_MESON=VERSION is another version in meson.build, STORE_PACKAGE=NAME another package than tare-store,
+# STORE_NEEDS=PACKAGE one more package that the build needs, and STORE_FOLDER=NAME another folder.
+store_archive() {
+	local file=$1 version=$2 dir source
+	dir=$(mktemp -d -p "$test_dir")
+	source=$dir/${STORE_FOLDER:-tare-store-$version}
+	mkdir -p "$source/build-aux/debian/source"
+	printf '%s\n' "project('gnome-software', 'c'," "  version : '${STORE_MESON:-$version}'," ')' >"$source/meson.build"
+	echo 'the store' >"$source/gnome-software"
+	# shellcheck disable=SC2016 # debhelper fills these in, not the shell
+	printf '%s\n' 'Source: tare-store' 'Section: gnome' 'Priority: optional' 'Maintainer: Nobody <nobody@tare.test>' \
+		"Build-Depends: debhelper-compat (= 13)${STORE_NEEDS:+, $STORE_NEEDS}" 'Standards-Version: 4.7.2' \
+		'Rules-Requires-Root: no' '' "Package: ${STORE_PACKAGE:-tare-store}" 'Architecture: any' \
+		'Depends: packagekit, flatpak (>= 1.16), fwupd | fwupdmgr, ${misc:Depends}' \
+		'Provides: gnome-software (= ${binary:Version})' 'Description: stand-in for Tare Store' ' It has one file.' \
+		>"$source/build-aux/debian/control"
+	printf '%s\n' '#!/usr/bin/make -f' '%:' $'\tdh $@ --buildsystem=none' >"$source/build-aux/debian/rules"
+	chmod +x "$source/build-aux/debian/rules"
+	echo 'gnome-software usr/bin' >"$source/build-aux/debian/install"
+	echo '3.0 (quilt)' >"$source/build-aux/debian/source/format"
+	printf '%s\n' "tare-store (1:$version-1) unstable; urgency=medium" '' '  * The store, as its release has it.' '' \
+		' -- Nobody <nobody@tare.test>  Thu, 01 Jan 2026 00:00:00 +0000' >"$source/build-aux/debian/changelog"
+	tar -C "$dir" --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$file" "${source##*/}"
+	rm -r "$dir"
+}
+
+# pins DIR: a sources.conf that pins the four stand-ins as they are in DIR.
 pins() {
 	printf '%s\n' "dock_version=$dock_stand_in" "dock_sha256=$(checksum "$1/tare-dock-$dock_stand_in.zip")" \
 		"topbar_version=$topbar_stand_in" "topbar_sha256=$(checksum "$1/tare-topbar-$topbar_stand_in.zip")" \
-		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")"
+		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")" \
+		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")"
 }
 
-# stand_in_sources: the three, where the run has not made them yet, and beside their folder the sources.conf that pins
+# stand_in_sources: the four, where the run has not made them yet, and beside their folder the sources.conf that pins
 # them. The dock is for GNOME Shell 45 and later, the top bar for 46 and later.
 stand_in_sources() {
 	local dir=$test_dir/sources
@@ -107,6 +139,7 @@ stand_in_sources() {
 	extension_zip "$dir/tare-dock-$dock_stand_in.zip" tare-dock tare-dock@tare-os "$dock_stand_in" '["51", "45", "46"]'
 	extension_zip "$dir/tare-topbar-$topbar_stand_in.zip" tare-topbar tare-topbar@tare-os "$topbar_stand_in" '["46", "51"]'
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
+	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
 	pins "$dir" >"$dir.conf"
 }
 
@@ -123,6 +156,7 @@ build_packages() {
 	[[ ! -d $test_dir/tree ]] || rm -r "$test_dir/tree"
 	packages_tree "$test_dir/tree"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages"
+	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages"
 }
 
 # packages_for_shells SHELLS OUT: Tare's packages in the folder OUT, as build_packages makes them but for the top bar,
@@ -136,6 +170,7 @@ packages_for_shells() {
 	packages_tree "$dir/tree"
 	pins "$dir/sources" >"$dir/tree/sources.conf"
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2"
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2"
 }
 
 # package_files NAME: the files and links in that built package, sorted, as ./usr/share/...
@@ -149,11 +184,13 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The seven, and nothing else: four with Tare's version, three with their own before it.
+	# The eight, and nothing else: four with Tare's version, four with their own before it. The store's is for the
+	# architecture that built it.
 	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
-		tare-release_0.1.0~test_all.deb "tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
+		tare-release_0.1.0~test_all.deb "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
+		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tareos.dev' 'Suites: forky' 'Components: main' \
@@ -1066,7 +1103,8 @@ test_packages_extensions() {
 	mkdir -p "$root/bin" "$root/web"
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
-	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 theme_version theme_sha256) \
+	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 theme_version theme_sha256 \
+		store_version store_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
 	if grep -Evx '#.*|[a-z]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
 	# field NAME FIELD: that field of the built package.
@@ -1135,7 +1173,7 @@ EOF
 	diff -u <(printf '%s\n' "$address/tare-dock/releases/download/v$dock_stand_in/tare-dock@tare-os.zip" \
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
-	diff -u <(cd "$test_dir/sources" && sha256sum -- *) <(cd "$sources" && sha256sum -- *)
+	diff -u <(cd "$test_dir/sources" && sha256sum -- tare-dock* tare-theme* tare-topbar*) <(cd "$sources" && sha256sum -- *)
 	build "$root/again"
 	[[ $(wc -l <"$root/asked") == 3 ]]
 	for file in "$root/next"/*.deb; do
@@ -1190,7 +1228,8 @@ EOF
 	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-topbar."
 	rm "$root/web/tare-topbar@tare-os.zip"
 	stops "Unable to download $file."
-	diff -u <(printf '%s\n' "tare-dock-$dock_stand_in.zip" "tare-theme-$theme_stand_in.tar.gz") <(ls "$sources")
+	diff -u <(printf '%s\n' "tare-dock-$dock_stand_in.zip" "tare-store-$store_stand_in.tar.xz" \
+		"tare-theme-$theme_stand_in.tar.gz") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
 	file=$sources/tare-dock-$dock_stand_in.zip
 	fresh
@@ -1952,8 +1991,118 @@ test_packages_settings_catalog() {
 	pass "The desktop's settings: the app catalogue's icons as PNG"
 }
 
-# The pins: make pins writes in sources.conf the latest release of the dock, the top bar and the theme, each with the
-# SHA-256 that GitHub gives for its archive, and its check, which a release's pull request has to pass, stops at an
+# Tare Store as a package: built by packages/store.sh from the source archive of its release, with the packaging that
+# is in the archive, under the store's version and then Tare's, with the epoch of the archive's changelog; and what
+# stops the build, each with a line that says why: an archive that is not the pinned one, or not the pinned version,
+# a packaging that makes another package, and a build that needs a package which is not installed. The archive is a
+# stand-in with nothing to compile.
+test_packages_store() {
+	local root="$test_dir/packages-store" architecture deb sources file line version="1:$store_stand_in+tare0.1.0~test"
+	architecture=$(dpkg --print-architecture)
+	mkdir -p "$root/bin" "$root/web"
+	build_packages
+	# One package, for the architecture that built it, and no package of debugging symbols beside it.
+	deb=$test_dir/packages/tare-store_$store_stand_in+tare0.1.0~test_$architecture.deb
+	[[ $(find "$test_dir/packages" -name '*store*') == "$deb" ]]
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-store Version: $version Architecture: $architecture" ]]
+	# What it provides has that version, epoch and all, and it depends on what the packaging said.
+	[[ $(dpkg-deb -f "$deb" Provides) == "gnome-software (= $version)" ]]
+	[[ $(dpkg-deb -f "$deb" Depends) == 'packagekit, flatpak (>= 1.16), fwupd | fwupdmgr' ]]
+	diff -u <(printf '%s\n' ./usr/bin/gnome-software ./usr/share/doc/tare-store/changelog.gz) <(package_files tare-store)
+	# Its changelog is the build's own: this version, for Tare's suite, at the date of the build.
+	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-store/changelog.gz | gzip -dc | sed -n 1p)
+	[[ $line == "tare-store ($version) forky; urgency=medium" ]]
+	# make packages builds it after the others, from the same folder of archives.
+	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
+	# The real file pins a release of the store.
+	grep -Eqx 'store_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
+	grep -Eqx 'store_sha256=[0-9a-f]{64}' packages/sources.conf
+
+	# run ARGUMENT...: the script for a tree and a folder of archives of this test's.
+	packages_tree "$root/tree"
+	sources=$root/sources
+	file=$sources/tare-store-$store_stand_in.tar.xz
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/store.sh "$@"
+	}
+	# stops MESSAGE: a build stops with that line alone, and writes no package.
+	stops() {
+		if run 0.1.1 "$root/bad" >"$root/out" 2>"$root/err"; then return 1; fi
+		diff -u <(echo "store: $1") "$root/err"
+		[[ ! -e $root/bad ]]
+	}
+	# archive: the folder of archives again, with a new archive of the store, made as the variables say and pinned as
+	# it is.
+	archive() {
+		[[ ! -d $sources ]] || rm -r "$sources"
+		cp -R "$test_dir/sources" "$sources"
+		store_archive "$file.new" "$store_stand_in"
+		mv "$file.new" "$file"
+		pins "$sources" >"$root/tree/sources.conf"
+	}
+	# An archive that is there with another checksum than the pinned one is not used, and stays as it is.
+	archive
+	echo 'another archive' >"$file"
+	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-store: it is not used."
+	[[ $(<"$file") == 'another archive' ]]
+	# An archive that is not there is downloaded from the store's release, and kept only with the pinned checksum.
+	# curl is a stand-in, which has what $root/web has.
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+for address; do :; done
+echo "$address" >>"$MOCK/asked"
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/${address##*/}" "$2" 2>/dev/null
+EOF
+	chmod +x "$root/bin/curl"
+	archive
+	mv "$file" "$root/web/"
+	run 0.1.1 "$root/downloaded"
+	diff -u <(echo "https://github.com/tare-OS/tare-store/releases/download/v$store_stand_in/tare-store-$store_stand_in.tar.xz") \
+		"$root/asked"
+	cmp -s "$file" "$root/web/tare-store-$store_stand_in.tar.xz"
+	[[ $(dpkg-deb -f "$root/downloaded/tare-store_$store_stand_in+tare0.1.1_$architecture.deb" Version) == "1:$store_stand_in+tare0.1.1" ]]
+	rm "$file"
+	echo 'another archive' >"$root/web/tare-store-$store_stand_in.tar.xz"
+	stops "https://github.com/tare-OS/tare-store/releases/download/v$store_stand_in/tare-store-$store_stand_in.tar.xz does not have the SHA-256 checksum that packages/sources.conf pins for tare-store."
+	[[ ! -e $file && ! -e $file.part ]]
+	# The pinned archive has to be the store, in the pinned version, with a packaging that makes tare-store alone.
+	STORE_FOLDER=another-name archive
+	stops "$file is not a release of Tare Store: it does not have the one folder tare-store-$store_stand_in."
+	STORE_MESON=9.9.9 archive
+	stops "$file is not version $store_stand_in of Tare Store: its meson.build says another."
+	STORE_PACKAGE=gnome-software archive
+	stops "Tare Store $store_stand_in does not make the one package tare-store: its packaging makes gnome-software."
+	# What the build needs is the packaging's to say: a package of it that is not installed is named.
+	STORE_NEEDS=tare-no-such-package archive
+	stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
+	archive
+	grep -v '^store_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
+	stops 'packages/sources.conf does not pin tare-store.'
+	archive
+	if run v0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "store: Not a version for a package: 'v0.1.1'.") "$root/err"
+
+	# unpack leaves the source as a build takes it, for apt to read what the build needs, and builds nothing. It
+	# makes the folder itself, and takes no folder that is there.
+	run unpack "$root/unpacked/store"
+	[[ -s $root/unpacked/store/meson.build && -x $root/unpacked/store/debian/rules && ! -e $root/unpacked/store/build-aux/debian ]]
+	grep -Fqx 'Build-Depends: debhelper-compat (= 13)' "$root/unpacked/store/debian/control"
+	grep -Fq "tare-store (1:$store_stand_in-1) unstable" "$root/unpacked/store/debian/changelog"
+	if run unpack "$root/unpacked/store" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "store: $root/unpacked/store is there already: unpack makes the folder itself.") "$root/err"
+	# The workflow that compiles the store installs what apt reads there, and the three that need the package call it.
+	grep -Fq "packages/store.sh unpack \"\$RUNNER_TEMP/store\"" .github/workflows/store.yml
+	grep -Fq "apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/store\"" .github/workflows/store.yml
+	for file in check image release; do
+		grep -Fqx '    uses: ./.github/workflows/store.yml' ".github/workflows/$file.yml"
+	done
+	pass "Tare Store: one package from its release's source, with its version and Tare's, and bad archives refused"
+}
+
+# The pins: make pins writes in sources.conf the latest release of the dock, the top bar, the theme and the store, each
+# with the SHA-256 that GitHub gives for its archive, and its check, which a release's pull request has to pass, stops at an
 # older pin. Neither downloads an archive, and a release that either cannot take leaves the file as it was. GitHub is
 # a curl of the test's, which answers for each project with the file of its name in web.
 test_packages_pins() {
@@ -1994,6 +2143,8 @@ EOF
 	release tare-dock "v$dock_stand_in" tare-dock@tare-os.zip "$dock_sha256"
 	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$new_topbar"
 	release tare-theme v9.4.0 tare-theme-9.4.0.tar.gz "$new_theme"
+	# The store is its latest release too, in every case below.
+	release tare-store "v$store_stand_in" "tare-store-$store_stand_in.tar.xz" "$store_sha256"
 	before=$(<"$conf")
 	# The check says which, and writes nothing.
 	if run check >"$root/out" 2>"$root/err"; then return 1; fi
@@ -2002,14 +2153,15 @@ EOF
 		'packages/sources.conf does not pin the latest releases: make pins') "$root/err"
 	[[ ! -s $root/out && $(<"$conf") == "$before" ]]
 	# It asks GitHub of each, once, and without a token it sends no header from its input.
-	diff -u <(printf "$api/%s/releases/latest\n" tare-dock tare-topbar tare-theme) <(sed 's/.* //' "$root/asked")
+	diff -u <(printf "$api/%s/releases/latest\n" tare-dock tare-topbar tare-theme tare-store) <(sed 's/.* //' "$root/asked")
 	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
 	# Without check it writes the two, says so, and leaves the rest of the file.
 	run >"$root/out" 2>"$root/err"
 	diff -u <(printf '%s\n' "tare-topbar: $topbar_stand_in to 9.2.1" "tare-theme: $theme_stand_in to 9.4.0") "$root/out"
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
-		topbar_version=9.2.1 "topbar_sha256=$new_topbar" theme_version=9.4.0 "theme_sha256=$new_theme") "$conf"
+		topbar_version=9.2.1 "topbar_sha256=$new_topbar" theme_version=9.4.0 "theme_sha256=$new_theme" \
+		"store_version=$store_stand_in" "store_sha256=$store_sha256") "$conf"
 	# Then the check passes, and a second run has nothing to write.
 	run check >"$root/out" 2>"$root/err"
 	[[ ! -s $root/out && ! -s $root/err ]]
@@ -2024,7 +2176,7 @@ EOF
 	run check
 	token=''
 	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
-	[[ $(grep -Fc -- '-H @-' "$root/asked") == 3 ]]
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 4 ]]
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
 
 	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
@@ -2228,7 +2380,7 @@ test_packages_repository() {
 	[[ $(wc -l <<<"$hashes") == 2 ]]
 	cmp <(gzip -dc "$root/site/dists/forky/main/binary-amd64/Packages.gz") "$root/site/dists/forky/main/binary-amd64/Packages"
 	# apt, on the system that has 0.1.0~test, sees 0.1.1 in the repository as an update, from that key alone: of all
-	# seven, three of them with their own version before Tare's.
+	# eight, four of them with their own version before Tare's.
 	apt_in "$root/apt" update >/dev/null
 	apt_in "$root/apt" list --upgradable >"$root/upgradable"
 	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 4 ]]

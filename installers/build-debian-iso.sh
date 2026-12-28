@@ -14,13 +14,14 @@
 # The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
 # /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
-# desktop's settings, the dock, the top bar and the theme, which debian-late.sh installs.
+# desktop's settings, the dock, the top bar, the theme and Tare Store, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
-# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh writes them. Without it they are
-# built here, first of all, with the version TARE_VERSION, or 0~dev: that needs what packages/build.sh needs.
+# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh and packages/store.sh write them.
+# Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev: that needs what the two
+# scripts need, and Debian testing for the store.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
@@ -41,13 +42,14 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
 # setup, install.sh, installs, with what Tare's own packages depend on (packages/debian/control), which apt takes
-# from the disc as it installs them. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+# from the disc as it installs them. What Tare Store depends on is not here: its package says it, below. GRUB for
+# BIOS goes in apart: it cannot share a system with GRUB for UEFI.
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
 readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
-	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome gnome-software
-	gnome-software-plugin-flatpak flatpak packagekit fwupd libjxl-tools gnome-shell-extension-manager
+	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome
+	flatpak libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
 # What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
 # package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
@@ -56,7 +58,7 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -118,8 +120,9 @@ if [[ -n $packages ]]; then
 else
 	stage "Building Tare's packages"
 	packages=$work/packages
-	# It says itself what is wrong.
+	# Each says itself what is wrong.
 	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
+	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
 for name in "${tare_packages[@]}"; do
@@ -128,6 +131,12 @@ for name in "${tare_packages[@]}"; do
 		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
 	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
 done
+# What Tare Store depends on, for the package pool: PackageKit, Flatpak and fwupd, and the libraries it was compiled
+# against, which its build writes in the package and no list here could follow. Of a choice, the first; whether
+# testing has each in the version asked for is apt's to say, when it works out the pool.
+store_needs=$(dpkg-deb -f "$work/disc/tare/packages/tare-store.deb" Depends) && [[ -n $store_needs ]] ||
+	fail "tare-store.deb does not say what it depends on."
+mapfile -t store_packages < <(tr ',' '\n' <<<"$store_needs" | sed -E 's/^ +//; s/[ (|:].*//' | grep . | LC_ALL=C sort -u)
 
 download() {
 	local show=-s
@@ -487,7 +496,8 @@ say_left_out() {
 say_left_out
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
-	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${optional[@]}")
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${store_packages[@]}"
+	"${optional[@]}")
 fetch_set "${system_packages[@]}"
 # The languages go in with the system's own set and not apart, so that apt gives them what that set already has
 # in place of another package that would do; the set above stays whole, whatever the two together leave out.

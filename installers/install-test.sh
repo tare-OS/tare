@@ -21,7 +21,7 @@
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
 # screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
-# in apt's current format, VS Code's and Firefox's catalogues for Software, the desktop's settings as the first account gets them, and no word of a package's
+# in apt's current format, VS Code's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, and no word of a package's
 # script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
 # with what was found in its place.
 # With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
@@ -38,8 +38,8 @@
 #
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
-#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh writes
-#   them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh and
+#   packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -57,7 +57,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -211,8 +211,9 @@ tree_packages() {
 	if [[ -z $built_packages ]]; then
 		say "building Tare's packages from this tree..."
 		built_packages=$work/packages
-		# It says itself what is wrong.
+		# Each says itself what is wrong.
 		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
 	fi
 	mkdir -p "$1"
 	for name in "${tare_packages[@]}"; do
@@ -733,7 +734,7 @@ installed_checks() {
 	check "Debian's sources" \
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
-	# The catalogues that list VS Code and Firefox in Software (debian-late.sh), each with its icon, among the
+	# The catalogues that list VS Code and Firefox in Tare Store (debian-late.sh), each with its icon, among the
 	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
 	# the two apps is shown with them.
 	check "the apps' catalogues" \
