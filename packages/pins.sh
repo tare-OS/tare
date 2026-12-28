@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Tare: pin the latest releases of the dock, the top bar and the icons, which three of Tare's packages are made from,
+# or check that they are the pinned ones.
+#
+# Usage: packages/pins.sh [check]
+#   With no argument it writes, for each of the three, the version of its latest release and the SHA-256 of that
+#   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
+#   check  writes nothing. It ends with 1, and a line for each of the three that is not its latest release.
+# The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
+# the archive, so no archive is downloaded: packages/build.sh downloads it, and stops unless it has that checksum.
+# A release that this cannot take stops both before anything is written: one that GitHub does not answer for, a tag
+# that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
+# the pinned one, since a release's archive does not change.
+# GH_TOKEN, where it is set, goes to GitHub, which answers an address without one only 60 times an hour. curl reads it
+# from its input: an argument is for every user of the computer to read.
+# TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
+# Needs curl and jq.
+# First of all, no trace of the commands, whoever asked for one: it would show the token.
+set +x
+token=${GH_TOKEN:-}
+unset GH_TOKEN
+set -euo pipefail
+export LC_ALL=C
+
+fail() {
+	printf 'pins: %s\n' "$1" >&2
+	exit 1
+}
+
+case "${1:-} $#" in
+' 0' | 'check 1') ;;
+*) fail "usage: $0 [check]" ;;
+esac
+readonly mode=${1:-write}
+for command in curl jq; do
+	command -v "$command" >/dev/null || fail "$command is required: make setup"
+done
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+readonly conf=${TARE_PACKAGES_DIR:-$here}/sources.conf
+# shellcheck source=sources.conf
+. "$conf"
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp -- "$conf" "$work/sources.conf"
+
+# latest NAME: what GitHub says of the latest release of that project, as JSON. No redirect is followed: the token is
+# for GitHub's API alone.
+latest() {
+	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	if [[ -n $token ]]; then
+		printf 'Authorization: Bearer %s\n' "$token" |
+			curl "${arguments[@]}" -H @- "https://api.github.com/repos/tare-OS/$1/releases/latest"
+	else
+		curl "${arguments[@]}" "https://api.github.com/repos/tare-OS/$1/releases/latest"
+	fi
+}
+
+# pin KEY NAME ARCHIVE: the latest release of the project NAME, for the two lines of sources.conf that start with KEY.
+# ARCHIVE is the name of its archive, with VERSION where the name has the version. The lines are changed in the copy
+# of the file, and $behind gets a line where they were another release.
+behind=()
+pin() {
+	local key=$1 name=$2 release tag version archive digest pinned_version=$1_version pinned_sha=$1_sha256
+	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} ]] || fail "packages/sources.conf does not pin $name."
+	release=$(latest "$name") || fail "Unable to read the latest release of $name."
+	tag=$(jq -er '.tag_name' <<<"$release" 2>/dev/null) || fail "Unable to read the latest release of $name."
+	[[ $tag =~ ^v[0-9]+(\.[0-9]+)*$ ]] ||
+		fail "The latest release of $name has the tag '$tag', which is not a version such as v1.2.0."
+	version=${tag#v}
+	archive=${3//VERSION/$version}
+	digest=$(jq -r --arg name "$archive" '[.assets[]? | select(.name == $name) | .digest] | first // ""' <<<"$release")
+	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub gives no SHA-256 for $archive of $name $version."
+	if [[ $version == "${!pinned_version}" ]]; then
+		[[ ${digest#sha256:} == "${!pinned_sha}" ]] ||
+			fail "$name $version is pinned with another SHA-256 than GitHub gives for $archive."
+		return 0
+	fi
+	behind+=("$name ${!pinned_version} $version")
+	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${digest#sha256:}/" \
+		"$work/sources.conf"
+}
+pin dock tare-dock tare-dock@tare-os.zip
+pin topbar tare-topbar tare-topbar@tare-os.zip
+pin icons tare-theme tare-theme-VERSION.tar.gz
+
+if [[ $mode == check ]]; then
+	((${#behind[@]})) || exit 0
+	for line in "${behind[@]}"; do
+		read -r name pinned version <<<"$line"
+		printf 'pins: %s is pinned at %s, and its latest release is %s.\n' "$name" "$pinned" "$version" >&2
+	done
+	fail 'packages/sources.conf does not pin the latest releases: make pins'
+fi
+if ((${#behind[@]} == 0)); then
+	echo 'packages/sources.conf pins the latest releases already.'
+	exit 0
+fi
+# Into the file that is there, which stays the file it was, with its permissions.
+cat -- "$work/sources.conf" >"$conf"
+for line in "${behind[@]}"; do
+	read -r name pinned version <<<"$line"
+	printf '%s: %s to %s\n' "$name" "$pinned" "$version"
+done

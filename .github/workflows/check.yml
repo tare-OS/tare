@@ -65,3 +65,20 @@ jobs:
         run: packages/build.sh 0.1.0~check "$RUNNER_TEMP/packages"
       - name: Check them with lintian
         run: lintian --fail-on error "$RUNNER_TEMP"/packages/*.deb
+
+  # A release takes the latest dock, top bar and icons: its pull request, which comes from a branch dev/v, does not
+  # pass while packages/sources.conf pins an older release of one. make pins writes the three, and the push of that
+  # starts this again. The token is for GitHub to answer a runner, whose address many share, and can only read.
+  pins:
+    name: Latest dock, top bar and icons
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packages/pins.sh check

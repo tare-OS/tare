@@ -54,7 +54,7 @@ Three more binary packages of the source `tare`, all `Architecture: all`.
 
 ### The pinned archives
 
-One file, `packages/sources.conf`, read by `sh` as `repository.conf` is, names for each of the three its version and the SHA-256 of its archive. The address is made from the version: `https://github.com/tare-OS/NAME/releases/download/vVERSION/FILE`. To take a newer dock, top bar or icons, the owner changes two lines there.
+One file, `packages/sources.conf`, read by `sh` as `repository.conf` is, names for each of the three its version and the SHA-256 of its archive. The address is made from the version: `https://github.com/tare-OS/NAME/releases/download/vVERSION/FILE`. To take a newer dock, top bar or icons, the owner changes two lines there; since Tare 0.1.1, `make pins` writes them.
 
 Pinned as this is written: Tare Dock 1.1.2 (`da3e4f0f…c801`), the first release with the overview switch; Tare Topbar 1.1.1 (`9091d2e5…26cf`); Tare's icons 1.1.0 (`7d4214f0…aa64`, the one `install.sh` pins today).
 

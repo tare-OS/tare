@@ -1952,6 +1952,126 @@ test_packages_settings_catalog() {
 	pass "The desktop's settings: the app catalogue's icons as PNG"
 }
 
+# The pins: make pins writes in sources.conf the latest release of the dock, the top bar and the icons, each with the
+# SHA-256 that GitHub gives for its archive, and its check, which a release's pull request has to pass, stops at an
+# older pin. Neither downloads an archive, and a release that either cannot take leaves the file as it was. GitHub is
+# a curl of the test's, which answers for each project with the file of its name in web.
+test_packages_pins() {
+	local root="$test_dir/packages-pins" api=https://api.github.com/repos/tare-OS conf token='' before
+	local new_dock new_topbar new_icons other
+	mkdir -p "$root/bin" "$root/web"
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$MOCK/asked"
+for address; do
+	[ "$address" != @- ] || cat >"$MOCK/header"
+done
+name=${address%/releases/latest}
+cat "$MOCK/web/${name##*/}.json" 2>/dev/null
+EOF
+	chmod +x "$root/bin/curl"
+	packages_tree "$root/tree"
+	conf=$root/tree/sources.conf
+	# With a comment, as the real file has.
+	{
+		echo '# The releases.'
+		cat "$test_dir/sources.conf"
+	} >"$conf"
+	# shellcheck source=packages/sources.conf
+	. "$conf"
+	new_dock=$(printf '%064d' 1) new_topbar=$(printf '%064d' 2) new_icons=$(printf '%064d' 3) other=$(printf '%064d' 4)
+	# release NAME TAG ARCHIVE SHA256: what GitHub says of the latest release of NAME, which has another file too.
+	release() {
+		jq -n --arg tag "$2" --arg archive "$3" --arg sha "$4" '{tag_name: $tag, assets: [
+			{name: "notes.txt", digest: ("sha256:" + ("f" * 64))}, {name: $archive, digest: ("sha256:" + $sha)}]}' \
+			>"$root/web/$1.json"
+	}
+	# run [check]: the script for that tree, with that curl, and with the token $token where there is one.
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_PACKAGES_DIR=$root/tree GH_TOKEN=$token packages/pins.sh "$@"
+	}
+	# The dock is its latest release, and the top bar and the icons are not.
+	release tare-dock "v$dock_stand_in" tare-dock@tare-os.zip "$dock_sha256"
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$new_topbar"
+	release tare-theme v9.4.0 tare-theme-9.4.0.tar.gz "$new_icons"
+	before=$(<"$conf")
+	# The check says which, and writes nothing.
+	if run check >"$root/out" 2>"$root/err"; then return 1; fi
+	diff -u <(printf 'pins: %s\n' "tare-topbar is pinned at $topbar_stand_in, and its latest release is 9.2.1." \
+		"tare-theme is pinned at $icons_stand_in, and its latest release is 9.4.0." \
+		'packages/sources.conf does not pin the latest releases: make pins') "$root/err"
+	[[ ! -s $root/out && $(<"$conf") == "$before" ]]
+	# It asks GitHub of each, once, and without a token it sends no header from its input.
+	diff -u <(printf "$api/%s/releases/latest\n" tare-dock tare-topbar tare-theme) <(sed 's/.* //' "$root/asked")
+	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
+	# Without check it writes the two, says so, and leaves the rest of the file.
+	run >"$root/out" 2>"$root/err"
+	diff -u <(printf '%s\n' "tare-topbar: $topbar_stand_in to 9.2.1" "tare-theme: $icons_stand_in to 9.4.0") "$root/out"
+	[[ ! -s $root/err ]]
+	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
+		topbar_version=9.2.1 "topbar_sha256=$new_topbar" icons_version=9.4.0 "icons_sha256=$new_icons") "$conf"
+	# Then the check passes, and a second run has nothing to write.
+	run check >"$root/out" 2>"$root/err"
+	[[ ! -s $root/out && ! -s $root/err ]]
+	before=$(<"$conf")
+	run >"$root/out" 2>"$root/err"
+	diff -u <(echo 'packages/sources.conf pins the latest releases already.') "$root/out"
+	[[ ! -s $root/err && $(<"$conf") == "$before" ]]
+
+	# A token goes to curl on its input, and never as an argument, which every user of the computer can read.
+	rm "$root/asked"
+	token='secret-of-the-test'
+	run check
+	token=''
+	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 3 ]]
+	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
+
+	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
+	# the file stays as it was.
+	stopped() {
+		local message=$1 before
+		shift
+		before=$(<"$conf")
+		if run "$@" >"$root/out" 2>"$root/err"; then return 1; fi
+		diff -u <(echo "pins: $message") <(tail -n 1 "$root/err")
+		[[ ! -s $root/out && $(<"$conf") == "$before" ]]
+	}
+	stops() {
+		stopped "$1"
+		stopped "$1" check
+	}
+	# No answer for the last of the three: the newer dock, which comes first, is not written either.
+	release tare-dock v9.1.1 tare-dock@tare-os.zip "$new_dock"
+	mv "$root/web/tare-theme.json" "$root/kept.json"
+	stops 'Unable to read the latest release of tare-theme.'
+	# An answer that is not GitHub's.
+	echo 'not JSON' >"$root/web/tare-theme.json"
+	stops 'Unable to read the latest release of tare-theme.'
+	# A tag that is no version.
+	release tare-theme nightly tare-theme-9.4.0.tar.gz "$new_icons"
+	stops "The latest release of tare-theme has the tag 'nightly', which is not a version such as v1.2.0."
+	# A release without its archive, here with the one of the version before, and one whose archive has no SHA-256.
+	release tare-theme v9.5.0 tare-theme-9.4.0.tar.gz "$new_icons"
+	stops 'GitHub gives no SHA-256 for tare-theme-9.5.0.tar.gz of tare-theme 9.5.0.'
+	release tare-theme v9.5.0 tare-theme-9.5.0.tar.gz ''
+	stops 'GitHub gives no SHA-256 for tare-theme-9.5.0.tar.gz of tare-theme 9.5.0.'
+	mv "$root/kept.json" "$root/web/tare-theme.json"
+	# The pinned version with another archive than the pinned one: a release's archive does not change.
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$other"
+	stops "tare-topbar 9.2.1 is pinned with another SHA-256 than GitHub gives for tare-topbar@tare-os.zip."
+	release tare-topbar v9.2.1 tare-topbar@tare-os.zip "$new_topbar"
+	# A file that does not pin one of the three.
+	sed -i '/^icons_/d' "$conf"
+	stops 'packages/sources.conf does not pin tare-theme.'
+
+	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
+	make -n pins | grep -Fqx packages/pins.sh
+	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/check.yml
+	grep -Fqx '        run: packages/pins.sh check' .github/workflows/check.yml
+	pass "The pins: the latest dock, top bar and icons written by make pins, and a release stopped at an older one"
+}
+
 # apt_in DIR ARGUMENT...: apt on the system in DIR, which apt.conf there describes, and with none of this computer's
 # settings. A warning is a failure too: it is all that apt says of an index it does not take.
 apt_in() {

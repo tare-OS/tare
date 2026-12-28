@@ -44,9 +44,12 @@ The build also checks that each zip is the extension and the version it is taken
 To move to a newer dock, top bar or icons:
 
 1. Release it in its own repository.
-2. Download the release's archive and take its checksum, with `sha256sum`.
-3. Write the version and the checksum in its two lines of `packages/sources.conf`.
-4. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
+2. Run `make pins`. It writes, for each of the three, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
+
+The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive: the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
+
+Every release of Tare takes the latest three. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar or icons released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
@@ -166,15 +169,21 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Commit your changes, then open the pull request:
+2. Take the latest dock, top bar and icons, and commit `packages/sources.conf` if it changed:
+
+   ```bash
+   make pins
+   ```
+
+3. Commit your changes, then open the pull request:
 
    ```bash
    make open-pr
    ```
 
-3. Run the **Image** workflow on the branch and look at the pictures. Every build takes that day's Debian testing, so an image can fail, or outgrow the 2 GiB GitHub takes, with no change here.
+4. Run the **Image** workflow on the branch and look at the pictures. Every build takes that day's Debian testing, so an image can fail, or outgrow the 2 GiB GitHub takes, with no change here.
 
-4. Merge the pull request:
+5. Merge the pull request:
 
    ```bash
    make merge-release
@@ -195,7 +204,7 @@ The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and
 
 A release is published only when:
 
-- The pull request's Check workflow passed.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar and icons.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
 

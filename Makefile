@@ -1,4 +1,4 @@
-.PHONY: help check test setup packages iso boot-test install-test clean
+.PHONY: help check test setup packages pins iso boot-test install-test clean
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
@@ -64,6 +64,11 @@ packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
+
+# A release takes the latest of the three: the Check workflow stops its pull request at an older pin. Needs a network.
+pins: ## Pin the latest dock, top bar and icons in packages/sources.conf
+	@packages/pins.sh
+	@echo ' $(ok) packages/sources.conf: the latest dock, top bar and icons'
 
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
 iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
