@@ -2173,7 +2173,7 @@ EOF
 # packaging in packages/tare-icons, under the theme's version and then Tare's; that its two units are on for every
 # user; and what stops the build, each with a line that says why. The service is a stand-in with nothing to compile.
 test_packages_icons() {
-	local root="$test_dir/packages-icons" architecture deb sources file line unit fs tools version="$theme_stand_in+tare0.1.0~test"
+	local root="$test_dir/packages-icon-service" architecture deb sources file line unit fs tools version="$theme_stand_in+tare0.1.0~test"
 	local control=packages/tare-icons/debian/control wants=etc/systemd/user/graphical-session.target.wants
 	architecture=$(dpkg --print-architecture)
 	mkdir -p "$root/bin" "$root/web"
