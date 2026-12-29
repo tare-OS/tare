@@ -1481,6 +1481,11 @@ EOF
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
+	# Tiling Assistant is another project's, which GNOME updates in each account: where it does not list that GNOME Shell
+	# the image is built, and the build says so. It says nothing where it does.
+	packages_for_shells '["46", "51"]' "$root/older-tiling" '["49", "50"]'
+	MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/older-tiling}" >/dev/null 2>"$root/notices"
+	grep -Fqx "build-debian-iso: tiling-assistant@leleat-on-github is not for GNOME Shell 51, which Debian testing has: it lists 49 50. It stays off until GNOME finds an update of it." "$root/notices"
 	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
 	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
 	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
@@ -1513,6 +1518,7 @@ EOF
 			rustup 'the image is built without it.'
 	done) <(grep -F 'does not have' "$root/notices")
 	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 3) <(tail -n 3 "$root/notices")
+	if grep -F 'is not for GNOME Shell' "$root/notices"; then return 1; fi
 	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
 	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
@@ -2054,10 +2060,11 @@ EOF
 	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
-	# The dock and the top bar are the two extensions that are on, each from its package, and the folders have Tare's
-	# icons, which Tare Theme's package made.
-	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" "$root/log"
+	# The dock and the top bar, each from its package, and Tiling Assistant, which is the first account's own copy, are
+	# the extensions that are on, and the folders have Tare's icons, which Tare Theme's package made.
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github']\" ]" "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' "$root/log"
+	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github && [ -s schemas/gschemas.compiled ] && ' "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' "$root/log"
 	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"
@@ -2067,7 +2074,7 @@ EOF
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the twenty-one checks has its name, its command and what that ended with, and the command that
+	# were. Each of the twenty-two checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -2077,8 +2084,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 24 && $(grep -c '^\$ ' "$out/bios-checks.log") == 47 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 47 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 25 && $(grep -c '^\$ ' "$out/bios-checks.log") == 49 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 49 ]]
 	# VS Code's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
@@ -2206,7 +2213,7 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 27 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 28 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
@@ -2308,7 +2315,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 24 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 25 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

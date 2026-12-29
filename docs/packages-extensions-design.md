@@ -2,7 +2,7 @@
 
 Status: approved by the owner on 2026-12-25.
 
-This follows [the design of Tare's own packages](packages-design.md) and changes nothing it decided. It is for `v0.1.0`.
+This follows [the design of Tare's own packages](packages-design.md) and changes nothing it decided. It is for `v0.1.0`. One decision has changed since: [Tiling Assistant](tiling-assistant-design.md), which is another project's, is installed too.
 
 ## Why
 

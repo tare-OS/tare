@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, the theme and the store, which four of Tare's packages are
-# made from, or check that they are the pinned ones.
+# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, the theme and the store, which Tare's
+# packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the four, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the five, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the four that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the five that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
 # the archive, so no archive is downloaded: packages/build.sh and packages/store.sh download it, and stop unless it
 # has that checksum.
@@ -45,26 +45,26 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$conf" "$work/sources.conf"
 
-# latest NAME: what GitHub says of the latest release of that project, as JSON. No redirect is followed: the token is
-# for GitHub's API alone.
+# latest OWNER/NAME: what GitHub says of the latest release of that project, as JSON. No redirect is followed: the
+# token is for GitHub's API alone.
 latest() {
 	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
 	if [[ -n $token ]]; then
 		printf 'Authorization: Bearer %s\n' "$token" |
-			curl "${arguments[@]}" -H @- "https://api.github.com/repos/tare-OS/$1/releases/latest"
+			curl "${arguments[@]}" -H @- "https://api.github.com/repos/$1/releases/latest"
 	else
-		curl "${arguments[@]}" "https://api.github.com/repos/tare-OS/$1/releases/latest"
+		curl "${arguments[@]}" "https://api.github.com/repos/$1/releases/latest"
 	fi
 }
 
-# pin KEY NAME ARCHIVE: the latest release of the project NAME, for the two lines of sources.conf that start with KEY.
+# pin KEY OWNER/NAME ARCHIVE: the latest release of that project, for the two lines of sources.conf that start with KEY.
 # ARCHIVE is the name of its archive, with VERSION where the name has the version. The lines are changed in the copy
 # of the file, and $behind gets a line where they were another release.
 behind=()
 pin() {
-	local key=$1 name=$2 release tag version archive digest pinned_version=$1_version pinned_sha=$1_sha256
+	local key=$1 name=${2##*/} release tag version archive digest pinned_version=$1_version pinned_sha=$1_sha256
 	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} ]] || fail "packages/sources.conf does not pin $name."
-	release=$(latest "$name") || fail "Unable to read the latest release of $name."
+	release=$(latest "$2") || fail "Unable to read the latest release of $name."
 	tag=$(jq -er '.tag_name' <<<"$release" 2>/dev/null) || fail "Unable to read the latest release of $name."
 	[[ $tag =~ ^v[0-9]+(\.[0-9]+)*$ ]] ||
 		fail "The latest release of $name has the tag '$tag', which is not a version such as v1.2.0."
@@ -81,10 +81,11 @@ pin() {
 	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${digest#sha256:}/" \
 		"$work/sources.conf"
 }
-pin dock tare-dock tare-dock@tare-os.zip
-pin topbar tare-topbar tare-topbar@tare-os.zip
-pin theme tare-theme tare-theme-VERSION.tar.gz
-pin store tare-store tare-store-VERSION.tar.xz
+pin dock tare-OS/tare-dock tare-dock@tare-os.zip
+pin topbar tare-OS/tare-topbar tare-topbar@tare-os.zip
+pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-extension.zip
+pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
+pin store tare-OS/tare-store tare-store-VERSION.tar.xz
 
 if [[ $mode == check ]]; then
 	((${#behind[@]})) || exit 0

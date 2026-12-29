@@ -750,6 +750,15 @@ for extension in "${extensions[@]}"; do
 	grep -Fqx "$shell_version" <<<"$listed" ||
 		fail "$extension is not for GNOME Shell $shell_version, which Debian testing has: it lists $(xargs <<<"$listed"). The image is not built without it."
 done
+# Tiling Assistant is another project's, and GNOME updates it in each account: the image is built all the same, and
+# GNOME leaves the extension off until its project has a version for that GNOME Shell.
+tiling='tiling-assistant@leleat-on-github'
+listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/tare-desktop-settings.deb" |
+	tar -xO "./etc/skel/.local/share/gnome-shell/extensions/$tiling/metadata.json" | jq -r '."shell-version"[]') ||
+	fail "tare-desktop-settings.deb has no metadata.json for $tiling."
+grep -Fqx "$shell_version" <<<"$listed" ||
+	printf 'build-debian-iso: %s is not for GNOME Shell %s, which Debian testing has: it lists %s. It stays off until GNOME finds an update of it.\n' \
+		"$tiling" "$shell_version" "$(xargs <<<"$listed")" >&2
 
 # md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses
 # the stable release's packages and folder; then the image is written with Debian's own boot setup (BIOS, UEFI

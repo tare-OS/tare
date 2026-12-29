@@ -97,6 +97,15 @@ License: GPL-3+
 Comment:
  The widgets of the settings window, from Dhruva by way of Tare Dock.
 
+Files: extensions/tiling-assistant@leleat-on-github/*
+Copyright: 2020-2023 Leleat
+           the contributors and translators of Tiling Assistant
+License: GPL-2+
+Comment:
+ Tiling Assistant, https://github.com/ubuntu/Tiling-Assistant. The package
+ tare-desktop-settings has a release of it, as its project published it, in
+ /etc/skel.
+
 Files: icons/*
 Copyright: 2026 Miguel Mariz
 License: Expat

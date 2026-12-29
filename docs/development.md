@@ -26,7 +26,7 @@ Eight Debian packages hold what makes an installed system Tare's. Seven are buil
 | `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Built with a placeholder for the address, or with no key, the source is turned off and the package has no key |
 | `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
 | `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the mark as text for fastfetch, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer |
-| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
+| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), [Tiling Assistant](#tiling-assistant) for new accounts, and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the three below |
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme), Tare's icons and pointer. It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
@@ -45,20 +45,24 @@ The build also checks that each zip is the extension and the version it is taken
 To move to a newer dock, top bar or theme:
 
 1. Release it in its own repository.
-2. Run `make pins`. It writes, for each of the three and for the store, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+2. Run `make pins`. It writes, for each of the three, for Tiling Assistant and for the store, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
 3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
 
 The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive: the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
 
-Every release of Tare takes the latest three, and the latest store. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, theme or store released after the last push is not seen until the next one.
+Every release of Tare takes the latest three, the latest Tiling Assistant and the latest store. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, Tiling Assistant, theme or store released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
-The tests make small stand-ins for the three archives, so they download nothing.
+The tests make small stand-ins for the archives, so they download nothing.
+
+### Tiling Assistant
+
+[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) is another project's extension. `packages/sources.conf` pins its release with the others, and `packages/build.sh` downloads and checks its zip as it does the dock's. It has no package: `tare-desktop-settings` holds it in `/etc/skel/.local/share/gnome-shell/extensions`, so each new account gets a copy, and `install.sh` gives one to the accounts that are there. GNOME updates it there from extensions.gnome.org, so the pin is only the version an account starts with. [Its design](tiling-assistant-design.md) says why.
 
 ### Tare Store
 
-`tare-store` is made from the source archive of a [Tare Store](https://github.com/tare-OS/tare-store) release, `tare-store-VERSION.tar.xz`, which `packages/sources.conf` pins as it pins the other three, and which `make pins` moves with them. [`packages/store.sh`](../packages/store.sh) builds it, with the Debian packaging that is in the archive, `build-aux/debian`. Tare has no packaging of its own for it: what the package holds, depends on and replaces is the store's to say.
+`tare-store` is made from the source archive of a [Tare Store](https://github.com/tare-OS/tare-store) release, `tare-store-VERSION.tar.xz`, which `packages/sources.conf` pins as it pins the others, and which `make pins` moves with them. [`packages/store.sh`](../packages/store.sh) builds it, with the Debian packaging that is in the archive, `build-aux/debian`. Tare has no packaging of its own for it: what the package holds, depends on and replaces is the store's to say.
 
 The store is a program in C, so its package differs from the other seven:
 
@@ -157,7 +161,7 @@ The test asks the new system whether it is Tare's:
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
 - Tare's eight packages, all set up, with none half installed.
 - The desktop setup's log: the last of its five steps ran, and it ended well.
-- The dock and the top bar: the two extensions that are switched on, each with its settings schema compiled, and the folder icons that Tare Theme's package makes.
+- The dock, the top bar and Tiling Assistant: the three extensions that are switched on, each with its settings schema compiled, the last as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher and the theme service.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
@@ -190,7 +194,7 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Take the latest dock, top bar, theme and store, and commit `packages/sources.conf` if it changed:
+2. Take the latest dock, top bar, Tiling Assistant, theme and store, and commit `packages/sources.conf` if it changed:
 
    ```bash
    make pins
@@ -225,7 +229,7 @@ The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and
 
 A release is published only when:
 
-- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, theme and store, and that the store compiled.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, Tiling Assistant, theme and store, and that the store compiled.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
 

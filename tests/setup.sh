@@ -3,11 +3,14 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
+# Where an account has Tiling Assistant, in its home.
+readonly tiling_home=.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github
+
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
 # $1/install.sh is the setup.
 # Of the package tare-desktop-settings, which is installed before the setup runs, the system has what the setup
-# uses: gtk.css for new accounts, the package's own file, and a stand-in for its script. The stand-ins for GNOME's,
+# uses: gtk.css and Tiling Assistant (a stand-in) for new accounts, and a stand-in for its script. The stand-ins for GNOME's,
 # GTK's and GRUB's commands are for that script's own test (tests/packages.sh): the setup runs none of them.
 setup_system() {
 	local root=$1 command
@@ -20,6 +23,10 @@ setup_system() {
 	echo '# Debian' >"$root/fs/etc/bash.bashrc"
 	echo 'LANG=pt_PT.UTF-8' >"$root/fs/etc/default/locale"
 	cp packages/settings/gtk.css "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
+	mkdir -p "$root/fs/etc/skel/$tiling_home/schemas" "$root/fs/home/rui/$tiling_home"
+	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
+	echo 'the schemas' >"$root/fs/etc/skel/$tiling_home/schemas/gschemas.compiled"
+	echo '{"version": 95}' >"$root/fs/home/rui/$tiling_home/metadata.json"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
 	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.{Nautilus,Ptyxis,Settings,Software,TextEditor}}.desktop
 	printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'daemon:x:110:110::/var/lib/daemon:/usr/sbin/nologin' \
@@ -205,7 +212,7 @@ https://download.docker.com/linux/debian/gpg
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
 	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
-	# top bar and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css for new accounts the package's.
+	# top bar and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css and Tiling Assistant for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/docker.gpg
 ./etc/apt/keyrings/github-cli.gpg
@@ -222,8 +229,13 @@ EOF
 ./etc/default/locale
 ./etc/passwd
 ./etc/skel/.config/gtk-4.0/gtk.css
+./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
+./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
 ./home/ana/.config/gtk-4.0/gtk.css
+./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
+./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
 ./home/rui/.config/gtk-4.0/gtk.css
+./home/rui/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 EOF
 
 	# Every source is there before apt updates its lists, once: an update takes away the lists of a source that is
@@ -266,7 +278,10 @@ EOF
 	cmp "$root/fs/home/ana/.config/gtk-4.0/gtk.css" "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
 	grep -Fq 'windowcontrols > button' "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	[[ $(<"$root/fs/home/rui/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
-	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/home/gone && ! -e $root/home ]]
+	# So does Tiling Assistant, whole, and who has one keeps it, whatever its version.
+	diff -r "$root/fs/etc/skel/$tiling_home" "$root/fs/home/ana/$tiling_home"
+	[[ $(<"$root/fs/home/rui/$tiling_home/metadata.json") == '{"version": 95}' ]]
+	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/var/lib/daemon/.local && ! -e $root/fs/home/gone && ! -e $root/home ]]
 	# Then the package's script, strict, once, told where the system is.
 	[[ $(grep -c '^desktop-settings ' "$root/log") == 1 ]]
 	grep -Fqx 'desktop-settings --strict' "$root/log"
@@ -279,17 +294,32 @@ EOF
 	# Run again: nothing is installed, downloaded or written, and what is missing comes back.
 	before=$(cd "$root/fs" && find . -type f -exec md5sum {} + | sort)
 	rm "$root/packages" "$root/addresses" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
+	rm -r "${root:?}/fs/home/ana/.local"
 	: >"$root/log"
 	"${run[@]}" >/dev/null
 	[[ ! -e $root/packages && ! -e $root/addresses ]]
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
 	if grep -q '^flatpak remote-add ' "$root/log"; then return 1; fi
 	grep -Fqx 'desktop-settings --strict' "$root/log"
-	# A gtk.css for new accounts that somebody took away is their choice: no account gets one, and nothing fails.
+	# A gtk.css or a Tiling Assistant for new accounts that somebody took away is their choice: no account gets one, and
+	# nothing fails.
 	rm "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
+	rm -r "${root:?}/fs/etc/skel/.local" "${root:?}/fs/home/ana/.local"
 	output=$("${run[@]}" 2>&1)
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	[[ ! -e $root/fs/home/ana/.config/gtk-4.0/gtk.css && ! -e $root/fs/etc/skel/.config/gtk-4.0/gtk.css ]]
+	[[ ! -e $root/fs/home/ana/.local && ! -e $root/fs/etc/skel/.local ]]
+	# A copy that stops halfway, here at a file that cannot be read, leaves nothing that GNOME would take for the
+	# extension, and the step says so.
+	mkdir -p "$root/fs/etc/skel/$tiling_home"
+	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
+	if ((EUID != 0)); then
+		echo 'no one reads this' >"$root/fs/etc/skel/$tiling_home/prefs.js"
+		chmod 000 "$root/fs/etc/skel/$tiling_home/prefs.js"
+		if output=$("${run[@]}" 2>&1); then return 1; fi
+		[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
+		[[ ! -e $root/fs/home/ana/$tiling_home ]]
+	fi
 	pass 'the setup: its steps, and every package, download and file it adds'
 }
 

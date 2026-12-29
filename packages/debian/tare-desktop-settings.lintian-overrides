@@ -1,4 +1,6 @@
 # GTK 4 reads its style sheet from each account's home and from no folder of the system, so a new account gets it here.
 tare-desktop-settings: package-contains-file-in-etc-skel [etc/skel/.config/*]
+# GNOME updates an extension by itself only where it is in an account's home, so a new account gets its own copy.
+tare-desktop-settings: package-contains-file-in-etc-skel [etc/skel/.local/*]
 # It is run by hand, with bash before its name, as root.
 tare-desktop-settings: script-not-executable [usr/share/tare/install.sh]

@@ -10,3 +10,4 @@ settings/gtk3-theme-auto usr/libexec/tare
 settings/gtk3-theme-auto.service usr/lib/systemd/user
 settings/tare-boot.cfg etc/default/grub.d
 settings/gtk.css etc/skel/.config/gtk-4.0
+extensions/tiling-assistant@leleat-on-github etc/skel/.local/share/gnome-shell/extensions
