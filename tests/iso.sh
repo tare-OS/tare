@@ -6,7 +6,7 @@
 # Tare's packages, in the order the installer's scripts name them. The tests of the packages themselves, and what
 # builds them here (build_packages), are in tests/packages.sh.
 readonly tare_package_names=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
-	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 
 # Tare's own names, in every file: no other project is named. And a clean system: what the installer image carries and
 # sets up has none of the programs that are not Tare's. The words are in pieces, so that this test does not find itself.
@@ -609,15 +609,15 @@ EOF
 	# by bash.
 	grep -Fqx install.sh "$root/log"
 	grep -Fqx "setup: bash $root/fs/tmp/tare-install.sh" "$root/log"
-	# Before it, Tare's eight packages are installed from their files, with one run of apt, which takes what they depend
+	# Before it, Tare's nine packages are installed from their files, with one run of apt, which takes what they depend
 	# on from the sources the installer left: no list is updated first, so no address is tried.
 	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$(printf "$packages/%s.deb " "${tare_package_names[@]}" | sed 's/ $//')" "$root/log"
 	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
-	# They are the same eight, in the same order, in the four places that name them: here, in the hook that fetches
+	# They are the same nine, in the same order, in the four places that name them: here, in the hook that fetches
 	# them where the disc has none, in the image's build, and in the install test, for the tree's.
 	name=$(sed -n 's/^install_packages \(tare-.*\)$/\1/p' installers/debian-late.sh)
 	[[ $name == "${tare_package_names[*]}" ]]
-	((${#tare_package_names[@]} == 8))
+	((${#tare_package_names[@]} == 9))
 	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/install-test.sh) == "$name" ]]
@@ -867,12 +867,12 @@ EOF
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
 	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
-	# on the network is one that cannot be reached. apt takes all that the eight packages depend on from the disc,
+	# on the network is one that cannot be reached. apt takes all that the nine packages depend on from the disc,
 	# the packages from their files, and asks for nothing else. This computer's own apt settings play no part: apt
 	# would read /etc/apt/apt.conf and apt.conf.d after the test's file, and run the programs they name.
 	mkdir -p "$root/disc" "$root/apt/lists/partial" "$root/apt/cache/archives/partial"
 	for name in plymouth plymouth-themes dconf-gsettings-backend dconf-cli libglib2.0-bin gnome-themes-extra gnome-shell \
-		packagekit flatpak fwupd; do
+		packagekit flatpak fwupd libcairo2 librsvg2-2; do
 		mkdir -p "$root/disc/$name/DEBIAN"
 		printf '%s\n' "Package: $name" 'Version: 51' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
 			"Description: stands in for $name" >"$root/disc/$name/DEBIAN/control"
@@ -908,11 +908,11 @@ EOF
 		env APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s_51_all.deb\n' dconf-cli dconf-gsettings-backend flatpak fwupd gnome-shell gnome-themes-extra \
-		libglib2.0-bin packagekit plymouth-themes plymouth) \
+		libcairo2 libglib2.0-bin librsvg2-2 packagekit plymouth-themes plymouth) \
 		<(find "$root/apt/cache/archives" -name '*.deb' -printf '%f\n' | LC_ALL=C sort)
-	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 10 ]]
-	[[ $(grep -c "^Get:[0-9]* $packages/[a-z-]*tare-" "$root/apt.log") == 8 ]]
-	[[ $(grep -c '^Get:' "$root/apt.log") == 18 ]]
+	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 12 ]]
+	[[ $(grep -c "^Get:[0-9]* $packages/[a-z-]*tare-" "$root/apt.log") == 9 ]]
+	[[ $(grep -c '^Get:' "$root/apt.log") == 21 ]]
 	if grep -Eq '^(Ign|Err|Hit|[EW]):|https?:' "$root/apt.log"; then
 		return 1
 	fi
@@ -1218,7 +1218,7 @@ EOF
 		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
-	# Tare's own packages are given to it, built: all eight. The build is of a copy of this tree, whose packages are
+	# Tare's own packages are given to it, built: all nine. The build is of a copy of this tree, whose packages are
 	# made from the stand-ins, as those are.
 	build_packages
 	mkdir "$root/tree"
@@ -1270,12 +1270,12 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
@@ -1520,7 +1520,7 @@ EOF
 	done) <(grep -F 'does not have' "$root/notices")
 	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 3) <(tail -n 3 "$root/notices")
 	if grep -F 'is not for GNOME Shell' "$root/notices"; then return 1; fi
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
 	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
 	# Each of the two is a package of Debian's name, with the program in /usr/bin and nothing else of the release, in
@@ -2037,7 +2037,7 @@ EOF
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
 	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, the
 	# settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
-	# library, all eight packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
+	# library, all nine packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
 	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 6 '^guest \. /etc/os-release && \[') <<'EOF'
@@ -2054,7 +2054,7 @@ EOF
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest uris=$(for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.$key; done | tr -d "'"'"'" | sort -u) && [ -n "$uris" ] && for uri in $uris; do runuser -u tare -- gjs -c "const p = imports.gi.GdkPixbuf.Pixbuf.new_from_file(ARGV[0]); print(ARGV[0], p.get_width(), p.get_height())" "${uri#file://}" || exit 1; done' "$root/log"
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 8 ]' "$root/log"
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 9 ]' "$root/log"
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
@@ -2071,11 +2071,13 @@ EOF
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' "$root/log"
 	if grep -q 'efibootmgr\|debconf-show\|/boot/efi' "$root/log"; then return 1; fi
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the twenty-two checks has its name, its command and what that ended with, and the command that
+	# were. Each of the twenty-three checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -2085,8 +2087,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 25 && $(grep -c '^\$ ' "$out/bios-checks.log") == 49 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 49 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 26 && $(grep -c '^\$ ' "$out/bios-checks.log") == 51 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 51 ]]
 	# VS Code's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
@@ -2179,7 +2181,7 @@ EOF
 	for name in "${tare_package_names[@]}"; do
 		cmp -s "$test_dir/packages/${name}"_*.deb "$root/added/install-test/packages/$name.deb"
 	done
-	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 11 ]]
+	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 12 ]]
 	if grep -Fq "building Tare's packages" <<<"$output"; then return 1; fi
 	# With UEFI the new system is also asked where GRUB is: its folder under Tare's name without Debian's, the
 	# firmware's entry it started from, and GRUB's answer on its copy for removable disks. What it found of the
@@ -2214,13 +2216,13 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 28 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 29 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
 	grep -Fqx '$ cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg' "$out/uefi-grub.log"
 	if grep -q 'SecureBoot\|^guest restart' "$root/log"; then return 1; fi
-	# A folder of packages without one of the eight is refused, before anything starts.
+	# A folder of packages without one of the nine is refused, before anything starts.
 	mkdir "$root/few"
 	cp "$test_dir/packages"/tare-release_*.deb "$root/few/"
 	: >"$root/log"
@@ -2316,7 +2318,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 25 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 26 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

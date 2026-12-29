@@ -38,7 +38,7 @@ Description: Tare's logos, boot screen and wallpaper
 Package: tare-desktop-settings
 Architecture: all
 Depends: dconf-cli, libglib2.0-bin, gnome-themes-extra, ${misc:Depends}
-Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme
+Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons
 Description: Tare's settings for the GNOME desktop
  Tare is a GNOME desktop built on Debian testing. This package has the settings
  it gives every user, whose own win: those of GNOME, its extensions and its

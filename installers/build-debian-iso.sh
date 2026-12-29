@@ -19,9 +19,9 @@
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
-# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh and packages/store.sh write them.
-# Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev: that needs what the two
-# scripts need, and Debian testing for the store.
+# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh, packages/icons.sh and
+# packages/store.sh write them. Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev:
+# that needs what the three scripts need, and Debian testing for the icon service and the store.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
@@ -87,7 +87,7 @@ readonly snapshot_days=(7 30 90 180)
 readonly never_left_out=(simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -151,6 +151,7 @@ else
 	packages=$work/packages
 	# Each says itself what is wrong.
 	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
+	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
 	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
@@ -160,12 +161,17 @@ for name in "${tare_packages[@]}"; do
 		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
 	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
 done
-# What Tare Store depends on, for the package pool: PackageKit, Flatpak and fwupd, and the libraries it was compiled
-# against, which its build writes in the package and no list here could follow. Of a choice, the first; whether
-# testing has each in the version asked for is apt's to say, when it works out the pool.
-store_needs=$(dpkg-deb -f "$work/disc/tare/packages/tare-store.deb" Depends) && [[ -n $store_needs ]] ||
-	fail "tare-store.deb does not say what it depends on."
-mapfile -t store_packages < <(tr ',' '\n' <<<"$store_needs" | sed -E 's/^ +//; s/[ (|:].*//' | grep . | LC_ALL=C sort -u)
+# What the two packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare Store,
+# and for it and the icon service the libraries each was compiled against, which its build writes in the package and no
+# list here could follow. Of a choice, the first; whether testing has each in the version asked for is apt's to say,
+# when it works out the pool.
+needed=
+for name in tare-icons tare-store; do
+	needs=$(dpkg-deb -f "$work/disc/tare/packages/$name.deb" Depends) && [[ -n $needs ]] ||
+		fail "$name.deb does not say what it depends on."
+	needed+="$needs,"
+done
+mapfile -t needed_packages < <(tr ',' '\n' <<<"$needed" | sed -E 's/^ +//; s/[ (|:].*//' | grep . | LC_ALL=C sort -u)
 
 download() {
 	local show=-s
@@ -650,7 +656,7 @@ say_missing() {
 say_missing
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
-	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${store_packages[@]}"
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${needed_packages[@]}"
 	"${optional[@]}")
 fetch_set "${system_packages[@]}"
 # The languages go in with the system's own set and not apart, so that apt gives them what that set already has

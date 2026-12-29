@@ -53,6 +53,7 @@ GRUB's menu is hidden: press `Esc` while the computer starts to see it.
 - [The installer](docs/installer.md): what it answers for you, which apps it leaves out, and what is on the image.
 - [The desktop setup](docs/desktop-setup.md): what Tare adds to GNOME, and where each part is in the system.
 - [The theme service](docs/theme-service.md): how icons and GTK 3 apps follow your accent and style.
+- [The icon service](docs/icon-service.md): how the icons of the apps you install get Tare's colours.
 - [Development](docs/development.md): how to build and test the image, and how to make a release.
 
 To report a vulnerability, see the [security policy](SECURITY.md).

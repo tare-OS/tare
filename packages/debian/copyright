@@ -142,25 +142,9 @@ License: Expat
 Comment:
  Tare Theme, https://github.com/tare-OS/tare-theme. The package tare-theme
  is a release of it, as its project published it. Its drawings are all
- Tare's own but for the eight below, each of which is another
+ Tare's own but for the six below, each of which is another
  project's app icon with changes; the NOTICE in
  /usr/share/doc/tare-theme says what was changed in each.
-
-Files: icons/Tare-*/scalable/apps/org.gnome.Epiphany.svg
-Copyright: the Epiphany contributors, who are named in Epiphany's source
-License: GPL-3+
-Comment:
- The app icon of GNOME Web, https://gitlab.gnome.org/GNOME/epiphany, changed
- for Tare.
-
-Files: icons/Tare-*/scalable/apps/org.freedesktop.MalcontentControl.svg
-Copyright: 2015-2016 Richard Hughes
-           2015-2016 Red Hat, Inc.
-           2018-2020 Endless Mobile, Inc.
-License: GPL-2+
-Comment:
- The app icon of Parental Controls,
- https://gitlab.freedesktop.org/pwithnall/malcontent, changed for Tare.
 
 Files: icons/Tare-*/scalable/apps/libreoffice-writer.svg
        icons/Tare-*/scalable/apps/libreoffice-calc.svg

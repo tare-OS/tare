@@ -6,7 +6,7 @@
 # Stand-ins for the releases that the packages are made from: the dock, the top bar, Tiling Assistant and Coverflow
 # Alt-Tab, each a zip as its release has it, Tare Theme, and the source of Tare Store. They are made once for a run, in $test_dir/sources, which
 # is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
-# the store. These are their versions.
+# the store or the icon service. These are their versions.
 readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 theme_stand_in=9.3.0 store_stand_in=9.5.0
 # Tiling Assistant and Coverflow Alt-Tab, which are other projects': their names to GNOME, and where a new account's home
 # is copied from.
@@ -69,7 +69,9 @@ EOF
 # As in the release, every file is root's and dated 1970, each theme has the licence, and each theme of an accent the
 # notice of the drawings that are other projects' and the folder of their licences, which are long. The pointer's has no
 # index.theme, so that no list of icon themes shows it. With NO_LICENSE set, the pointer's theme, from which the package
-# takes the licence, has none.
+# takes the licence, has none. The source of the icon service is in it too, as far as packages/icons.sh reads it: here a
+# Makefile, which debhelper takes as it takes the real one's Meson, puts its three files in place and compiles
+# nothing, and stops where its tests were not run first. With NO_SERVICE set the release has none, as those before 1.3.0.
 theme_archive() {
 	local dir theme
 	dir=$(mktemp -d -p "$test_dir")
@@ -88,9 +90,22 @@ theme_archive() {
 		[[ $theme != Tare-* ]] || {
 			mkdir "$dir/$theme/licenses"
 			echo 'The notice of the icons' >"$dir/$theme/NOTICE"
-			seq -f "Another project's licence, line %g" 300 >"$dir/$theme/licenses/GPL-3.0.txt"
+			seq -f "Another project's licence, line %g" 300 >"$dir/$theme/licenses/MPL-2.0.txt"
 		}
 	done
+	[[ -n ${NO_SERVICE-} ]] || {
+		mkdir "$dir/service"
+		printf '%s\n' '#!/bin/sh' 'echo "the icons"' >"$dir/service/tare-icons"
+		printf '%s\n' '[Unit]' 'After=graphical-session.target' '[Service]' 'Type=oneshot' \
+			'ExecStart=/usr/libexec/tare/tare-icons --sync' '[Install]' 'WantedBy=graphical-session.target' \
+			>"$dir/service/tare-icons-sync.service"
+		printf '%s\n' '[Path]' 'PathChanged=/usr/share/applications' '[Install]' 'WantedBy=graphical-session.target' \
+			>"$dir/service/tare-icons-sync.path"
+		printf '%s\n' 'all:' 'test:' $'\ttouch tested' 'install:' $'\ttest -e tested' \
+			$'\tinstall -D -m 755 tare-icons $(DESTDIR)/usr/libexec/tare/tare-icons' \
+			$'\tinstall -D -m 644 -t $(DESTDIR)/usr/lib/systemd/user tare-icons-sync.path tare-icons-sync.service' \
+			>"$dir/service/Makefile"
+	}
 	echo 'the shades' >"$dir/shades"
 	cat >"$dir/folders" <<'EOF'
 #!/usr/bin/env bash
@@ -160,11 +175,16 @@ stand_in_sources() {
 	pins "$dir" >"$dir.conf"
 }
 
-# packages_tree DIR: a copy of packages/ in DIR that pins the stand-ins in place of the releases.
+# packages_tree DIR: a copy of packages/ in DIR that pins the stand-ins in place of the releases. The icon service's
+# packaging is Tare's own, and stays as it is but for two lines of its control file: the stand-in's build needs
+# debhelper alone, with the package ICONS_NEEDS where that is set, and it is linked to no library, so what the package
+# depends on is written there.
 packages_tree() {
 	stand_in_sources
 	cp -R packages "$1"
 	cp "$test_dir/sources.conf" "$1/sources.conf"
+	sed -i "/^Build-Depends:/,/^[^ ]*:/ { /^ /d; s/^Build-Depends:.*/Build-Depends: debhelper-compat (= 13)${ICONS_NEEDS:+, $ICONS_NEEDS}/ }
+		s/\\\${shlibs:Depends}/libcairo2 (>= 1.18.0), librsvg2-2/" "$1/tare-icons/debian/control"
 }
 
 # The packages, built once for all the tests of a run, in $test_dir/packages, from such a copy.
@@ -174,6 +194,7 @@ build_packages() {
 	packages_tree "$test_dir/tree"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages"
+	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages"
 }
 
 # packages_for_shells SHELLS OUT [TILING_SHELLS]: Tare's packages in the folder OUT, as build_packages makes them but
@@ -190,6 +211,7 @@ packages_for_shells() {
 	pins "$dir/sources" >"$dir/tree/sources.conf"
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2"
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2"
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2"
 }
 
 # package_files NAME: the files and links in that built package, sorted, as ./usr/share/...
@@ -203,11 +225,12 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The eight, and nothing else: four with Tare's version, four with their own before it. The store's is for the
-	# architecture that built it.
+	# The nine, and nothing else: four with Tare's version, five with their own before it. The icon service's and the
+	# store's are for the architecture that built them.
 	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
+		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		tare-release_0.1.0~test_all.deb "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
@@ -1317,13 +1340,14 @@ test_packages_theme() {
 	# The copyright file, which is the same in all of Tare's packages, has a part for the dock, the top bar and each
 	# project in it, the icons and each of those drawings, and the text of every licence that a part names.
 	dpkg-deb --fsys-tarfile "$icons" | tar -xO ./usr/share/doc/tare-theme/copyright >"$root/copyright"
+	# No part is left for a drawing that Tare Theme no longer has.
+	if grep 'Epiphany\|Malcontent' "$root/copyright"; then return 1; fi
 	for name in 'extensions/tare-dock@tare-os/*' "$topbar/"{'*',stylesheet.css,'locale/*','src/tray/*'} \
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
 		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' \
 		"extensions/$tiling/*" "extensions/$coverflow/"{'*',lib.js,effects/glitch_effect.glsl} \
 		"extensions/$coverflow/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
-		'icons/Tare-*/scalable/apps/'{org.gnome.Epiphany,org.freedesktop.MalcontentControl}.svg \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
 		grep -Fxq -e "Files: $name" -e "       $name" "$root/copyright" || {
 			echo "No part for $name in the copyright file." >&2
@@ -1339,7 +1363,7 @@ test_packages_theme() {
 	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
 	diff -u <(printf '%s\n' ./usr/share/doc/tare-theme/LICENSE ./usr/share/doc/tare-theme/NOTICE \
 		./usr/share/doc/tare-theme/changelog.gz ./usr/share/doc/tare-theme/copyright \
-		./usr/share/doc/tare-theme/licenses/GPL-3.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
+		./usr/share/doc/tare-theme/licenses/MPL-2.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
 		<(package_files tare-theme | grep -v '^\./usr/share/icons/Tare\(-[a-z]*\)\?/')
 
 	fs=$root/dpkg tools=$root/tools
@@ -1452,7 +1476,7 @@ test_packages_settings_files() {
 	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
 	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
 	# The dock, the top bar and the theme come with it, and each of them can be taken away again.
-	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme' ]]
+	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons' ]]
 	# Coverflow Alt-Tab's and Tiling Assistant's, all in the folder that a new account's home is copied from.
 	for name in "$coverflow/coverflow-alt-tab" "$tiling/tiling-assistant"; do
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
@@ -2145,6 +2169,138 @@ EOF
 	pass "Tare Store: one package from its release's source, with its version and Tare's, and bad archives refused"
 }
 
+# The icon service as a package: built by packages/icons.sh from the folder service of Tare Theme's release, with the
+# packaging in packages/tare-icons, under the theme's version and then Tare's; that its two units are on for every
+# user; and what stops the build, each with a line that says why. The service is a stand-in with nothing to compile.
+test_packages_icons() {
+	local root="$test_dir/packages-icons" architecture deb sources file line unit fs tools version="$theme_stand_in+tare0.1.0~test"
+	local control=packages/tare-icons/debian/control wants=etc/systemd/user/graphical-session.target.wants
+	architecture=$(dpkg --print-architecture)
+	mkdir -p "$root/bin" "$root/web"
+	build_packages
+	# One package, for the architecture that built it, and no package of debugging symbols beside it.
+	deb=$test_dir/packages/tare-icons_${version}_$architecture.deb
+	[[ $(find "$test_dir/packages" -name '*icons*') == "$deb" ]]
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-icons Version: $version Architecture: $architecture" ]]
+	# It depends on the libraries it is linked to, and only recommends the theme: the image's build asks Debian for what
+	# a package depends on, and Debian does not have Tare's.
+	[[ $(dpkg-deb -f "$deb" Depends) == 'libcairo2 (>= 1.18.0), librsvg2-2' && $(dpkg-deb -f "$deb" Recommends) == tare-theme ]]
+	diff -u <(printf '%s\n' ./usr/lib/systemd/user/tare-icons-sync.path ./usr/lib/systemd/user/tare-icons-sync.service \
+		./usr/libexec/tare/tare-icons ./usr/share/doc/tare-icons/changelog.gz ./usr/share/doc/tare-icons/copyright) \
+		<(package_files tare-icons)
+	# No file has the date of the release's archive, 1970, which Debian's checks refuse in a package.
+	if dpkg-deb --fsys-tarfile "$deb" | tar -tv | grep ' 1970-'; then return 1; fi
+	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-icons/changelog.gz | gzip -dc | sed -n 1p)
+	[[ $line == "tare-icons ($version) forky; urgency=medium" ]]
+	[[ $(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-icons/copyright | awk '/^License: / { print $2 }' | sort -u) == Expat ]]
+	# The real packaging is linked to its libraries, and names all that the build asks Meson for.
+	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}" "$control"
+	for line in libcairo2-dev libglib2.0-dev librsvg2-dev meson pkgconf zlib1g-dev; do
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+	done
+	# make packages builds it too, from the same folder of archives, and make setup installs what that needs.
+	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
+	line=$(make -n setup)
+	grep -Fq "TARE_SOURCES=dist/cache/sources packages/icons.sh unpack \"\$dir/icons\"" <<<"$line"
+	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/icons\"" <<<"$line"
+
+	# Installed, both units are on for every user, and one that was switched off stays off; purged, nothing is left.
+	fs=$root/dpkg tools=$root/tools
+	export MOCK=$root
+	dpkg_tools "$tools"
+	systemd_stand_in "$tools"
+	mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$root/depends_1/usr/share"
+	: >"$fs/var/lib/dpkg/status"
+	echo 'its own' >"$root/depends_1/usr/share/depends"
+	stand_in_package "$root" depends 1 'Provides: libcairo2 (= 1.18.0), librsvg2-2'
+	dpkg_in -i "$root/depends_1.deb"
+	dpkg_in -i "$deb"
+	for unit in path service; do
+		[[ $(readlink "$fs/$wants/tare-icons-sync.$unit") == /usr/lib/systemd/user/tare-icons-sync.$unit ]]
+	done
+	rm "${fs:?}/${wants:?}/tare-icons-sync.path"
+	dpkg_in -i "$deb"
+	[[ ! -e $fs/$wants/tare-icons-sync.path && -L $fs/$wants/tare-icons-sync.service ]]
+	dpkg_in -P tare-icons
+	[[ -z $(find "$fs/etc/systemd/user" "$fs/usr" -name 'tare-icons*') ]]
+
+	# run ARGUMENT...: the script for a tree and a folder of archives of this test's.
+	packages_tree "$root/tree"
+	sources=$root/sources
+	file=$sources/tare-theme-$theme_stand_in.tar.gz
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/icons.sh "$@"
+	}
+	# stops MESSAGE: a build stops with that line alone, and writes no package.
+	stops() {
+		if run 0.1.1 "$root/bad" >"$root/out" 2>"$root/err"; then return 1; fi
+		diff -u <(echo "icons: $1") "$root/err"
+		[[ ! -e $root/bad ]]
+	}
+	# archive: a new archive of the theme in the folder of archives, made as the variables say and pinned as it is.
+	cp -R "$test_dir/sources" "$sources"
+	archive() {
+		theme_archive "$file"
+		pins "$sources" >"$root/tree/sources.conf"
+	}
+	# A release from before the service, which has no such folder.
+	NO_SERVICE=1 archive
+	stops "$file has no folder service: Tare Theme has the icon service since 1.3.0."
+	# An archive that is there with another checksum than the pinned one is not used, and stays as it is.
+	archive
+	echo 'another archive' >"$file"
+	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-theme: it is not used."
+	[[ $(<"$file") == 'another archive' ]]
+	# An archive that is not there is downloaded from the theme's release, and kept only with the pinned checksum.
+	# curl is a stand-in, which has what $root/web has.
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+for address; do :; done
+echo "$address" >>"$MOCK/asked"
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/${address##*/}" "$2" 2>/dev/null
+EOF
+	chmod +x "$root/bin/curl"
+	archive
+	mv "$file" "$root/web/"
+	run 0.1.1 "$root/downloaded"
+	line=https://github.com/tare-OS/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz
+	diff -u <(echo "$line") "$root/asked"
+	cmp -s "$file" "$root/web/${file##*/}"
+	[[ -s $root/downloaded/tare-icons_$theme_stand_in+tare0.1.1_$architecture.deb ]]
+	mv "$file" "$root/"
+	echo 'another archive' >"$root/web/${file##*/}"
+	stops "$line does not have the SHA-256 checksum that packages/sources.conf pins for tare-theme."
+	[[ ! -e $file && ! -e $file.part ]]
+	# A package that the build needs and that is not installed is named.
+	mv "$root/${file##*/}" "$file"
+	mv "$root/tree" "$root/first-tree"
+	ICONS_NEEDS=tare-no-such-package packages_tree "$root/tree"
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "The icon service's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
+	grep -v '^theme_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
+	stops 'packages/sources.conf does not pin tare-theme.'
+	if run v0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "icons: Not a version for a package: 'v0.1.1'.") "$root/err"
+
+	# unpack leaves the source as a build takes it, for apt to read what the build needs, and builds nothing. It
+	# makes the folder itself, and takes no folder that is there.
+	pins "$sources" >"$root/tree/sources.conf"
+	run unpack "$root/unpacked/icons"
+	[[ -s $root/unpacked/icons/tare-icons-sync.path && -x $root/unpacked/icons/debian/rules && ! -e $root/unpacked/icons/tested ]]
+	cmp "$root/tree/tare-icons/debian/control" "$root/unpacked/icons/debian/control"
+	if run unpack "$root/unpacked/icons" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "icons: $root/unpacked/icons is there already: unpack makes the folder itself.") "$root/err"
+	# The workflow that compiles the store compiles this one too, and hands over both.
+	for line in "packages/icons.sh unpack \"\$RUNNER_TEMP/icons\"" "packages/icons.sh \"\$VERSION\" dist/packages" \
+		"apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/icons\""; do
+		grep -Fq "$line" .github/workflows/store.yml
+	done
+	grep -Fqx '          path: dist/packages/*.deb' .github/workflows/store.yml
+	pass "The icon service: one package from Tare Theme's release, its units on for every user, and bad archives refused"
+}
+
 # The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme and
 # the store, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
 # extensions.gnome.org alone, with that of the zip, the one archive it downloads, and only for a newer pin. Its check,
@@ -2470,7 +2626,7 @@ test_packages_repository() {
 	[[ $(wc -l <<<"$hashes") == 2 ]]
 	cmp <(gzip -dc "$root/site/dists/forky/main/binary-amd64/Packages.gz") "$root/site/dists/forky/main/binary-amd64/Packages"
 	# apt, on the system that has 0.1.0~test, sees 0.1.1 in the repository as an update, from that key alone: of all
-	# eight, four of them with their own version before Tare's.
+	# nine, five of them with their own version before Tare's: the two that are compiled are not among these.
 	apt_in "$root/apt" update >/dev/null
 	apt_in "$root/apt" list --upgradable >"$root/upgradable"
 	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 4 ]]

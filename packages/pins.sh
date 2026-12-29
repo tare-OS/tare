@@ -7,9 +7,9 @@
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
 #   check  writes nothing. It ends with 1, and a line for each of the six that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
-# the archive, so no archive is downloaded: packages/build.sh and packages/store.sh download it, and stop unless it
-# has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a newer version is
-# downloaded to take it, and only to write it. Its latest is the one for the GNOME Shell that shell_version names.
+# the archive, so no archive is downloaded: packages/build.sh, packages/icons.sh and packages/store.sh download it, and
+# stop unless it has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a
+# newer version is downloaded to take it, and only to write it. Its latest is the one for the GNOME Shell that shell_version names.
 # A release that this cannot take stops both before anything is written: one that GitHub does not answer for, a tag
 # that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
 # the pinned one, since a release's archive does not change.

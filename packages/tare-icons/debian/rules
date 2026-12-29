@@ -1,0 +1,6 @@
+#!/usr/bin/make -f
+
+# Meson builds it, its tests run in the build, and dh switches the two user units on, for every user
+# (dh_installsystemduser).
+%:
+	dh $@

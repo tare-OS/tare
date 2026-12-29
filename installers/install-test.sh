@@ -38,8 +38,8 @@
 #
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
-#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh and
-#   packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
+#   packages/icons.sh and packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -57,7 +57,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -213,6 +213,7 @@ tree_packages() {
 		built_packages=$work/packages
 		# Each says itself what is wrong.
 		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
 		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
 	fi
 	mkdir -p "$1"
@@ -768,6 +769,9 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' \
 		'systemctl --global is-enabled gtk3-theme-auto.service'
+	# shellcheck disable=SC2016
+	check 'the icon service' '[ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' \
+		'systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service'
 	[[ $firmware != bios ]] || return 0
 	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
 	# that keeps its copy in the path for removable disks, which the move goes by.

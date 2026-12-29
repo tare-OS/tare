@@ -20,15 +20,16 @@ The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt
 
 ## The dock, the top bar and the theme
 
-Each is a package of its own, made from a release of its project:
+Each is a package of its own, made from a release of its project. The theme's release makes two:
 
 | | |
 |---|---|
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), the dock, which also keeps GNOME's overview closed when you log in |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar): tray icons, the battery of Bluetooth devices, and a top bar that hides |
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme): Tare's icons and pointer, with folders in each accent's colour |
+| `tare-icons` | [The icon service](icon-service.md) of Tare Theme, which gives the icons of other apps Tare's colours |
 
-Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` recommends the three, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
+Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` recommends the four, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
 
 ## Tiling Assistant and Coverflow Alt-Tab
 
@@ -115,6 +116,7 @@ Settings and files are made once, for every account. The package's own files are
 | GNOME settings | `/etc/dconf/db/tare.d`, a dconf database of Tare's own, which `/etc/dconf/profile/user` names after your own. A setting you change is yours and wins; `dconf reset` gives the default back | The package. Its script writes the dock (`45-dock`) and the icons and pointer (`46-icons`) |
 | LibreOffice's launcher | `/usr/local/share/applications`, where GNOME looks before `/usr/share`, with its icon in `/usr/local/share/icons` | The package's script |
 | Theme service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It makes icons and GTK 3 apps follow the accent, and GTK 3 apps the light or dark style. [The theme service](theme-service.md) says what follows when, and how to turn it off | The package. Its script writes the accent rules, in `/var/lib/tare` |
+| Icon service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It writes icons in each user's `~/.local/share/icons`. [The icon service](icon-service.md) says which, and how to turn it off | Its package |
 | Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
 | GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub`. That also brings back GRUB's lines "Loading Linux ..." and "Loading initial ramdisk ...", which the file has GRUB leave out of a normal start, with `/usr/share/tare/grub/grub-mkconfig_lib`. The advanced options always show them | The package |
 
