@@ -51,3 +51,10 @@ Files in `/etc/skel` are settings files to dpkg. One that a later release of the
 - The setup: an account without it gets it, one with it keeps its own, and nobody gets it where it was taken from `/etc/skel`.
 - The image: an unlisted GNOME Shell gives a notice.
 - The install test: the three extensions that are on, and the first account's own copy.
+
+## Coverflow Alt-Tab
+
+Added on 2026-12-29, when the owner asked for it in the same way. [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) takes the place of GNOME's window switcher. All of the above is so for it too, with its own defaults, and with two differences:
+
+- Its project releases it on extensions.gnome.org alone: on GitHub the latest release is 77, with no file, when the latest version is 93. So the build takes it from there. That site gives no checksum, so `make pins` downloads a newer version once and pins the SHA-256 of what it got.
+- Each of its versions can be for one GNOME alone, as 93 is for 51. `packages/sources.conf` names the GNOME Shell that the pin is for, `shell_version`, so that a version for a newer GNOME than Debian testing's is not taken. After Debian testing moves to a new GNOME, Alt+Tab is GNOME's own until the project has a version for it.

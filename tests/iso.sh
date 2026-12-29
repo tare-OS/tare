@@ -1481,11 +1481,12 @@ EOF
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
-	# Tiling Assistant is another project's, which GNOME updates in each account: where it does not list that GNOME Shell
-	# the image is built, and the build says so. It says nothing where it does.
+	# Tiling Assistant and Coverflow Alt-Tab are other projects', which GNOME updates in each account: where one does not
+	# list that GNOME Shell, here the first, the image is built, and the build says so. It says nothing of one that does.
 	packages_for_shells '["46", "51"]' "$root/older-tiling" '["49", "50"]'
 	MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/older-tiling}" >/dev/null 2>"$root/notices"
 	grep -Fqx "build-debian-iso: tiling-assistant@leleat-on-github is not for GNOME Shell 51, which Debian testing has: it lists 49 50. It stays off until GNOME finds an update of it." "$root/notices"
+	[[ $(grep -Fc 'is not for GNOME Shell' "$root/notices") == 1 ]]
 	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
 	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
 	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
@@ -2060,11 +2061,11 @@ EOF
 	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
-	# The dock and the top bar, each from its package, and Tiling Assistant, which is the first account's own copy, are
+	# The dock and the top bar, each from its package, and Tiling Assistant and Coverflow Alt-Tab, of which the first account has its own copies, are
 	# the extensions that are on, and the folders have Tare's icons, which Tare Theme's package made.
-	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github']\" ]" "$root/log"
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']\" ]" "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' "$root/log"
-	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github && [ -s schemas/gschemas.compiled ] && ' "$root/log"
+	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && ' "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' "$root/log"
 	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"

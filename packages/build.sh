@@ -63,8 +63,8 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar, Tiling Assistant and the theme: each the release that sources.conf pins, by the SHA-256 of its
-# archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
+# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and the theme: each the release that sources.conf pins, by
+# the SHA-256 of its archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
 # version, and downloaded only where it is not there. One that is there with another checksum stops the build, and
 # stays as it is.
 # shellcheck source=sources.conf
@@ -121,11 +121,14 @@ tare_extension() {
 }
 tare_extension tare-dock "$dock_version" "$dock_sha256"
 tare_extension tare-topbar "$topbar_version" "$topbar_sha256"
-# Tiling Assistant, which is another project's and goes in tare-desktop-settings, for the homes of new accounts. Its zip
-# has no licence file: debian/copyright names its licence.
+# Tiling Assistant and Coverflow Alt-Tab, which are other projects' and go in tare-desktop-settings, for the homes of new
+# accounts. Their zips have no licence file: debian/copyright names their licences.
 tiling='tiling-assistant@leleat-on-github'
 extension tiling-assistant "$tiling" "$tiling_version" "$tiling_sha256" \
 	"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_version/$tiling.shell-extension.zip"
+coverflow='CoverflowAltTab@palatis.blogspot.com'
+extension coverflow-alt-tab "$coverflow" "$coverflow_version" "$coverflow_sha256" \
+	"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_version/?format=zip"
 # Tare Theme: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
 # release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
 theme=$(take tare-theme "tare-theme-$theme_version.tar.gz" \

@@ -66,7 +66,7 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 TARE_VERSION ?= 0~dev
 
 # The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
-# top bar, Tiling Assistant, the theme and the store that the packages are made from; make iso CACHE= has none.
+# top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the store that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
 packages: ## Build Tare's own packages, dist/packages/*.deb
@@ -75,10 +75,10 @@ packages: ## Build Tare's own packages, dist/packages/*.deb
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/store.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
-# A release takes the latest of the five: the Check workflow stops its pull request at an older pin. Needs a network.
-pins: ## Pin the latest dock, top bar, Tiling Assistant, theme and store in packages/sources.conf
+# A release takes the latest of the six: the Check workflow stops its pull request at an older pin. Needs a network.
+pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store in packages/sources.conf
 	@packages/pins.sh
-	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, theme and store'
+	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store'
 
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
 iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso

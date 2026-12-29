@@ -3,14 +3,17 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
-# Where an account has Tiling Assistant, in its home.
-readonly tiling_home=.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github
+# Where an account has its own extensions, in its home, and the two that Tare puts there.
+readonly home_extensions=.local/share/gnome-shell/extensions
+readonly coverflow_home=$home_extensions/CoverflowAltTab@palatis.blogspot.com
+readonly tiling_home=$home_extensions/tiling-assistant@leleat-on-github
 
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
 # $1/install.sh is the setup.
 # Of the package tare-desktop-settings, which is installed before the setup runs, the system has what the setup
-# uses: gtk.css and Tiling Assistant (a stand-in) for new accounts, and a stand-in for its script. The stand-ins for GNOME's,
+# uses: gtk.css, and stand-ins for Tiling Assistant and Coverflow Alt-Tab, for new accounts, and a stand-in for its
+# script. The stand-ins for GNOME's,
 # GTK's and GRUB's commands are for that script's own test (tests/packages.sh): the setup runs none of them.
 setup_system() {
 	local root=$1 command
@@ -26,6 +29,8 @@ setup_system() {
 	mkdir -p "$root/fs/etc/skel/$tiling_home/schemas" "$root/fs/home/rui/$tiling_home"
 	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
 	echo 'the schemas' >"$root/fs/etc/skel/$tiling_home/schemas/gschemas.compiled"
+	mkdir "$root/fs/etc/skel/$coverflow_home"
+	echo '{"version": 96}' >"$root/fs/etc/skel/$coverflow_home/metadata.json"
 	echo '{"version": 95}' >"$root/fs/home/rui/$tiling_home/metadata.json"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
 	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.{Nautilus,Ptyxis,Settings,Software,TextEditor}}.desktop
@@ -212,7 +217,8 @@ https://download.docker.com/linux/debian/gpg
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
 	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
-	# top bar and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and gtk.css and Tiling Assistant for new accounts the package's.
+	# top bar and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and
+	# gtk.css and the two extensions for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/docker.gpg
 ./etc/apt/keyrings/github-cli.gpg
@@ -229,12 +235,15 @@ EOF
 ./etc/default/locale
 ./etc/passwd
 ./etc/skel/.config/gtk-4.0/gtk.css
+./etc/skel/.local/share/gnome-shell/extensions/CoverflowAltTab@palatis.blogspot.com/metadata.json
 ./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 ./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
 ./home/ana/.config/gtk-4.0/gtk.css
+./home/ana/.local/share/gnome-shell/extensions/CoverflowAltTab@palatis.blogspot.com/metadata.json
 ./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 ./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
 ./home/rui/.config/gtk-4.0/gtk.css
+./home/rui/.local/share/gnome-shell/extensions/CoverflowAltTab@palatis.blogspot.com/metadata.json
 ./home/rui/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 EOF
 
@@ -278,8 +287,10 @@ EOF
 	cmp "$root/fs/home/ana/.config/gtk-4.0/gtk.css" "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
 	grep -Fq 'windowcontrols > button' "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	[[ $(<"$root/fs/home/rui/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
-	# So does Tiling Assistant, whole, and who has one keeps it, whatever its version.
-	diff -r "$root/fs/etc/skel/$tiling_home" "$root/fs/home/ana/$tiling_home"
+	# So do Tiling Assistant and Coverflow Alt-Tab, whole. Who has one of them keeps it, whatever its version, and gets
+	# the other.
+	diff -r "$root/fs/etc/skel/$home_extensions" "$root/fs/home/ana/$home_extensions"
+	diff -r "$root/fs/etc/skel/$coverflow_home" "$root/fs/home/rui/$coverflow_home"
 	[[ $(<"$root/fs/home/rui/$tiling_home/metadata.json") == '{"version": 95}' ]]
 	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/var/lib/daemon/.local && ! -e $root/fs/home/gone && ! -e $root/home ]]
 	# Then the package's script, strict, once, told where the system is.
@@ -301,8 +312,8 @@ EOF
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
 	if grep -q '^flatpak remote-add ' "$root/log"; then return 1; fi
 	grep -Fqx 'desktop-settings --strict' "$root/log"
-	# A gtk.css or a Tiling Assistant for new accounts that somebody took away is their choice: no account gets one, and
-	# nothing fails.
+	# A gtk.css or an extension for new accounts that somebody took away is their choice: no account gets it, and nothing
+	# fails.
 	rm "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	rm -r "${root:?}/fs/etc/skel/.local" "${root:?}/fs/home/ana/.local"
 	output=$("${run[@]}" 2>&1)
@@ -310,15 +321,16 @@ EOF
 	[[ ! -e $root/fs/home/ana/.config/gtk-4.0/gtk.css && ! -e $root/fs/etc/skel/.config/gtk-4.0/gtk.css ]]
 	[[ ! -e $root/fs/home/ana/.local && ! -e $root/fs/etc/skel/.local ]]
 	# A copy that stops halfway, here at a file that cannot be read, leaves nothing that GNOME would take for the
-	# extension, and the step says so.
-	mkdir -p "$root/fs/etc/skel/$tiling_home"
+	# extension, and the step says so. The other extension is put there all the same.
+	mkdir -p "$root/fs/etc/skel/$tiling_home" "$root/fs/etc/skel/$coverflow_home"
+	echo '{"version": 96}' >"$root/fs/etc/skel/$coverflow_home/metadata.json"
 	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
 	if ((EUID != 0)); then
 		echo 'no one reads this' >"$root/fs/etc/skel/$tiling_home/prefs.js"
 		chmod 000 "$root/fs/etc/skel/$tiling_home/prefs.js"
 		if output=$("${run[@]}" 2>&1); then return 1; fi
 		[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
-		[[ ! -e $root/fs/home/ana/$tiling_home ]]
+		[[ ! -e $root/fs/home/ana/$tiling_home && -s $root/fs/home/ana/$coverflow_home/metadata.json ]]
 	fi
 	pass 'the setup: its steps, and every package, download and file it adds'
 }

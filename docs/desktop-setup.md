@@ -14,7 +14,7 @@ It has five steps:
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
-| Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons and Tiling Assistant for the accounts that are there |
+| Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons, Tiling Assistant and Coverflow Alt-Tab for the accounts that are there |
 
 The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eight, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Tare's image has them either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. rustup alone can still be missing from an image, when Debian has it nowhere.
 
@@ -30,13 +30,15 @@ Each is a package of its own, made from a release of its project:
 
 Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` recommends the three, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
 
-## Tiling Assistant
+## Tiling Assistant and Coverflow Alt-Tab
 
-[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) tiles windows in halves and quarters: drag one to an edge or a corner of the screen, or press Super with an arrow key. It is another project's, so it is not a package of its own. Each account has its own copy, in `~/.local/share/gnome-shell/extensions`, because GNOME updates only the extensions it finds there: it looks on extensions.gnome.org when you log in and once a day, and an update is in place at the next login. Those updates do not come from Tare, which has not tried them.
+[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) tiles windows in halves and quarters: drag one to an edge or a corner of the screen, or press Super with an arrow key. [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) takes the place of GNOME's window switcher: Alt+Tab goes through the open windows as large pictures, one behind the other. They are other projects', so neither is a package of its own. Each account has its own copies, in `~/.local/share/gnome-shell/extensions`, because GNOME updates only the extensions it finds there: it looks on extensions.gnome.org when you log in and once a day, and an update is in place at the next login. Those updates do not come from Tare, which has not tried them.
 
-It is switched on, with its own defaults. Extension Manager has its settings, switches it off or removes it, for your account alone. Tare does not put it back, unless you [run the setup again](#run-it-again).
+They are switched on, with their own defaults. Extension Manager has their settings, switches them off or removes them, for your account alone. Without Coverflow Alt-Tab, Alt+Tab is GNOME's own again. Tare does not put back what you remove, unless you [run the setup again](#run-it-again).
 
-An account made before Tare had Tiling Assistant does not get it from an update of Tare. Running the setup again adds it, and Extension Manager can install it too. If you changed which extensions are on, your own list wins: switch it on in Extension Manager.
+After Debian moves to a new GNOME, either can be off for a while, until its project has a version for it. Coverflow Alt-Tab makes one for each GNOME.
+
+An account made before Tare had them does not get them from an update of Tare. Running the setup again adds them, and Extension Manager can install them too. If you changed which extensions are on, your own list wins: switch them on in Extension Manager.
 
 ## What the package sets
 
@@ -44,7 +46,7 @@ An account made before Tare had Tiling Assistant does not get it from an update 
 
 | | |
 |---|---|
-| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar and Tiling Assistant switched on, the window buttons, Super+D for the desktop and the yellow accent |
+| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the window buttons, Super+D for the desktop and the yellow accent |
 | Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
@@ -116,7 +118,7 @@ Settings and files are made once, for every account. The package's own files are
 | Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
 | GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub`. That also brings back GRUB's lines "Loading Linux ..." and "Loading initial ramdisk ...", which the file has GRUB leave out of a normal start, with `/usr/share/tare/grub/grub-mkconfig_lib`. The advanced options always show them | The package |
 
-The setup writes two things to home folders: `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there, and [Tiling Assistant](#tiling-assistant). New accounts get both from `/etc/skel`, where the package has them. Each account already there gets from the setup the one it does not have. The theme service writes its own files later, when you log in.
+The setup writes three things to home folders: `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there, and [Tiling Assistant and Coverflow Alt-Tab](#tiling-assistant-and-coverflow-alt-tab). New accounts get them from `/etc/skel`, where the package has them. Each account already there gets from the setup the ones it does not have. The theme service writes its own files later, when you log in.
 
 ## Run it again
 
@@ -126,9 +128,9 @@ The package has the setup, to run again by hand:
 sudo bash /usr/share/tare/install.sh
 ```
 
-This puts back what is missing of the programs, and leaves the rest as it is. Its last step runs the package's script, which makes again what it finds missing or changed: the dock, the icons as GNOME's default, the accent rules, LibreOffice's launcher, and its lines in `/etc/dconf/profile/user` and `/etc/bash.bashrc`. An account without Tiling Assistant gets it, also where its owner had removed it.
+This puts back what is missing of the programs, and leaves the rest as it is. Its last step runs the package's script, which makes again what it finds missing or changed: the dock, the icons as GNOME's default, the accent rules, LibreOffice's launcher, and its lines in `/etc/dconf/profile/user` and `/etc/bash.bashrc`. An account without Tiling Assistant or Coverflow Alt-Tab gets it, also where its owner had removed it.
 
-It does not put back a file of the package itself. Those come back when apt updates the package or installs it again. Some do not, once you have deleted them: `/etc/default/grub.d/tare-boot.cfg`, and the `gtk.css` and Tiling Assistant of `/etc/skel`, which dpkg leaves deleted as your choice.
+It does not put back a file of the package itself. Those come back when apt updates the package or installs it again. Some do not, once you have deleted them: `/etc/default/grub.d/tare-boot.cfg`, and the `gtk.css` and the two extensions of `/etc/skel`, which dpkg leaves deleted as your choice.
 
 ## When a step fails
 

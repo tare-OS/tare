@@ -106,6 +106,36 @@ Comment:
  tare-desktop-settings has a release of it, as its project published it, in
  /etc/skel.
 
+Files: extensions/CoverflowAltTab@palatis.blogspot.com/*
+Copyright: Daniel Sheeler
+           the contributors and translators of Coverflow Alt-Tab
+License: GPL-3+
+Comment:
+ Coverflow Alt-Tab, https://github.com/dsheeler/CoverflowAltTab. The package
+ tare-desktop-settings has a release of it, as its project published it on
+ extensions.gnome.org, in /etc/skel. Its files name the projects that parts of
+ them are from: Desktop Cube, Night Theme Switcher, Blur my Shell and Mutter.
+
+Files: extensions/CoverflowAltTab@palatis.blogspot.com/lib.js
+Copyright: 2011-2012 Giovanni Campagna
+License: BSD-3-clause
+Comment:
+ One function in it is from Fly-Pie, https://github.com/Schneegans/Fly-Pie,
+ by Simon Schneegans, under the Expat licence below.
+
+Files: extensions/CoverflowAltTab@palatis.blogspot.com/effects/glitch_effect.glsl
+Copyright: 2011 Ashima Arts
+License: Expat
+Comment:
+ It has the noise function of https://github.com/ashima/webgl-noise.
+
+Files: extensions/CoverflowAltTab@palatis.blogspot.com/ui/icons/hicolor/scalable/actions/code-symbolic.svg
+       extensions/CoverflowAltTab@palatis.blogspot.com/ui/icons/hicolor/scalable/actions/contribute-symbolic.svg
+       extensions/CoverflowAltTab@palatis.blogspot.com/ui/icons/hicolor/scalable/actions/support-symbolic.svg
+       extensions/CoverflowAltTab@palatis.blogspot.com/ui/icons/hicolor/scalable/actions/translate-symbolic.svg
+Copyright: 2021 Romain Vigier
+License: CC-BY-SA-4.0
+
 Files: icons/*
 Copyright: 2026 Miguel Mariz
 License: Expat
@@ -209,6 +239,35 @@ License: BSD-1-clause
  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  POSSIBILITY OF SUCH DAMAGE.
+
+License: BSD-3-clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+ .
+  * Redistributions of source code must retain the above copyright notice, this
+    list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+  * Neither the name of the GNOME nor the names of its contributors may be used
+    to endorse or promote products derived from this software without specific
+    prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY DIRECT,
+ INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+ OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: CC-BY-SA-4.0
+ This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+ International License. The complete text of the licence is at
+ https://creativecommons.org/licenses/by-sa/4.0/legalcode
 
 License: MPL-2.0
  This Source Code Form is subject to the terms of the Mozilla Public License,

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, the theme and the store, which Tare's
-# packages are made from, or check that they are the pinned ones.
+# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the
+# store, which Tare's packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the five, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the six, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the five that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the six that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
 # the archive, so no archive is downloaded: packages/build.sh and packages/store.sh download it, and stop unless it
-# has that checksum.
+# has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a newer version is
+# downloaded to take it, and only to write it. Its latest is the one for the GNOME Shell that shell_version names.
 # A release that this cannot take stops both before anything is written: one that GitHub does not answer for, a tag
 # that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
 # the pinned one, since a release's archive does not change.
@@ -81,9 +82,30 @@ pin() {
 	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${digest#sha256:}/" \
 		"$work/sources.conf"
 }
+# pin_gnome KEY UUID: the same for an extension on extensions.gnome.org, which is asked without the token.
+pin_gnome() {
+	local key=$1 name=${2%@*} site=https://extensions.gnome.org info version sha pinned_version=$1_version
+	local pinned_sha=$1_sha256
+	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} && -n ${shell_version:-} ]] ||
+		fail "packages/sources.conf does not pin $name."
+	info=$(curl -fsS --proto '=https' --retry 3 "$site/extension-info/?uuid=$2") ||
+		fail "Unable to read the latest release of $name."
+	version=$(jq -r --arg shell "$shell_version" '.shell_version_map[$shell].version // ""' <<<"$info" 2>/dev/null) ||
+		fail "Unable to read the latest release of $name."
+	[[ $version =~ ^[0-9]+$ ]] ||
+		fail "extensions.gnome.org has no version of $name for GNOME Shell $shell_version, which shell_version names."
+	[[ $version != "${!pinned_version}" ]] || return 0
+	behind+=("$name ${!pinned_version} $version")
+	[[ $mode != check ]] || return 0
+	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$work/$name.zip" \
+		"$site/api/v1/extensions/$2/versions/$version/?format=zip" || fail "Unable to download $name $version."
+	sha=$(sha256sum <"$work/$name.zip")
+	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${sha%% *}/" "$work/sources.conf"
+}
 pin dock tare-OS/tare-dock tare-dock@tare-os.zip
 pin topbar tare-OS/tare-topbar tare-topbar@tare-os.zip
 pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-extension.zip
+pin_gnome coverflow CoverflowAltTab@palatis.blogspot.com
 pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
 pin store tare-OS/tare-store tare-store-VERSION.tar.xz
 
