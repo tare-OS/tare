@@ -21,7 +21,8 @@
 # Needs dpkg-buildpackage and dpkg-checkbuilddeps (dpkg-dev), dh (debhelper), xz, curl for a download, git for the
 # commit's date, and what the store's own packaging asks for.
 set -euo pipefail
-export LC_ALL=C
+# What dpkg says is read below: in English, and without the colours it has at a terminal.
+export LC_ALL=C DPKG_COLORS=never
 
 fail() {
 	printf 'store: %s\n' "$1" >&2

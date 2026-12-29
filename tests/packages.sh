@@ -2141,9 +2141,10 @@ EOF
 	stops "$file is not version $store_stand_in of Tare Store: its meson.build says another."
 	STORE_PACKAGE=gnome-software archive
 	stops "Tare Store $store_stand_in does not make the one package tare-store: its packaging makes gnome-software."
-	# What the build needs is the packaging's to say: a package of it that is not installed is named.
+	# What the build needs is the packaging's to say: a package of it that is not installed is named, also at a
+	# terminal, where dpkg colours what it says.
 	STORE_NEEDS=tare-no-such-package archive
-	stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	archive
 	grep -v '^store_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
@@ -2272,12 +2273,12 @@ EOF
 	echo 'another archive' >"$root/web/${file##*/}"
 	stops "$line does not have the SHA-256 checksum that packages/sources.conf pins for tare-theme."
 	[[ ! -e $file && ! -e $file.part ]]
-	# A package that the build needs and that is not installed is named.
+	# A package that the build needs and that is not installed is named, also at a terminal, where dpkg colours what it says.
 	mv "$root/${file##*/}" "$file"
 	mv "$root/tree" "$root/first-tree"
 	ICONS_NEEDS=tare-no-such-package packages_tree "$root/tree"
 	pins "$sources" >"$root/tree/sources.conf"
-	stops "The icon service's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The icon service's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	grep -v '^theme_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
 	stops 'packages/sources.conf does not pin tare-theme.'
