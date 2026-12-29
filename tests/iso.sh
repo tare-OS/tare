@@ -976,7 +976,38 @@ apt-get | apt-cache)
 			exit 100
 		done
 	fi
+	# A second apt, whose settings are in a folder named elsewhere, reads one other place of Debian's at a time:
+	# unstable, or testing as it was so many days ago, from Debian's snapshots. MOCK_ELSEWHERE says what each has, a
+	# word for each: PLACE:PACKAGE:VERSION, where PLACE is unstable or the number of days. Its source is in the log.
+	if [[ $APT_CONFIG == */elsewhere/* ]]; then
+		sources=$(sed -n 's/^Dir::Etc::SourceParts "\(.*\)";$/\1/p' "$APT_CONFIG")
+		case $* in
+		update*)
+			sed 's/^/elsewhere: /' "$sources"/*.sources >>"$MOCK_LOG"
+			place=$(sed -n 's/^Suites: unstable$/unstable/p; s#^URIs: https://snapshot.debian.org/archive/debian/##p' "$sources"/*.sources)
+			for days in 7 30 90 180; do
+				[[ $(date -u -d "-$days days" +%Y%m%dT000000Z) != "$place" ]] || place=$days
+			done
+			echo "$place" >"$lists/place"
+			;;
+		policy* | download*)
+			version=$(tr ' ' '\n' <<<"${MOCK_ELSEWHERE:-}" | sed -n "s/^$(<"$lists/place"):${!#}://p")
+			[[ -n $version ]] || exit 0
+			if [[ $1 == policy ]]; then
+				printf '%s\n' "${!#}:" '  Installed: (none)' "  Candidate: $version"
+			else
+				echo "package ${!#}_${version}_amd64.deb" >"${!#}_${version}_amd64.deb"
+			fi
+			;;
+		esac
+		exit 0
+	fi
 	case $* in
+	# A trial install of a package's file on an empty system with testing's packages: what it depends on is there,
+	# but for the files MOCK_UNFIT names.
+	'-s -qq -y install '*)
+		[[ " ${MOCK_UNFIT:-} " != *" ${!###*/} "* ]] || exit 100
+		;;
 	update*)
 		# The build's settings for apt, kept for the test to read as apt does.
 		cp "$APT_CONFIG" "$MOCK_OUT.apt.conf"
@@ -1531,6 +1562,49 @@ EOF
 	fi
 	[[ ! -e $root/out.iso ]]
 	unset -f maker_release
+	# rustup and Document Scanner have no such release. Where Debian testing has neither, the image gets Debian's own
+	# package of each from another place of Debian's, the first that has one which installs on testing: unstable,
+	# then testing as it was 7, 30, 90 and 180 days ago, from Debian's snapshots. Here unstable has both, and its
+	# rustup asks for what testing does not have; testing had a rustup that does not 30 days ago, and not 7.
+	rm -r "$out"
+	: >"$root/log"
+	MOCK_SIG=good MOCK_GONE='rustup simple-scan' MOCK_UNFIT=rustup_1.28.0-1_amd64.deb \
+		MOCK_ELSEWHERE='unstable:simple-scan:50.0-3 unstable:rustup:1.28.0-1 30:rustup:1.27.1-7' \
+		"${build[@]}" >/dev/null 2>"$root/notices"
+	diff -u <(for _ in 1 2; do
+		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
+			rustup "the image has Debian's 1.27.1-7 in its place, from testing as it was 30 days ago." \
+			simple-scan "the image has Debian's 50.0-3 in its place, from unstable."
+	done) <(grep -F 'does not have' "$root/notices")
+	# Each place is a source of the second apt alone, signed by Debian's keyring: for rustup unstable and then two
+	# snapshots, which are older than their signatures are valid for, and for Document Scanner unstable.
+	diff -u <(printf 'elsewhere: %s\n' unstable SNAPSHOT SNAPSHOT unstable) \
+		<(sed -n -E 's#^(elsewhere: )Suites: (unstable)$#\1\2#p; s#^(elsewhere: )URIs: https://snapshot\.debian\.org/archive/debian/[0-9]{8}T000000Z$#\1SNAPSHOT#p' "$root/log")
+	[[ $(grep -c '^elsewhere: Check-Valid-Until: no$' "$root/log") == 2 ]]
+	[[ $(grep -c "^elsewhere: Signed-By: $root/debian-archive-keyring.gpg\$" "$root/log") == 4 ]]
+	[[ $(grep -c '^elsewhere: Suites: testing$' "$root/log") == 2 ]]
+	# Each package found is tried on testing, and the system's set names the two that fit by their files, so that
+	# what they depend on comes with the set.
+	diff -u <(printf 'apt-get -s -qq -y install FOLDER/%s\n' rustup_1.28.0-1_amd64.deb rustup_1.27.1-7_amd64.deb \
+		simple-scan_50.0-3_amd64.deb) <(grep '^apt-get -s -qq ' "$root/log" | sed 's# /[^ ]*/# FOLDER/#')
+	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb$' "$root/log"
+	# They are in the pool where Debian's mirror has them, in its list and in md5sum.txt; the rustup that did not fit
+	# is nowhere on the image.
+	[[ $(<"$out/pool/main/r/rustup/rustup_1.27.1-7_amd64.deb") == 'package rustup_1.27.1-7_amd64.deb' ]]
+	[[ $(<"$out/pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb") == 'package simple-scan_50.0-3_amd64.deb' ]]
+	[[ -z $(find "$out" -name 'rustup_1.28.0*') ]]
+	grep -Fqx 'rustup 1.27.1-7' "$out/tare/pool"
+	grep -Fqx 'simple-scan 50.0-3' "$out/tare/pool"
+	grep -Fqx "$(md5sum <"$out/pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb" | cut -d' ' -f1)  ./pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb" "$out/md5sum.txt"
+	# Where no place has one that fits, rustup is left out, as above. Not Document Scanner: the build stops, and
+	# writes no image without it.
+	rm "$root/out.iso"
+	if output=$(MOCK_SIG=good MOCK_GONE=simple-scan MOCK_ELSEWHERE=unstable:simple-scan:50.0-3 \
+		MOCK_UNFIT=simple-scan_50.0-3_amd64.deb "${build[@]}" 2>&1) ||
+		[[ $output != *'Debian testing does not have simple-scan now, and neither unstable nor testing as it was 7, 30, 90 or 180 days ago has one that installs on it. The image is not built without it.'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"

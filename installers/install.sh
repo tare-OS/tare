@@ -122,7 +122,8 @@ apt_install() {
 # it has a serious bug, and apt installs nothing of an install that names a package it does not have. So each is
 # installed only where apt has a version of it. The others are left out, each with a notice, and left_out names
 # them for the step's own message. The image is built from the same list (optional_packages in build-debian-iso.sh),
-# and has for six of them a maker's release where Debian has none: apt then has a version, from the image.
+# and has a maker's release or Debian's package from elsewhere where testing has none: apt then has a version, from
+# the image.
 apt_install_optional() {
 	local package candidate there=()
 	left_out=()

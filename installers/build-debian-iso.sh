@@ -61,14 +61,14 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 # What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
 # package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
 # out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
-# install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases).
+# install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases), or
+# Debian a package of it elsewhere (debian_elsewhere).
 readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
 # Six of them have a maker who releases the program itself on GitHub, as one file or in an archive. Where Debian
 # testing does not have one of the six, the image gets the maker's latest release in its place, as a package of
 # Debian's name (maker_package, below), and the setup installs it as it would Debian's. Each line: the package, the
 # maker's project, a pattern for the one file of a release that is for Linux on amd64, the program's name, and what
-# the program needs of the system. All but fastfetch are static programs, which need nothing. rustup and Document
-# Scanner have no such release, and are left out as before.
+# the program needs of the system. All but fastfetch are static programs, which need nothing.
 readonly maker_releases=(
 	'jq jqlang/jq ^jq-linux-amd64$ jq'
 	'ripgrep BurntSushi/ripgrep -x86_64-unknown-linux-musl[.]tar[.]gz$ rg'
@@ -77,6 +77,14 @@ readonly maker_releases=(
 	'starship starship/starship ^starship-x86_64-unknown-linux-musl[.]tar[.]gz$ starship'
 	'fastfetch fastfetch-cli/fastfetch ^fastfetch-linux-amd64[.]tar[.]gz$ fastfetch libc6 (>= 2.34)'
 )
+# rustup and Document Scanner have no such release. Where Debian testing does not have one of the two, the image
+# gets Debian's own package from another place of Debian's, the first that has one which installs on testing
+# (debian_package, below): unstable, which most often still has a package that testing lost, then testing as it was
+# so many days ago, from Debian's snapshots (snapshot.debian.org), which keep every package Debian ever had.
+readonly debian_elsewhere=(rustup simple-scan)
+readonly snapshot_days=(7 30 90 180)
+# The image is not written without Document Scanner: with none of those places, the build stops.
+readonly never_left_out=(simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
@@ -498,7 +506,7 @@ printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: re
 	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
 stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
-# maker_package PACKAGE: the latest release of that tool's maker, as a package in $work/makers, and its version in
+# maker_package PACKAGE: the latest release of that tool's maker, as a package in $work/added, and its version in
 # maker_version; 1 for a tool that has no such release. GitHub says which release is the latest, never a prerelease,
 # and gives the SHA-256 of each of its files: the file is downloaded from GitHub and must have that checksum. The
 # package has Debian's name for the tool and the program in /usr/bin, with nothing else of the release: no manual
@@ -515,7 +523,7 @@ maker_package() {
 	done
 	[[ -n $package ]] || return 1
 	folder=$work/makers/$package
-	mkdir -p "$folder/files" "$folder/root/DEBIAN" "$folder/root/usr/bin"
+	mkdir -p "$folder/files" "$folder/root/DEBIAN" "$folder/root/usr/bin" "$work/added"
 	# No redirect is followed here: the token is for GitHub's API alone.
 	if [[ -n $token ]]; then
 		printf 'Authorization: Bearer %s\n' "$token" |
@@ -561,21 +569,75 @@ maker_package() {
 			" Tare's installer image was built. Its version is below any that Debian gives: once Debian testing" \
 			" has $package again, an upgrade installs Debian's package in its place."
 	} >"$root/DEBIAN/control"
-	dpkg-deb --root-owner-group --build "$root" "$work/makers/${package}_0~tare${version}_amd64.deb" >/dev/null ||
+	dpkg-deb --root-owner-group --build "$root" "$work/added/${package}_0~tare${version}_amd64.deb" >/dev/null ||
 		fail "Unable to make a package of $file of $project."
 	maker_version=$version
 }
+# debian_package PACKAGE: Debian's own package of that tool from another place of Debian's, as a file in $work/added,
+# named in debian_file, with its version in debian_version and the place in debian_place; 1 for a tool that is not
+# taken so, and where no place has one. A second apt reads the places, one at a time, with settings and lists of
+# its own, so that the image's apt never knows a package of theirs but this one: it downloads the package and checks
+# it against the place's list, which Debian's archive key signed. A snapshot's signature is older than it says it is
+# valid for, which is not checked there. The package must then install on an empty system with testing's packages,
+# as the image's apt works it out: unstable's is often built for libraries that testing does not have yet.
+debian_package() {
+	local package=$1 place folder=$work/elsewhere candidate found
+	[[ " ${debian_elsewhere[*]} " == *" $package "* ]] || return 1
+	if [[ ! -e $folder/apt.conf ]]; then
+		mkdir -p "$folder/sources" "$folder/preferences" "$folder/lists/partial" "$folder/cache/archives/partial" \
+			"$work/added"
+		: >"$folder/status"
+		sed "s#\"$apt_dir/#\"$folder/#" "$apt_dir/apt.conf" >"$folder/apt.conf"
+	fi
+	for place in unstable "${snapshot_days[@]}"; do
+		if [[ $place == unstable ]]; then
+			debian_place=unstable
+			printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: unstable' 'Components: main' \
+				"Signed-By: $debian_keyring" >"$folder/sources/debian.sources"
+		else
+			debian_place="testing as it was $place days ago"
+			printf '%s\n' 'Types: deb' \
+				"URIs: https://snapshot.debian.org/archive/debian/$(date -u -d "-$place days" +%Y%m%dT000000Z)" \
+				'Suites: testing' 'Components: main' 'Check-Valid-Until: no' "Signed-By: $debian_keyring" \
+				>"$folder/sources/debian.sources"
+		fi
+		rm -rf "$folder/get"
+		mkdir "$folder/get"
+		# A place that does not answer is one that does not have the package: the next is asked.
+		APT_CONFIG=$folder/apt.conf apt-get update -qq 2>>"$work/apt.log" || continue
+		candidate=$(APT_CONFIG=$folder/apt.conf LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
+		[[ -n $candidate && $candidate != '(none)' ]] || continue
+		(cd "$folder/get" && APT_CONFIG=$folder/apt.conf apt-get download -qq "$package" >/dev/null 2>>"$work/apt.log") || continue
+		mapfile -t found < <(find "$folder/get" -maxdepth 1 -name "${package}_*.deb")
+		[[ ${#found[@]} == 1 ]] || continue
+		apt-get -s -qq -y install "${found[0]}" >/dev/null 2>>"$work/apt.log" || continue
+		# In the pool a package's file has no epoch in its name, which apt writes in the name it downloads to.
+		debian_file=${found[0]##*/}
+		debian_file=$work/added/${debian_file/_*%3a/_}
+		mv -- "${found[0]}" "$debian_file"
+		debian_version=$candidate
+		return 0
+	done
+	return 1
+}
 # Of the packages the setup can do without, the ones that Debian testing has now: apt knows no version to install
 # of the others, and an install that names one of them stops there. Of those others, the ones with a maker's release
-# are packages for the pool, which the index below lists as it does Debian's; the rest are left out.
-optional=() from_makers=() missing=() maker_version=
+# or with a package of Debian's elsewhere are files for the pool, which the index below lists as it does the rest.
+# Debian's are named to apt by their files, so that what they depend on comes with the system's set. The others are
+# left out, but for the ones the image is not built without.
+optional=() missing=() maker_version='' debian_file='' debian_version='' debian_place=''
 for package in "${optional_packages[@]}"; do
 	candidate=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
 	if [[ -n $candidate && $candidate != '(none)' ]]; then
 		optional+=("$package")
 	elif maker_package "$package"; then
-		from_makers+=("$package")
 		missing+=("$package now: the image has its maker's release, $maker_version, in its place.")
+	elif debian_package "$package"; then
+		optional+=("$debian_file")
+		missing+=("$package now: the image has Debian's $debian_version in its place, from $debian_place.")
+	elif [[ " ${never_left_out[*]} " == *" $package "* ]]; then
+		days=$(printf '%s, ' "${snapshot_days[@]::${#snapshot_days[@]}-1}")
+		fail "Debian testing does not have $package now, and neither unstable nor testing as it was ${days%, } or ${snapshot_days[-1]} days ago has one that installs on it. The image is not built without it."
 	else
 		missing+=("$package now: the image is built without it.")
 	fi
@@ -640,10 +702,13 @@ sort -u "$work/addresses" | while read -r address file _; do
 	esac
 done
 cp "$apt_dir"/lists/packages.mozilla.org_* "$apt_dir"/lists/cli.github.com_* "$disc/tare/apt/lists/"
-# The makers' releases, where Debian's own packages of those names would be.
-for package in "${from_makers[@]}"; do
+# The makers' releases and Debian's packages from elsewhere, where Debian's mirror has the packages of those names.
+for file in "$work"/added/*.deb; do
+	[[ -e $file ]] || continue
+	package=${file##*/}
+	package=${package%%_*}
 	mkdir -p "$disc/pool/main/${package:0:1}/$package"
-	mv -- "$work/makers/${package}"_*.deb "$disc/pool/main/${package:0:1}/$package/"
+	mv -- "$file" "$disc/pool/main/${package:0:1}/$package/"
 done
 # The index: the pool's packages under the image's own label; the installer's own components (udebs), whose index
 # the stable release's folder had, beside them.
@@ -661,10 +726,6 @@ awk '/^Package:/ {name = $2} /^Priority:/ {priority = $2} /^Section:/ {section =
 	/^$/ {if (name && priority && section) print name, priority, section; name = priority = section = ""}' \
 	"$apt_dir"/lists/deb.debian.org_debian_dists_testing_*_binary-amd64_Packages >"$work/override" 2>/dev/null || true
 [[ -s $work/override ]] || fail "Debian's package lists for testing do not give the packages' priorities."
-# Debian's lists do not have the makers' releases: each with what its own file says.
-for package in "${from_makers[@]}"; do
-	printf '%s optional utils\n' "$package" >>"$work/override"
-done
 (cd "$disc" && apt-ftparchive -q packages pool "$work/override") >"$index/binary-amd64/Packages" 2>"$work/apt.log" ||
 	fail "Unable to index the packages: $(tail -n 3 "$work/apt.log")"
 gzip -9nk "$index/binary-amd64/Packages"

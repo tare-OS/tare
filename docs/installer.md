@@ -105,11 +105,27 @@ Debian takes a package out of testing while it has a serious bug, and puts it ba
 | Tool | While testing does not have it |
 |---|---|
 | jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch | The image has its maker's latest release in its place |
-| rustup, Document Scanner | The image is made without it |
+| rustup | The image has Debian's own package from another place of Debian's, or is made without it when no place has one |
+| Document Scanner | The image has Debian's own package from another place of Debian's. When no place has one, the build stops: no image is written without Document Scanner |
+
+#### A maker's release
 
 A maker's release comes from the tool's own project on GitHub. The build downloads the release's file for Linux, checks it against the SHA-256 that GitHub gives for that file, and makes a package of it that goes to the image's pool with Debian's packages. The build stops when the release cannot be taken or does not have that checksum, so that no image is written without the tool by mistake.
 
 The package has Debian's name for the tool, so the setup installs it as it would Debian's. It holds the program alone, in `/usr/bin`: no manual page and no shell completions. Its version is `0~tare` followed by the maker's own, for example `0~tare1.28.1`, which is below any version that Debian gives. Once testing has the tool again, an ordinary upgrade installs Debian's package in its place, and nothing of the other is left. Until then the tool stays at the version the image had.
+
+#### Debian's package from another place
+
+rustup and Document Scanner have no such release. The build looks for Debian's own package in these places, in this order, and takes the first one that installs on testing:
+
+1. Debian unstable, which most often still has a package that testing lost.
+2. Testing as it was 7, 30, 90 and 180 days ago, from [Debian's snapshots](https://snapshot.debian.org), which keep every package Debian ever had.
+
+A second apt reads these places, with settings and lists of its own. It downloads the package and checks it against the place's list, which Debian's archive key signed. The image's apt then tries the package on an empty system with testing's packages. One that asks for a library testing does not have is passed over, and the next place is asked. The package that fits goes to the pool, and what it depends on comes from testing with the rest of the system.
+
+Nothing else is taken from those places, and the new system does not have them among its sources. The package is Debian's, with Debian's version, so an upgrade replaces it once testing has a newer one.
+
+#### What this does not cover
 
 This is for installs from the image. An [install from the network](../README.md#install-from-the-network) takes its packages from Debian's mirror, and [leaves out](desktop-setup.md) a tool that testing does not have.
 
