@@ -1,3 +1,6 @@
 # Written by Tare (tare-desktop-settings): the defaults of every user, whose own settings win.
 [org/gnome/shell]
-enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os']
+enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']
+
+[org/gnome/shell/extensions/coverflowalttab]
+switcher-looping-method='Carousel'

@@ -121,7 +121,9 @@ apt_install() {
 # apt_install_optional PACKAGE...: the tools the system works without. Debian takes a package out of testing while
 # it has a serious bug, and apt installs nothing of an install that names a package it does not have. So each is
 # installed only where apt has a version of it. The others are left out, each with a notice, and left_out names
-# them for the step's own message. The image is built the same way (optional_packages in build-debian-iso.sh).
+# them for the step's own message. The image is built from the same list (optional_packages in build-debian-iso.sh),
+# and has a maker's release or Debian's package from elsewhere where testing has none: apt then has a version, from
+# the image.
 apt_install_optional() {
 	local package candidate there=()
 	left_out=()
@@ -289,14 +291,16 @@ add_remote() {
 # are the same on every computer are its files, and its script makes the others of what is installed here (the dock's
 # apps, Tare's icons as GNOME's defaults, LibreOffice's launcher, the accent rules of GTK 3 apps). dpkg runs that
 # script too, each time one of them changes, and without ever failing. Here it runs once more, last and strict: a
-# part it cannot make fails this step. The setup's own part is gtk.css for the accounts that are there.
+# part it cannot make fails this step. The setup's own part is gtk.css and the two extensions of
+# other projects for the accounts that are there.
 step_settings() {
 	local script=$root/usr/libexec/tare/desktop-settings
 	[[ -x $script ]] || fail 'The package tare-desktop-settings is not installed'
 	write_window_buttons
 	# It names each part that it could not make. DPKG_ROOT is where it works: empty on a real system.
 	DPKG_ROOT=$root "$script" --strict || fail 'The settings of this computer could not all be made'
-	ok "Window buttons for the accounts that are there, and the desktop's settings from tare-desktop-settings"
+	write_extensions || fail 'Tiling Assistant and Coverflow Alt-Tab could not be put in every account'
+	ok "Window buttons, Tiling Assistant and Coverflow Alt-Tab for the accounts that are there, and the desktop's settings from tare-desktop-settings"
 }
 
 # Minimize, maximize and close, set close together in GTK 4 apps. gtk.css is a file of each account, which GTK 4
@@ -321,6 +325,33 @@ write_window_buttons() {
 		cp -- "$root/etc/skel/$css" "$home/$css"
 		((EUID != 0)) || chown "$uid:$gid" "$home/$css"
 	done <"$root/etc/passwd"
+}
+
+# Tiling Assistant and Coverflow Alt-Tab, extensions that GNOME updates by itself only where they are in an account's
+# home. The package has them where a new account's home is copied from, and from there each goes into the home of each
+# person's account that is there already and does not have it, whatever version it has. As gtk.css they are put there
+# once, here, and nobody gets one that was taken away for new accounts. They are copied as the account and not as root,
+# so the files are the account's own, and a link in its home leads root nowhere. A copy that stops halfway is taken
+# away again: GNOME would take it for the extension, and the next run for one that is there.
+write_extensions() {
+	local folder=.local/share/gnome-shell/extensions extension uid gid home as bad=0
+	while IFS=: read -r _ _ uid gid _ home _; do
+		[[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 60000 ]] || continue
+		home=$root$home
+		[[ $home == /?* && -d $home ]] || continue
+		as=()
+		((EUID != 0)) || as=(setpriv --reuid "$uid" --regid "$gid" --clear-groups)
+		for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com; do
+			extension=$folder/$extension
+			[[ -d $root/etc/skel/$extension && ! -e $home/$extension && ! -L $home/$extension ]] || continue
+			if ! "${as[@]}" mkdir -p -- "$home/$folder" ||
+				! "${as[@]}" cp -R -- "$root/etc/skel/$extension" "$home/$extension"; then
+				"${as[@]}" rm -rf -- "${home:?}/$extension"
+				bad=1
+			fi
+		done
+	done <"$root/etc/passwd"
+	return "$bad"
 }
 
 # ---------- The steps ----------

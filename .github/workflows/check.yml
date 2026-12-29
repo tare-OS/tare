@@ -26,9 +26,9 @@ jobs:
     steps:
       # First, since the checkout needs git to be a clone, whose date the packages take. The tests build Tare's packages,
       # from stand-ins for the dock, the top bar, the theme and the store that they zip themselves, sign and read their
-      # apt repository, and read GNOME's settings with GLib's and dconf's tools. build-essential is for the store's
-      # stand-in: packages/store.sh asks dpkg-checkbuilddeps what is missing, which always counts build-essential,
-      # and --no-install-recommends leaves it out of dpkg-dev.
+      # apt repository, and read GNOME's settings with GLib's and dconf's tools. build-essential is for the stand-ins
+      # of the store and the icon service: packages/store.sh and packages/icons.sh ask dpkg-checkbuilddeps what is
+      # missing, which always counts build-essential, and --no-install-recommends leaves it out of dpkg-dev.
       - name: Install the package tools
         run: |
           apt-get update -q
@@ -68,15 +68,16 @@ jobs:
       - name: Check them with lintian
         run: lintian --fail-on error "$RUNNER_TEMP"/packages/*.deb
 
-  # Tare Store's package, compiled in Debian testing from the pinned release, and checked with lintian there.
+  # The packages of Tare Store and of the icon service, compiled in Debian testing from the pinned releases, and checked
+  # with lintian there.
   store:
     name: Tare Store
     uses: ./.github/workflows/store.yml
     with:
       version: 0.1.0~check
 
-  # A release takes the latest dock, top bar, theme and store: its pull request, which comes from a branch dev/v, does
-  # not pass while packages/sources.conf pins an older release of one. make pins writes the four, and the push of that
+  # A release takes the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store: its pull request,
+  # which comes from a branch dev/v, does not pass while packages/sources.conf pins an older release of one. make pins writes them, and the push of that
   # starts this again. The token is for GitHub to answer a runner, whose address many share, and can only read.
   pins:
     name: Latest dock, top bar, theme and store

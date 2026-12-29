@@ -38,8 +38,8 @@
 #
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
-#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh and
-#   packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
+#   packages/icons.sh and packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -57,7 +57,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -213,6 +213,7 @@ tree_packages() {
 		built_packages=$work/packages
 		# Each says itself what is wrong.
 		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
 		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
 	fi
 	mkdir -p "$1"
@@ -747,15 +748,19 @@ installed_checks() {
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
-	# Tare's dock and top bar, which are packages: the only two extensions that are on, each with its settings schema
-	# compiled, and none left where the setup used to download them to. And the folder icons, which Tare Theme's package
-	# makes from Adwaita's.
+	# Tare's dock and top bar, which are packages, Tiling Assistant and Coverflow Alt-Tab: the only four extensions that are on,
+	# each with its settings schema compiled, and none left where the setup used to download them to. And the folder icons, which
+	# Tare Theme's package makes from Adwaita's.
 	check 'the extensions that are on' \
-		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" \
+		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']\" ]" \
 		"$as_user org.gnome.shell enabled-extensions"
 	check "the extensions' settings schemas" \
 		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
 		'ls -l /usr/share/gnome-shell/extensions/*/schemas /usr/local/share/gnome-shell 2>&1'
+	# Tiling Assistant and Coverflow Alt-Tab are the first account's own, whole: GNOME updates them only there.
+	check "the first account's own extensions" \
+		"cd ~$user/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
+		"ls -lR ~$user/.local/share/gnome-shell/extensions 2>&1 | head -n 20"
 	check 'the folder icons' '[ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' \
 		'ls -l /usr/share/icons/Tare-yellow/scalable/places 2>&1 | head -n 5'
 	check "GTK 3's accent rules" '[ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' \
@@ -764,6 +769,9 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' \
 		'systemctl --global is-enabled gtk3-theme-auto.service'
+	# shellcheck disable=SC2016
+	check 'the icon service' '[ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' \
+		'systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service'
 	[[ $firmware != bios ]] || return 0
 	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
 	# that keeps its copy in the path for removable disks, which the move goes by.

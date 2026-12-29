@@ -6,7 +6,7 @@
 # Tare's packages, in the order the installer's scripts name them. The tests of the packages themselves, and what
 # builds them here (build_packages), are in tests/packages.sh.
 readonly tare_package_names=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
-	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 
 # Tare's own names, in every file: no other project is named. And a clean system: what the installer image carries and
 # sets up has none of the programs that are not Tare's. The words are in pieces, so that this test does not find itself.
@@ -609,15 +609,15 @@ EOF
 	# by bash.
 	grep -Fqx install.sh "$root/log"
 	grep -Fqx "setup: bash $root/fs/tmp/tare-install.sh" "$root/log"
-	# Before it, Tare's eight packages are installed from their files, with one run of apt, which takes what they depend
+	# Before it, Tare's nine packages are installed from their files, with one run of apt, which takes what they depend
 	# on from the sources the installer left: no list is updated first, so no address is tried.
 	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$(printf "$packages/%s.deb " "${tare_package_names[@]}" | sed 's/ $//')" "$root/log"
 	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
-	# They are the same eight, in the same order, in the four places that name them: here, in the hook that fetches
+	# They are the same nine, in the same order, in the four places that name them: here, in the hook that fetches
 	# them where the disc has none, in the image's build, and in the install test, for the tree's.
 	name=$(sed -n 's/^install_packages \(tare-.*\)$/\1/p' installers/debian-late.sh)
 	[[ $name == "${tare_package_names[*]}" ]]
-	((${#tare_package_names[@]} == 8))
+	((${#tare_package_names[@]} == 9))
 	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/install-test.sh) == "$name" ]]
@@ -867,12 +867,12 @@ EOF
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
 	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
-	# on the network is one that cannot be reached. apt takes all that the eight packages depend on from the disc,
+	# on the network is one that cannot be reached. apt takes all that the nine packages depend on from the disc,
 	# the packages from their files, and asks for nothing else. This computer's own apt settings play no part: apt
 	# would read /etc/apt/apt.conf and apt.conf.d after the test's file, and run the programs they name.
 	mkdir -p "$root/disc" "$root/apt/lists/partial" "$root/apt/cache/archives/partial"
 	for name in plymouth plymouth-themes dconf-gsettings-backend dconf-cli libglib2.0-bin gnome-themes-extra gnome-shell \
-		packagekit flatpak fwupd; do
+		packagekit flatpak fwupd libcairo2 librsvg2-2; do
 		mkdir -p "$root/disc/$name/DEBIAN"
 		printf '%s\n' "Package: $name" 'Version: 51' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
 			"Description: stands in for $name" >"$root/disc/$name/DEBIAN/control"
@@ -908,11 +908,11 @@ EOF
 		env APT_CONFIG="$root/apt/apt.conf" LC_ALL=C sh "$root/late.sh" 2>"$root/err"
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s_51_all.deb\n' dconf-cli dconf-gsettings-backend flatpak fwupd gnome-shell gnome-themes-extra \
-		libglib2.0-bin packagekit plymouth-themes plymouth) \
+		libcairo2 libglib2.0-bin librsvg2-2 packagekit plymouth-themes plymouth) \
 		<(find "$root/apt/cache/archives" -name '*.deb' -printf '%f\n' | LC_ALL=C sort)
-	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 10 ]]
-	[[ $(grep -c "^Get:[0-9]* $packages/[a-z-]*tare-" "$root/apt.log") == 8 ]]
-	[[ $(grep -c '^Get:' "$root/apt.log") == 18 ]]
+	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 12 ]]
+	[[ $(grep -c "^Get:[0-9]* $packages/[a-z-]*tare-" "$root/apt.log") == 9 ]]
+	[[ $(grep -c '^Get:' "$root/apt.log") == 21 ]]
 	if grep -Eq '^(Ign|Err|Hit|[EW]):|https?:' "$root/apt.log"; then
 		return 1
 	fi
@@ -930,13 +930,27 @@ EOF
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
 	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle
-	local built asked settings
+	local built asked settings deb version
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
 case ${0##*/} in
-curl) cp "$MOCK_CD/${!###*/}" "${@: -2:1}" 2>/dev/null ;;
+curl)
+	case ${!#} in
+	# GitHub's word on a project's latest release: the file of the project's name. The call is in the log, with the
+	# header it was given on its input.
+	https://api.github.com/repos/*/releases/latest)
+		project=${!#}
+		project=${project#https://api.github.com/repos/}
+		project=${project%/releases/latest}
+		printf 'curl %s\n' "$*" >>"$MOCK_LOG"
+		[[ " $* " != *' -H @- '* ]] || sed 's/^/curl header: /' >>"$MOCK_LOG"
+		cp "$MOCK_CD/${project//\//_}.json" "${@: -2:1}" 2>/dev/null
+		;;
+	*) cp "$MOCK_CD/${!###*/}" "${@: -2:1}" 2>/dev/null ;;
+	esac
+	;;
 gpg)
 	case $* in
 	*--import*) ;;
@@ -962,7 +976,38 @@ apt-get | apt-cache)
 			exit 100
 		done
 	fi
+	# A second apt, whose settings are in a folder named elsewhere, reads one other place of Debian's at a time:
+	# unstable, or testing as it was so many days ago, from Debian's snapshots. MOCK_ELSEWHERE says what each has, a
+	# word for each: PLACE:PACKAGE:VERSION, where PLACE is unstable or the number of days. Its source is in the log.
+	if [[ $APT_CONFIG == */elsewhere/* ]]; then
+		sources=$(sed -n 's/^Dir::Etc::SourceParts "\(.*\)";$/\1/p' "$APT_CONFIG")
+		case $* in
+		update*)
+			sed 's/^/elsewhere: /' "$sources"/*.sources >>"$MOCK_LOG"
+			place=$(sed -n 's/^Suites: unstable$/unstable/p; s#^URIs: https://snapshot.debian.org/archive/debian/##p' "$sources"/*.sources)
+			for days in 7 30 90 180; do
+				[[ $(date -u -d "-$days days" +%Y%m%dT000000Z) != "$place" ]] || place=$days
+			done
+			echo "$place" >"$lists/place"
+			;;
+		policy* | download*)
+			version=$(tr ' ' '\n' <<<"${MOCK_ELSEWHERE:-}" | sed -n "s/^$(<"$lists/place"):${!#}://p")
+			[[ -n $version ]] || exit 0
+			if [[ $1 == policy ]]; then
+				printf '%s\n' "${!#}:" '  Installed: (none)' "  Candidate: $version"
+			else
+				echo "package ${!#}_${version}_amd64.deb" >"${!#}_${version}_amd64.deb"
+			fi
+			;;
+		esac
+		exit 0
+	fi
 	case $* in
+	# A trial install of a package's file on an empty system with testing's packages: what it depends on is there,
+	# but for the files MOCK_UNFIT names.
+	'-s -qq -y install '*)
+		[[ " ${MOCK_UNFIT:-} " != *" ${!###*/} "* ]] || exit 100
+		;;
 	update*)
 		# The build's settings for apt, kept for the test to read as apt does.
 		cp "$APT_CONFIG" "$MOCK_OUT.apt.conf"
@@ -1173,7 +1218,7 @@ EOF
 		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
-	# Tare's own packages are given to it, built: all eight. The build is of a copy of this tree, whose packages are
+	# Tare's own packages are given to it, built: all nine. The build is of a copy of this tree, whose packages are
 	# made from the stand-ins, as those are.
 	build_packages
 	mkdir "$root/tree"
@@ -1225,12 +1270,12 @@ EOF
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
@@ -1405,7 +1450,7 @@ EOF
 	# What that needs is asked for as packages/build.sh asks, and before anything is downloaded. Here the tools are
 	# the stand-ins and what the script itself runs first.
 	mkdir "$root/tools"
-	for file in env bash dirname mktemp rm cpio gzip md5sum sha256sum jq; do
+	for file in env bash dirname mktemp rm cpio gzip md5sum sha256sum tar jq; do
 		ln -s "$(type -P "$file")" "$root/tools/$file"
 	done
 	if output=$(MOCK_SIG=good "${built[@]/#PATH=*/PATH=$root/bin:$root/tools}" 2>&1); then
@@ -1436,19 +1481,137 @@ EOF
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
-	# The tools the setup can do without are left out when Debian testing does not have them, two of them here: the
-	# build names each as it finds out and again at its end, asks apt for the other packages alone, and writes the
-	# image.
-	rm "$root/out.iso"
+	# Tiling Assistant and Coverflow Alt-Tab are other projects', which GNOME updates in each account: where one does not
+	# list that GNOME Shell, here the first, the image is built, and the build says so. It says nothing of one that does.
+	packages_for_shells '["46", "51"]' "$root/older-tiling" '["49", "50"]'
+	MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/older-tiling}" >/dev/null 2>"$root/notices"
+	grep -Fqx "build-debian-iso: tiling-assistant@leleat-on-github is not for GNOME Shell 51, which Debian testing has: it lists 49 50. It stays off until GNOME finds an update of it." "$root/notices"
+	[[ $(grep -Fc 'is not for GNOME Shell' "$root/notices") == 1 ]]
+	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
+	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
+	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
+	# each as a package of Debian's name. rustup has no such release and is left out. The build names each as it
+	# finds out and again at its end, asks apt for the other packages alone, and writes the image.
+	echo 'shfmt, the program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
+	mkdir -p "$root/starship/doc"
+	echo 'starship, the program' >"$root/starship/starship"
+	chmod +x "$root/starship/starship"
+	echo 'starship, its manual' >"$root/starship/doc/starship"
+	tar -C "$root/starship" -czf "$root/cd/starship-x86_64-unknown-linux-musl.tar.gz" starship doc
+	# maker_release PROJECT TAG FILE: GitHub's word on that release, with the file among others.
+	maker_release() {
+		jq -n --arg tag "$2" --arg file "$3" --arg sum "sha256:$(sha256sum <"$root/cd/$3" | cut -d' ' -f1)" \
+			--arg address "https://github.com/$1/releases/download/$2/$3" '{tag_name: $tag, assets: [
+				{name: "source.zip", browser_download_url: ($address + ".zip"), digest: "sha256:0"},
+				{name: $file, browser_download_url: $address, digest: $sum},
+				{name: ($file + ".sha256"), browser_download_url: ($address + ".sha256"), digest: "sha256:1"}]}' \
+			>"$root/cd/${1//\//_}.json"
+	}
+	maker_release mvdan/sh v3.15.0 shfmt_v3.15.0_linux_amd64
+	maker_release starship/starship v1.28.1 starship-x86_64-unknown-linux-musl.tar.gz
+	rm -r "$root/out.iso" "$out"
 	: >"$root/log"
-	MOCK_SIG=good MOCK_GONE='shfmt starship' "${build[@]}" >/dev/null 2>"$root/notices"
-	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
-		shfmt starship shfmt starship) <(grep -F 'does not have' "$root/notices")
-	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
-		shfmt starship) <(tail -n 2 "$root/notices")
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck rustup fastfetch simple-scan$' "$root/log"
-	if grep -Eq '^apt-get .* install .* (starship|shfmt)( |$)' "$root/log"; then return 1; fi
+	MOCK_SIG=good MOCK_GONE='shfmt starship rustup' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
+	diff -u <(for _ in 1 2; do
+		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
+			shfmt "the image has its maker's release, 3.15.0, in its place." \
+			starship "the image has its maker's release, 1.28.1, in its place." \
+			rustup 'the image is built without it.'
+	done) <(grep -F 'does not have' "$root/notices")
+	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 3) <(tail -n 3 "$root/notices")
+	if grep -F 'is not for GNOME Shell' "$root/notices"; then return 1; fi
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd libcairo2 librsvg2-2 packagekit jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
+	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
+	# Each of the two is a package of Debian's name, with the program in /usr/bin and nothing else of the release, in
+	# the pool, its list and md5sum.txt. Its version is below any that Debian gives: once Debian testing has the
+	# tool again, an upgrade puts Debian's package in its place.
+	for name in shfmt starship; do
+		deb=$(find "$out/pool/main/s/$name" -name '*.deb')
+		version=$(dpkg-deb -f "$deb" Version)
+		[[ $deb == "$out/pool/main/s/$name/${name}_${version}_amd64.deb" ]]
+		[[ $(dpkg-deb -f "$deb" Package Architecture | xargs) == "Package: $name Architecture: amd64" ]]
+		dpkg --compare-versions "$version" lt 0.0.1-1
+		[[ $(dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/bin/$name") == "$name, the program" ]]
+		diff -u <(printf '%s\n' "-rwxr-xr-x root/root ./usr/bin/$name") \
+			<(dpkg-deb --fsys-tarfile "$deb" | tar -tv | awk '$1 !~ /^d/ {print $1, $2, $NF}')
+		grep -Fqx "$name $version" "$out/tare/pool"
+		grep -Fqx "$(md5sum <"$deb" | cut -d' ' -f1)  ./${deb#"$out/"}" "$out/md5sum.txt"
+	done
+	[[ $(dpkg-deb -f "$out/pool/main/s/shfmt/shfmt_0~tare3.15.0_amd64.deb" Version) == '0~tare3.15.0' ]]
+	[[ -s $out/pool/main/s/starship/starship_0~tare1.28.1_amd64.deb && ! -e $out/pool/main/r/rustup ]]
+	# GitHub is asked without a token where the build has none, as above, where GH_TOKEN was empty, and with GH_TOKEN
+	# where it has: on curl's input, since an argument is for every user of the computer to read. The download of the
+	# file itself gets none.
+	diff -u <(printf 'curl -fsS --proto =https --retry 3 -H Accept: application/vnd.github+json -o %s https://api.github.com/repos/%s/releases/latest\n' \
+		RELEASE mvdan/sh RELEASE starship/starship) <(grep '^curl ' "$root/log" | sed 's# -o [^ ]* # -o RELEASE #')
+	: >"$root/log"
+	MOCK_SIG=good MOCK_GONE=shfmt GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1
+	grep -Fqx 'curl header: Authorization: Bearer the-token' "$root/log"
+	[[ $(grep -c 'the-token' "$root/log") == 1 && $(grep -c '^curl .* -H @- ' "$root/log") == 1 ]]
+	# It stops, and writes no image, where the file is not the one GitHub gives the SHA-256 of, where the release's
+	# tag is no version, and where GitHub does not answer for the project.
+	rm "$root/out.iso"
+	echo 'another program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *'shfmt_v3.15.0_linux_amd64 of mvdan/sh does not have the SHA-256 that GitHub gives for it.'* ]]; then
+		return 1
+	fi
+	maker_release mvdan/sh latest shfmt_v3.15.0_linux_amd64
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *"The latest release of mvdan/sh has the tag 'latest', which is not a version."* ]]; then
+		return 1
+	fi
+	rm "$root/cd/mvdan_sh.json"
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *'Unable to read the latest release of mvdan/sh, for shfmt, which Debian testing does not have now.'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	unset -f maker_release
+	# rustup and Document Scanner have no such release. Where Debian testing has neither, the image gets Debian's own
+	# package of each from another place of Debian's, the first that has one which installs on testing: unstable,
+	# then testing as it was 7, 30, 90 and 180 days ago, from Debian's snapshots. Here unstable has both, and its
+	# rustup asks for what testing does not have; testing had a rustup that does not 30 days ago, and not 7.
+	rm -r "$out"
+	: >"$root/log"
+	MOCK_SIG=good MOCK_GONE='rustup simple-scan' MOCK_UNFIT=rustup_1.28.0-1_amd64.deb \
+		MOCK_ELSEWHERE='unstable:simple-scan:50.0-3 unstable:rustup:1.28.0-1 30:rustup:1.27.1-7' \
+		"${build[@]}" >/dev/null 2>"$root/notices"
+	diff -u <(for _ in 1 2; do
+		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
+			rustup "the image has Debian's 1.27.1-7 in its place, from testing as it was 30 days ago." \
+			simple-scan "the image has Debian's 50.0-3 in its place, from unstable."
+	done) <(grep -F 'does not have' "$root/notices")
+	# Each place is a source of the second apt alone, signed by Debian's keyring: for rustup unstable and then two
+	# snapshots, which are older than their signatures are valid for, and for Document Scanner unstable.
+	diff -u <(printf 'elsewhere: %s\n' unstable SNAPSHOT SNAPSHOT unstable) \
+		<(sed -n -E 's#^(elsewhere: )Suites: (unstable)$#\1\2#p; s#^(elsewhere: )URIs: https://snapshot\.debian\.org/archive/debian/[0-9]{8}T000000Z$#\1SNAPSHOT#p' "$root/log")
+	[[ $(grep -c '^elsewhere: Check-Valid-Until: no$' "$root/log") == 2 ]]
+	[[ $(grep -c "^elsewhere: Signed-By: $root/debian-archive-keyring.gpg\$" "$root/log") == 4 ]]
+	[[ $(grep -c '^elsewhere: Suites: testing$' "$root/log") == 2 ]]
+	# Each package found is tried on testing, and the system's set names the two that fit by their files, so that
+	# what they depend on comes with the set.
+	diff -u <(printf 'apt-get -s -qq -y install FOLDER/%s\n' rustup_1.28.0-1_amd64.deb rustup_1.27.1-7_amd64.deb \
+		simple-scan_50.0-3_amd64.deb) <(grep '^apt-get -s -qq ' "$root/log" | sed 's# /[^ ]*/# FOLDER/#')
+	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb$' "$root/log"
+	# They are in the pool where Debian's mirror has them, in its list and in md5sum.txt; the rustup that did not fit
+	# is nowhere on the image.
+	[[ $(<"$out/pool/main/r/rustup/rustup_1.27.1-7_amd64.deb") == 'package rustup_1.27.1-7_amd64.deb' ]]
+	[[ $(<"$out/pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb") == 'package simple-scan_50.0-3_amd64.deb' ]]
+	[[ -z $(find "$out" -name 'rustup_1.28.0*') ]]
+	grep -Fqx 'rustup 1.27.1-7' "$out/tare/pool"
+	grep -Fqx 'simple-scan 50.0-3' "$out/tare/pool"
+	grep -Fqx "$(md5sum <"$out/pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb" | cut -d' ' -f1)  ./pool/main/s/simple-scan/simple-scan_50.0-3_amd64.deb" "$out/md5sum.txt"
+	# Where no place has one that fits, rustup is left out, as above. Not Document Scanner: the build stops, and
+	# writes no image without it.
+	rm "$root/out.iso"
+	if output=$(MOCK_SIG=good MOCK_GONE=simple-scan MOCK_ELSEWHERE=unstable:simple-scan:50.0-3 \
+		MOCK_UNFIT=simple-scan_50.0-3_amd64.deb "${build[@]}" 2>&1) ||
+		[[ $output != *'Debian testing does not have simple-scan now, and neither unstable nor testing as it was 7, 30, 90 or 180 days ago has one that installs on it. The image is not built without it.'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
@@ -1534,6 +1697,11 @@ EOF
 	fi
 	[[ ! -e $root/out.iso ]]
 	unset -f grub_menu
+	# The two workflows that build the image give that step the job's token, for GitHub's API.
+	for file in release image; do
+		grep -A 2 -Fx '      - name: Build the image' ".github/workflows/$file.yml" |
+			grep -Fqx "          GH_TOKEN: \${{ github.token }}"
+	done
 	# make iso builds Tare's packages first, and gives the image those. The cache is the Makefile's own folder here,
 	# also under make iso CACHE=DIR, which runs these tests with CACHE in their environment: test takes it out.
 	output=$(make -n iso)
@@ -1869,7 +2037,7 @@ EOF
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
 	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, the
 	# settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
-	# library, all eight packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
+	# library, all nine packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
 	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 6 '^guest \. /etc/os-release && \[') <<'EOF'
@@ -1886,27 +2054,30 @@ EOF
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest uris=$(for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.$key; done | tr -d "'"'"'" | sort -u) && [ -n "$uris" ] && for uri in $uris; do runuser -u tare -- gjs -c "const p = imports.gi.GdkPixbuf.Pixbuf.new_from_file(ARGV[0]); print(ARGV[0], p.get_width(), p.get_height())" "${uri#file://}" || exit 1; done' "$root/log"
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 8 ]' "$root/log"
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 9 ]' "$root/log"
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
 	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
-	# The dock and the top bar are the two extensions that are on, each from its package, and the folders have Tare's
-	# icons, which Tare Theme's package made.
-	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os']\" ]" "$root/log"
+	# The dock and the top bar, each from its package, and Tiling Assistant and Coverflow Alt-Tab, of which the first account has its own copies, are
+	# the extensions that are on, and the folders have Tare's icons, which Tare Theme's package made.
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']\" ]" "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' "$root/log"
+	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && ' "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' "$root/log"
 	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' "$root/log"
 	if grep -q 'efibootmgr\|debconf-show\|/boot/efi' "$root/log"; then return 1; fi
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the twenty-one checks has its name, its command and what that ended with, and the command that
+	# were. Each of the twenty-three checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -1916,8 +2087,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 24 && $(grep -c '^\$ ' "$out/bios-checks.log") == 47 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 47 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 26 && $(grep -c '^\$ ' "$out/bios-checks.log") == 51 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 51 ]]
 	# VS Code's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
@@ -2010,7 +2181,7 @@ EOF
 	for name in "${tare_package_names[@]}"; do
 		cmp -s "$test_dir/packages/${name}"_*.deb "$root/added/install-test/packages/$name.deb"
 	done
-	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 11 ]]
+	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 12 ]]
 	if grep -Fq "building Tare's packages" <<<"$output"; then return 1; fi
 	# With UEFI the new system is also asked where GRUB is: its folder under Tare's name without Debian's, the
 	# firmware's entry it started from, and GRUB's answer on its copy for removable disks. What it found of the
@@ -2045,13 +2216,13 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 27 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 29 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
 	grep -Fqx '$ cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg' "$out/uefi-grub.log"
 	if grep -q 'SecureBoot\|^guest restart' "$root/log"; then return 1; fi
-	# A folder of packages without one of the eight is refused, before anything starts.
+	# A folder of packages without one of the nine is refused, before anything starts.
 	mkdir "$root/few"
 	cp "$test_dir/packages"/tare-release_*.deb "$root/few/"
 	: >"$root/log"
@@ -2147,7 +2318,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 24 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 26 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

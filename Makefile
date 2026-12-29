@@ -43,8 +43,8 @@ test: ## Run every test
 
 # What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
 # the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
-# machine's saved states) to start it. What the build of Tare Store needs is no list here: the store's own packaging
-# names it, in the release that packages/sources.conf pins, and apt reads it there. Debian testing alone has all of it.
+# machine's saved states) to start it. What the builds of Tare Store and the icon service need is no list here: the
+# packaging of each names it, and apt reads it there. Debian testing alone has all of it.
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
 	build-essential debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
 
@@ -59,6 +59,12 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 	else \
 		echo ' What the build of Tare Store needs is not installed: make packages builds the store on Debian testing alone.' >&2; \
 	fi; \
+	if $(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/icons.sh unpack "$$dir/icons" && \
+		sudo apt-get build-dep -y --no-install-recommends "$$dir/icons"; then \
+		echo ' $(ok) setup: what the build of the icon service needs'; \
+	else \
+		echo ' What the build of the icon service needs is not installed: make packages builds it on Debian testing alone.' >&2; \
+	fi; \
 	rm -rf -- "$$dir"
 	@[ -w /dev/kvm ] || echo ' /dev/kvm is not yours to use: make boot-test will emulate the processor, which is slow. Add yourself to the kvm group and log in again.'
 
@@ -66,19 +72,20 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 TARE_VERSION ?= 0~dev
 
 # The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
-# top bar, the theme and the store that four of the packages are made from; make iso CACHE= has none.
+# top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the store that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
 packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/store.sh '$(TARE_VERSION)' dist/packages
+	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/icons.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
-# A release takes the latest of the four: the Check workflow stops its pull request at an older pin. Needs a network.
-pins: ## Pin the latest dock, top bar, theme and store in packages/sources.conf
+# A release takes the latest of the six: the Check workflow stops its pull request at an older pin. Needs a network.
+pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store in packages/sources.conf
 	@packages/pins.sh
-	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, theme and store'
+	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store'
 
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
 iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso

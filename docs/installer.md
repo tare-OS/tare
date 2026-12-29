@@ -57,18 +57,18 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's eight packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
+`debian-late.sh` installs [Tare's nine packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
 
-The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the eight from beside the answers.
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the nine from beside the answers.
 
-All eight are installed, or none. They are left out when:
+All nine are installed, or none. They are left out when:
 
-- One of the eight is missing, or is damaged and cannot be read to its end.
+- One of the nine is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
 The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme and Tare Store. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
-To add them later, download the eight `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the nine `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 
 ### VS Code
 
@@ -91,12 +91,45 @@ Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its i
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
-- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. A tool that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) is left out when testing does not have it on the day of the build: the build names it, and the image is made without it.
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
-- **Tare's packages**, in `/tare/packages`: the eight that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
+- **Tare's packages**, in `/tare/packages`: the nine that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
+
+### A tool that testing does not have
+
+Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Eight tools that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
+
+| Tool | While testing does not have it |
+|---|---|
+| jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch | The image has its maker's latest release in its place |
+| rustup | The image has Debian's own package from another place of Debian's, or is made without it when no place has one |
+| Document Scanner | The image has Debian's own package from another place of Debian's. When no place has one, the build stops: no image is written without Document Scanner |
+
+#### A maker's release
+
+A maker's release comes from the tool's own project on GitHub. The build downloads the release's file for Linux, checks it against the SHA-256 that GitHub gives for that file, and makes a package of it that goes to the image's pool with Debian's packages. The build stops when the release cannot be taken or does not have that checksum, so that no image is written without the tool by mistake.
+
+The package has Debian's name for the tool, so the setup installs it as it would Debian's. It holds the program alone, in `/usr/bin`: no manual page and no shell completions. Its version is `0~tare` followed by the maker's own, for example `0~tare1.28.1`, which is below any version that Debian gives. Once testing has the tool again, an ordinary upgrade installs Debian's package in its place, and nothing of the other is left. Until then the tool stays at the version the image had.
+
+#### Debian's package from another place
+
+rustup and Document Scanner have no such release. The build looks for Debian's own package in these places, in this order, and takes the first one that installs on testing:
+
+1. Debian unstable, which most often still has a package that testing lost.
+2. Testing as it was 7, 30, 90 and 180 days ago, from [Debian's snapshots](https://snapshot.debian.org), which keep every package Debian ever had.
+
+A second apt reads these places, with settings and lists of its own. It downloads the package and checks it against the place's list, which Debian's archive key signed. The image's apt then tries the package on an empty system with testing's packages. One that asks for a library testing does not have is passed over, and the next place is asked. The package that fits goes to the pool, and what it depends on comes from testing with the rest of the system.
+
+Nothing else is taken from those places, and the new system does not have them among its sources. The package is Debian's, with Debian's version, so an upgrade replaces it once testing has a newer one.
+
+#### What this does not cover
+
+This is for installs from the image. An [install from the network](../README.md#install-from-the-network) takes its packages from Debian's mirror, and [leaves out](desktop-setup.md) a tool that testing does not have.
+
+The build asks GitHub's API which release is the latest. GitHub answers 60 such questions an hour without a token, counted by network address. `GH_TOKEN`, where it is set, goes to the API with each question; the release and image workflows set it.
 
 ### Installing from the image alone
 

@@ -19,15 +19,22 @@
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
-# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh and packages/store.sh write them.
-# Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev: that needs what the two
-# scripts need, and Debian testing for the store.
+# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh, packages/icons.sh and
+# packages/store.sh write them. Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev:
+# that needs what the three scripts need, and Debian testing for the icon service and the store.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
 # Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
 # it used and nothing else, so the image is the one a build without the folder makes.
-# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, apt and dpkg-deb.
+# GH_TOKEN, where it is set, goes to GitHub's API and nowhere else: the build asks it for a maker's release of a tool
+# that Debian testing does not have (maker_releases, below), and GitHub answers an address without a token only 60
+# times an hour. curl reads it from its input: an argument is for every user of the computer to read.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, tar, apt, dpkg-deb and jq.
+# First of all, no trace of the commands, whoever asked for one: it would show the token.
+set +x
+token=${GH_TOKEN:-}
+unset GH_TOKEN
 set -euo pipefail
 
 readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
@@ -54,11 +61,33 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 # What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
 # package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
 # out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
-# install.sh, with the same packages).
+# install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases), or
+# Debian a package of it elsewhere (debian_elsewhere).
 readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
+# Six of them have a maker who releases the program itself on GitHub, as one file or in an archive. Where Debian
+# testing does not have one of the six, the image gets the maker's latest release in its place, as a package of
+# Debian's name (maker_package, below), and the setup installs it as it would Debian's. Each line: the package, the
+# maker's project, a pattern for the one file of a release that is for Linux on amd64, the program's name, and what
+# the program needs of the system. All but fastfetch are static programs, which need nothing.
+readonly maker_releases=(
+	'jq jqlang/jq ^jq-linux-amd64$ jq'
+	'ripgrep BurntSushi/ripgrep -x86_64-unknown-linux-musl[.]tar[.]gz$ rg'
+	'shellcheck koalaman/shellcheck [.]linux[.]x86_64[.]tar[.]gz$ shellcheck'
+	'shfmt mvdan/sh _linux_amd64$ shfmt'
+	'starship starship/starship ^starship-x86_64-unknown-linux-musl[.]tar[.]gz$ starship'
+	'fastfetch fastfetch-cli/fastfetch ^fastfetch-linux-amd64[.]tar[.]gz$ fastfetch libc6 (>= 2.34)'
+)
+# rustup and Document Scanner have no such release. Where Debian testing does not have one of the two, the image
+# gets Debian's own package from another place of Debian's, the first that has one which installs on testing
+# (debian_package, below): unstable, which most often still has a package that testing lost, then testing as it was
+# so many days ago, from Debian's snapshots (snapshot.debian.org), which keep every package Debian ever had.
+readonly debian_elsewhere=(rustup simple-scan)
+readonly snapshot_days=(7 30 90 180)
+# The image is not written without Document Scanner: with none of those places, the build stops.
+readonly never_left_out=(simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -92,7 +121,7 @@ apt_progress() {
 (($# == 1)) || fail "usage: $0 OUTPUT_ISO"
 output=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb jq; do
+for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum tar apt-get apt-cache apt-ftparchive dpkg-deb jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -122,6 +151,7 @@ else
 	packages=$work/packages
 	# Each says itself what is wrong.
 	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
+	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
 	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
@@ -131,12 +161,17 @@ for name in "${tare_packages[@]}"; do
 		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
 	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
 done
-# What Tare Store depends on, for the package pool: PackageKit, Flatpak and fwupd, and the libraries it was compiled
-# against, which its build writes in the package and no list here could follow. Of a choice, the first; whether
-# testing has each in the version asked for is apt's to say, when it works out the pool.
-store_needs=$(dpkg-deb -f "$work/disc/tare/packages/tare-store.deb" Depends) && [[ -n $store_needs ]] ||
-	fail "tare-store.deb does not say what it depends on."
-mapfile -t store_packages < <(tr ',' '\n' <<<"$store_needs" | sed -E 's/^ +//; s/[ (|:].*//' | grep . | LC_ALL=C sort -u)
+# What the two packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare Store,
+# and for it and the icon service the libraries each was compiled against, which its build writes in the package and no
+# list here could follow. Of a choice, the first; whether testing has each in the version asked for is apt's to say,
+# when it works out the pool.
+needed=
+for name in tare-icons tare-store; do
+	needs=$(dpkg-deb -f "$work/disc/tare/packages/$name.deb" Depends) && [[ -n $needs ]] ||
+		fail "$name.deb does not say what it depends on."
+	needed+="$needs,"
+done
+mapfile -t needed_packages < <(tr ',' '\n' <<<"$needed" | sed -E 's/^ +//; s/[ (|:].*//' | grep . | LC_ALL=C sort -u)
 
 download() {
 	local show=-s
@@ -477,26 +512,151 @@ printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: re
 	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
 stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
+# maker_package PACKAGE: the latest release of that tool's maker, as a package in $work/added, and its version in
+# maker_version; 1 for a tool that has no such release. GitHub says which release is the latest, never a prerelease,
+# and gives the SHA-256 of each of its files: the file is downloaded from GitHub and must have that checksum. The
+# package has Debian's name for the tool and the program in /usr/bin, with nothing else of the release: no manual
+# and no completions. Its version, 0~tare with the maker's own after it, is below any version Debian gives, so once
+# Debian testing has the tool again an upgrade installs Debian's package in its place, and nothing of this one is
+# left. A release that cannot be taken stops the build: an image without the tool is not written by mistake.
+maker_package() {
+	local line package project pattern program depends tag version found file address digest folder root
+	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	for line in "${maker_releases[@]}"; do
+		read -r package project pattern program depends <<<"$line"
+		[[ $package != "$1" ]] || break
+		package=
+	done
+	[[ -n $package ]] || return 1
+	folder=$work/makers/$package
+	mkdir -p "$folder/files" "$folder/root/DEBIAN" "$folder/root/usr/bin" "$work/added"
+	# No redirect is followed here: the token is for GitHub's API alone.
+	if [[ -n $token ]]; then
+		printf 'Authorization: Bearer %s\n' "$token" |
+			curl "${arguments[@]}" -H @- -o "$folder/release.json" "https://api.github.com/repos/$project/releases/latest"
+	else
+		curl "${arguments[@]}" -o "$folder/release.json" "https://api.github.com/repos/$project/releases/latest"
+	fi || fail "Unable to read the latest release of $project, for $package, which Debian testing does not have now."
+	tag=$(jq -er '.tag_name' "$folder/release.json" 2>/dev/null) ||
+		fail "Unable to read the latest release of $project, for $package, which Debian testing does not have now."
+	# The tag is the version, after a v or the project's name: v1.28.1, jq-1.8.2.
+	version=${tag#"${tag%%[0-9]*}"}
+	[[ $tag =~ ^[A-Za-z-]*[0-9]+(\.[0-9]+)*$ ]] ||
+		fail "The latest release of $project has the tag '$tag', which is not a version."
+	found=$(jq -r --arg pattern "$pattern" '[.assets[]? | select(.name | test($pattern))] |
+		if length == 1 then .[0] | [.name, .browser_download_url, .digest // ""] | @tsv else empty end' \
+		"$folder/release.json" 2>/dev/null) || found=
+	IFS=$'\t' read -r file address digest <<<"$found" || true
+	[[ $file =~ ^[A-Za-z0-9._+-]+$ && $address == "https://github.com/$project/releases/download/"* ]] ||
+		fail "The release $version of $project does not have one file for Linux on amd64, which $package is made from."
+	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub gives no SHA-256 for $file of $project."
+	curl -fsSL --proto '=https' --retry 3 -o "$folder/$file" "$address" || fail "Unable to download $address."
+	[[ $(sha256sum <"$folder/$file") == "${digest#sha256:}  -" ]] ||
+		fail "$file of $project does not have the SHA-256 that GitHub gives for it."
+	# The program: the file itself, or the one program of that name in the archive.
+	if [[ $file == *.tar.gz ]]; then
+		tar -xzf "$folder/$file" -C "$folder/files" --no-same-owner ||
+			fail "Unable to read $file of $project."
+		mapfile -t found < <(find "$folder/files" -type f -name "$program" -perm -u+x)
+		[[ ${#found[@]} == 1 ]] || fail "$file of $project does not have one program $program."
+		install -m 755 "${found[0]}" "$folder/root/usr/bin/$program"
+	else
+		install -m 755 "$folder/$file" "$folder/root/usr/bin/$program"
+	fi
+	root=$folder/root
+	{
+		printf '%s\n' "Package: $package" "Version: 0~tare$version" 'Architecture: amd64' \
+			"$(grep -m 1 '^Maintainer: ' "$here/../packages/debian/control")" \
+			"Installed-Size: $((($(stat -c %s "$root/usr/bin/$program") + 1023) / 1024))"
+		[[ -z $depends ]] || printf 'Depends: %s\n' "$depends"
+		printf '%s\n' 'Section: utils' 'Priority: optional' "Homepage: https://github.com/$project" \
+			"Description: $program $version, as its maker releases it" \
+			" The program alone, in place of Debian's package $package, which Debian testing did not have when" \
+			" Tare's installer image was built. Its version is below any that Debian gives: once Debian testing" \
+			" has $package again, an upgrade installs Debian's package in its place."
+	} >"$root/DEBIAN/control"
+	dpkg-deb --root-owner-group --build "$root" "$work/added/${package}_0~tare${version}_amd64.deb" >/dev/null ||
+		fail "Unable to make a package of $file of $project."
+	maker_version=$version
+}
+# debian_package PACKAGE: Debian's own package of that tool from another place of Debian's, as a file in $work/added,
+# named in debian_file, with its version in debian_version and the place in debian_place; 1 for a tool that is not
+# taken so, and where no place has one. A second apt reads the places, one at a time, with settings and lists of
+# its own, so that the image's apt never knows a package of theirs but this one: it downloads the package and checks
+# it against the place's list, which Debian's archive key signed. A snapshot's signature is older than it says it is
+# valid for, which is not checked there. The package must then install on an empty system with testing's packages,
+# as the image's apt works it out: unstable's is often built for libraries that testing does not have yet.
+debian_package() {
+	local package=$1 place folder=$work/elsewhere candidate found
+	[[ " ${debian_elsewhere[*]} " == *" $package "* ]] || return 1
+	if [[ ! -e $folder/apt.conf ]]; then
+		mkdir -p "$folder/sources" "$folder/preferences" "$folder/lists/partial" "$folder/cache/archives/partial" \
+			"$work/added"
+		: >"$folder/status"
+		sed "s#\"$apt_dir/#\"$folder/#" "$apt_dir/apt.conf" >"$folder/apt.conf"
+	fi
+	for place in unstable "${snapshot_days[@]}"; do
+		if [[ $place == unstable ]]; then
+			debian_place=unstable
+			printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: unstable' 'Components: main' \
+				"Signed-By: $debian_keyring" >"$folder/sources/debian.sources"
+		else
+			debian_place="testing as it was $place days ago"
+			printf '%s\n' 'Types: deb' \
+				"URIs: https://snapshot.debian.org/archive/debian/$(date -u -d "-$place days" +%Y%m%dT000000Z)" \
+				'Suites: testing' 'Components: main' 'Check-Valid-Until: no' "Signed-By: $debian_keyring" \
+				>"$folder/sources/debian.sources"
+		fi
+		rm -rf "$folder/get"
+		mkdir "$folder/get"
+		# A place that does not answer is one that does not have the package: the next is asked.
+		APT_CONFIG=$folder/apt.conf apt-get update -qq 2>>"$work/apt.log" || continue
+		candidate=$(APT_CONFIG=$folder/apt.conf LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
+		[[ -n $candidate && $candidate != '(none)' ]] || continue
+		(cd "$folder/get" && APT_CONFIG=$folder/apt.conf apt-get download -qq "$package" >/dev/null 2>>"$work/apt.log") || continue
+		mapfile -t found < <(find "$folder/get" -maxdepth 1 -name "${package}_*.deb")
+		[[ ${#found[@]} == 1 ]] || continue
+		apt-get -s -qq -y install "${found[0]}" >/dev/null 2>>"$work/apt.log" || continue
+		# In the pool a package's file has no epoch in its name, which apt writes in the name it downloads to.
+		debian_file=${found[0]##*/}
+		debian_file=$work/added/${debian_file/_*%3a/_}
+		mv -- "${found[0]}" "$debian_file"
+		debian_version=$candidate
+		return 0
+	done
+	return 1
+}
 # Of the packages the setup can do without, the ones that Debian testing has now: apt knows no version to install
-# of the others, and an install that names one of them stops there.
-optional=() left_out=()
+# of the others, and an install that names one of them stops there. Of those others, the ones with a maker's release
+# or with a package of Debian's elsewhere are files for the pool, which the index below lists as it does the rest.
+# Debian's are named to apt by their files, so that what they depend on comes with the system's set. The others are
+# left out, but for the ones the image is not built without.
+optional=() missing=() maker_version='' debian_file='' debian_version='' debian_place=''
 for package in "${optional_packages[@]}"; do
 	candidate=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
 	if [[ -n $candidate && $candidate != '(none)' ]]; then
 		optional+=("$package")
+	elif maker_package "$package"; then
+		missing+=("$package now: the image has its maker's release, $maker_version, in its place.")
+	elif debian_package "$package"; then
+		optional+=("$debian_file")
+		missing+=("$package now: the image has Debian's $debian_version in its place, from $debian_place.")
+	elif [[ " ${never_left_out[*]} " == *" $package "* ]]; then
+		days=$(printf '%s, ' "${snapshot_days[@]::${#snapshot_days[@]}-1}")
+		fail "Debian testing does not have $package now, and neither unstable nor testing as it was ${days%, } or ${snapshot_days[-1]} days ago has one that installs on it. The image is not built without it."
 	else
-		left_out+=("$package")
+		missing+=("$package now: the image is built without it.")
 	fi
 done
 # Said here, and again at the end of the build, where it is not lost among the downloads.
-say_left_out() {
-	((${#left_out[@]})) || return 0
-	printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' "${left_out[@]}" >&2
+say_missing() {
+	((${#missing[@]})) || return 0
+	printf 'build-debian-iso: Debian testing does not have %s\n' "${missing[@]}" >&2
 }
-say_left_out
+say_missing
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
-	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${store_packages[@]}"
+	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${needed_packages[@]}"
 	"${optional[@]}")
 fetch_set "${system_packages[@]}"
 # The languages go in with the system's own set and not apart, so that apt gives them what that set already has
@@ -548,6 +708,14 @@ sort -u "$work/addresses" | while read -r address file _; do
 	esac
 done
 cp "$apt_dir"/lists/packages.mozilla.org_* "$apt_dir"/lists/cli.github.com_* "$disc/tare/apt/lists/"
+# The makers' releases and Debian's packages from elsewhere, where Debian's mirror has the packages of those names.
+for file in "$work"/added/*.deb; do
+	[[ -e $file ]] || continue
+	package=${file##*/}
+	package=${package%%_*}
+	mkdir -p "$disc/pool/main/${package:0:1}/$package"
+	mv -- "$file" "$disc/pool/main/${package:0:1}/$package/"
+done
 # The index: the pool's packages under the image's own label; the installer's own components (udebs), whose index
 # the stable release's folder had, beside them.
 stable=$(sed -n 's#^[0-9a-f]\{32\}  \./dists/\([a-z]*\)/Release$#\1#p' "$work/iso/md5sum.txt")
@@ -587,6 +755,16 @@ for extension in "${extensions[@]}"; do
 		fail "$package.deb has no metadata.json for $extension."
 	grep -Fqx "$shell_version" <<<"$listed" ||
 		fail "$extension is not for GNOME Shell $shell_version, which Debian testing has: it lists $(xargs <<<"$listed"). The image is not built without it."
+done
+# Tiling Assistant and Coverflow Alt-Tab are other projects', and GNOME updates them in each account: the image is built
+# all the same, and GNOME leaves one off until its project has a version for that GNOME Shell.
+for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com; do
+	listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/tare-desktop-settings.deb" |
+		tar -xO "./etc/skel/.local/share/gnome-shell/extensions/$extension/metadata.json" | jq -r '."shell-version"[]') ||
+		fail "tare-desktop-settings.deb has no metadata.json for $extension."
+	grep -Fqx "$shell_version" <<<"$listed" ||
+		printf 'build-debian-iso: %s is not for GNOME Shell %s, which Debian testing has: it lists %s. It stays off until GNOME finds an update of it.\n' \
+			"$extension" "$shell_version" "$(xargs <<<"$listed")" >&2
 done
 
 # md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses
@@ -661,4 +839,4 @@ sizes() {
 		}' - "$index/binary-amd64/Packages" <<<"$largest"
 }
 sizes | tee "${output%.iso}.sizes.txt"
-say_left_out
+say_missing

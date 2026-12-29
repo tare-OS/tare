@@ -1,0 +1,26 @@
+Source: tare-icons
+Section: misc
+Priority: optional
+Maintainer: Miguel Mariz <mordilloSan@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+ libcairo2-dev,
+ libglib2.0-dev (>= 2.76),
+ librsvg2-dev (>= 2.52),
+ meson (>= 1.1.0),
+ pkgconf,
+ zlib1g-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/tare-OS/tare-theme
+
+Package: tare-icons
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: tare-theme
+Description: icons of installed apps in the colours of Tare Theme
+ Tare is a GNOME desktop built on Debian testing. Its theme draws the icons of
+ some apps. This package has a service that gives the icons of the others the
+ theme's colours, in each of GNOME's accent colours. It runs for each user, as
+ the session starts and when an app is installed or removed, and writes the
+ icons in the user's own folder of the theme. An app the theme draws, and an
+ icon that the user put there, are left as they are.

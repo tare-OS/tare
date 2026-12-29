@@ -1,16 +1,17 @@
 name: Store
 
-# Tare Store's package, tare-store, compiled from the release that packages/sources.conf pins. Tare's other packages
-# are files that any system packs; this one is a program in C, linked to the libraries of the system that builds it.
-# So it is built apart, in Debian testing, which Tare is made of and the runners' Ubuntu is not. The Check, Image
-# and Release workflows call this one, and the run that called it gets the package as its artifact "store". The job
-# can only read: what it downloads and compiles is the store's source, by the checksum that is pinned.
+# The two packages that are compiled: Tare Store's, tare-store, and the icon service's, tare-icons, each from the
+# release that packages/sources.conf pins. Tare's other packages are files that any system packs; these are programs
+# in C, linked to the libraries of the system that builds them. So they are built apart, in Debian testing, which Tare
+# is made of and the runners' Ubuntu is not. The Check, Image and Release workflows call this one, and the run that
+# called it gets the packages as its artifact "store". The job can only read: what it downloads and compiles is the
+# source of the two, by the checksums that are pinned.
 on:
   workflow_call:
     inputs:
       version:
         description: >-
-          Tare's version for the package, such as 0.1.1 or 0~dev. A release branch, dev/v0.1.1-rc.1, is read as its
+          Tare's version for the packages, such as 0.1.1 or 0~dev. A release branch, dev/v0.1.1-rc.1, is read as its
           version, 0.1.1~rc.1.
         required: true
         type: string
@@ -25,7 +26,7 @@ permissions:
 
 jobs:
   store:
-    name: Compile Tare Store
+    name: Compile Tare Store and the icon service
     runs-on: ubuntu-latest
     container: debian:testing
     timeout-minutes: 30
@@ -46,12 +47,14 @@ jobs:
       # The folder is another user's than the container's root, and git reads no such clone unless told to.
       - name: Let git read the clone
         run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
-      # No list of them here: the store's own packaging names them, and apt reads it from the pinned source.
-      - name: Install what the store's build needs
+      # No list of them here: the packaging of each names them, and apt reads it from the pinned source.
+      - name: Install what the builds need
         run: |
           packages/store.sh unpack "$RUNNER_TEMP/store"
+          packages/icons.sh unpack "$RUNNER_TEMP/icons"
           apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/store"
-      - name: Build the package
+          apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/icons"
+      - name: Build the packages
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -61,13 +64,14 @@ jobs:
             VERSION=${VERSION/-/'~'}
           fi
           packages/store.sh "$VERSION" dist/packages
+          packages/icons.sh "$VERSION" dist/packages
       # As root, which the container's only user is.
-      - name: Check it with lintian
+      - name: Check them with lintian
         run: lintian --allow-root --fail-on error dist/packages/*.deb
-      - name: Keep the package
+      - name: Keep the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: store
-          path: dist/packages/tare-store_*.deb
+          path: dist/packages/*.deb
           if-no-files-found: error
           retention-days: 3

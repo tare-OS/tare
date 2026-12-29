@@ -63,9 +63,10 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar and the theme: each the release that sources.conf pins, by the SHA-256 of its archive. take
-# NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its version, and
-# downloaded only where it is not there. One that is there with another checksum stops the build, and stays as it is.
+# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and the theme: each the release that sources.conf pins, by
+# the SHA-256 of its archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
+# version, and downloaded only where it is not there. One that is there with another checksum stops the build, and
+# stays as it is.
 # shellcheck source=sources.conf
 . "$packages/sources.conf"
 sources=${TARE_SOURCES:-$work/sources}
@@ -86,34 +87,48 @@ take() {
 		fail "$file does not have the SHA-256 checksum that packages/sources.conf pins for $1: it is not used."
 	printf '%s\n' "$file"
 }
-# extension NAME UUID VERSION SHA256: the zip of the release, unpacked as GNOME Shell will find it. The zip must be the
-# extension and the version it is taken for. Its settings schema is compiled here, with the defaults beside it: an
-# extension from a zip gets that from the tool that installs it, and one from a package from nobody.
+# extension NAME UUID VERSION SHA256 ADDRESS: the zip of the release, which is at ADDRESS, unpacked as GNOME Shell will
+# find it. The zip must be the extension and the version it is taken for: its version-name, or its version, a number,
+# where it has no name for it. Its settings schema is compiled here, with the defaults beside it: an extension from a
+# zip gets that from the tool that installs it, and one from a package from nobody.
 extension() {
-	local name=$1 uuid=$2 zip file dir=$source/extensions/$2
+	local name=$1 uuid=$2 zip found dir=$source/extensions/$2
 	command -v unzip >/dev/null || fail 'unzip is required: make setup'
 	command -v jq >/dev/null || fail 'jq is required: make setup'
 	command -v glib-compile-schemas >/dev/null || fail 'libglib2.0-bin is required: make setup'
-	zip=$(take "$name" "$name-$3.zip" "https://github.com/tare-OS/$name/releases/download/v$3/$uuid.zip" "$4")
+	zip=$(take "$name" "$name-$3.zip" "$5" "$4")
 	mkdir -p -- "$dir"
 	unzip -q -- "$zip" -d "$dir" || fail "Unable to unpack $zip."
 	[[ $(jq -r '.uuid' "$dir/metadata.json") == "$uuid" ]] || fail "$zip is not the extension $uuid."
-	[[ $(jq -r '."version-name"' "$dir/metadata.json") == "$3" ]] ||
-		fail "$zip is not version $3 of $uuid: its metadata.json says $(jq -r '."version-name"' "$dir/metadata.json")."
+	found=$(jq -r '."version-name" // .version' "$dir/metadata.json")
+	[[ $found == "$3" ]] || fail "$zip is not version $3 of $uuid: its metadata.json says $found."
 	glib-compile-schemas --strict "$dir/schemas" 2>"$work/schemas.err" || {
 		cat -- "$work/schemas.err" >&2
 		fail "The settings schema of $uuid does not compile."
 	}
 	chmod -R u=rwX,go=rX -- "$dir"
-	# Its licence, and its notice of the other projects' work in it where it has one, go in the package's
-	# /usr/share/doc too, beside the copyright file that names them.
-	[[ -s $dir/LICENSE ]] || fail "$zip has no LICENSE."
+}
+# tare_extension NAME VERSION SHA256: one of Tare's own, which has a package of its name. Its licence, and its notice of
+# the other projects' work in it where it has one, go in the package's /usr/share/doc too, beside the copyright file
+# that names them.
+tare_extension() {
+	local name=$1 uuid=$1@tare-os file dir=$source/extensions/$1@tare-os
+	extension "$name" "$uuid" "$2" "$3" "https://github.com/tare-OS/$name/releases/download/v$2/$uuid.zip"
+	[[ -s $dir/LICENSE ]] || fail "$sources/$name-$2.zip has no LICENSE."
 	for file in LICENSE NOTICE; do
 		[[ ! -e $dir/$file ]] || echo "extensions/$uuid/$file" >>"$source/debian/gnome-shell-extension-$name.docs"
 	done
 }
-extension tare-dock tare-dock@tare-os "$dock_version" "$dock_sha256"
-extension tare-topbar tare-topbar@tare-os "$topbar_version" "$topbar_sha256"
+tare_extension tare-dock "$dock_version" "$dock_sha256"
+tare_extension tare-topbar "$topbar_version" "$topbar_sha256"
+# Tiling Assistant and Coverflow Alt-Tab, which are other projects' and go in tare-desktop-settings, for the homes of new
+# accounts. Their zips have no licence file: debian/copyright names their licences.
+tiling='tiling-assistant@leleat-on-github'
+extension tiling-assistant "$tiling" "$tiling_version" "$tiling_sha256" \
+	"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_version/$tiling.shell-extension.zip"
+coverflow='CoverflowAltTab@palatis.blogspot.com'
+extension coverflow-alt-tab "$coverflow" "$coverflow_version" "$coverflow_sha256" \
+	"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_version/?format=zip"
 # Tare Theme: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
 # release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
 theme=$(take tare-theme "tare-theme-$theme_version.tar.gz" \
