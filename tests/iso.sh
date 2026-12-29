@@ -930,13 +930,27 @@ EOF
 # cdimage.debian.org, gpgv reports the signature MOCK_SIG asks for, and xorriso reads and writes a folder.
 test_debian_iso() {
 	local root="$test_dir/debian-iso" iso build cached output file kernel=6.12.117+deb13-amd64 sum name out subtitle
-	local built asked settings
+	local built asked settings deb version
 	iso="$root/netinst"
 	mkdir -p "$root/bin" "$root/cd" "$iso/install.amd/gtk" "$iso/boot/grub/theme" "$iso/isolinux" "$iso/.disk"
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
 case ${0##*/} in
-curl) cp "$MOCK_CD/${!###*/}" "${@: -2:1}" 2>/dev/null ;;
+curl)
+	case ${!#} in
+	# GitHub's word on a project's latest release: the file of the project's name. The call is in the log, with the
+	# header it was given on its input.
+	https://api.github.com/repos/*/releases/latest)
+		project=${!#}
+		project=${project#https://api.github.com/repos/}
+		project=${project%/releases/latest}
+		printf 'curl %s\n' "$*" >>"$MOCK_LOG"
+		[[ " $* " != *' -H @- '* ]] || sed 's/^/curl header: /' >>"$MOCK_LOG"
+		cp "$MOCK_CD/${project//\//_}.json" "${@: -2:1}" 2>/dev/null
+		;;
+	*) cp "$MOCK_CD/${!###*/}" "${@: -2:1}" 2>/dev/null ;;
+	esac
+	;;
 gpg)
 	case $* in
 	*--import*) ;;
@@ -1405,7 +1419,7 @@ EOF
 	# What that needs is asked for as packages/build.sh asks, and before anything is downloaded. Here the tools are
 	# the stand-ins and what the script itself runs first.
 	mkdir "$root/tools"
-	for file in env bash dirname mktemp rm cpio gzip md5sum sha256sum jq; do
+	for file in env bash dirname mktemp rm cpio gzip md5sum sha256sum tar jq; do
 		ln -s "$(type -P "$file")" "$root/tools/$file"
 	done
 	if output=$(MOCK_SIG=good "${built[@]/#PATH=*/PATH=$root/bin:$root/tools}" 2>&1); then
@@ -1436,19 +1450,87 @@ EOF
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
-	# The tools the setup can do without are left out when Debian testing does not have them, two of them here: the
-	# build names each as it finds out and again at its end, asks apt for the other packages alone, and writes the
-	# image.
-	rm "$root/out.iso"
+	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
+	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
+	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
+	# each as a package of Debian's name. rustup has no such release and is left out. The build names each as it
+	# finds out and again at its end, asks apt for the other packages alone, and writes the image.
+	echo 'shfmt, the program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
+	mkdir -p "$root/starship/doc"
+	echo 'starship, the program' >"$root/starship/starship"
+	chmod +x "$root/starship/starship"
+	echo 'starship, its manual' >"$root/starship/doc/starship"
+	tar -C "$root/starship" -czf "$root/cd/starship-x86_64-unknown-linux-musl.tar.gz" starship doc
+	# maker_release PROJECT TAG FILE: GitHub's word on that release, with the file among others.
+	maker_release() {
+		jq -n --arg tag "$2" --arg file "$3" --arg sum "sha256:$(sha256sum <"$root/cd/$3" | cut -d' ' -f1)" \
+			--arg address "https://github.com/$1/releases/download/$2/$3" '{tag_name: $tag, assets: [
+				{name: "source.zip", browser_download_url: ($address + ".zip"), digest: "sha256:0"},
+				{name: $file, browser_download_url: $address, digest: $sum},
+				{name: ($file + ".sha256"), browser_download_url: ($address + ".sha256"), digest: "sha256:1"}]}' \
+			>"$root/cd/${1//\//_}.json"
+	}
+	maker_release mvdan/sh v3.15.0 shfmt_v3.15.0_linux_amd64
+	maker_release starship/starship v1.28.1 starship-x86_64-unknown-linux-musl.tar.gz
+	rm -r "$root/out.iso" "$out"
 	: >"$root/log"
-	MOCK_SIG=good MOCK_GONE='shfmt starship' "${build[@]}" >/dev/null 2>"$root/notices"
-	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
-		shfmt starship shfmt starship) <(grep -F 'does not have' "$root/notices")
-	diff -u <(printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' \
-		shfmt starship) <(tail -n 2 "$root/notices")
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck rustup fastfetch simple-scan$' "$root/log"
-	if grep -Eq '^apt-get .* install .* (starship|shfmt)( |$)' "$root/log"; then return 1; fi
+	MOCK_SIG=good MOCK_GONE='shfmt starship rustup' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
+	diff -u <(for _ in 1 2; do
+		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
+			shfmt "the image has its maker's release, 3.15.0, in its place." \
+			starship "the image has its maker's release, 1.28.1, in its place." \
+			rustup 'the image is built without it.'
+	done) <(grep -F 'does not have' "$root/notices")
+	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 3) <(tail -n 3 "$root/notices")
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin flatpak fwupd packagekit jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
+	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
+	# Each of the two is a package of Debian's name, with the program in /usr/bin and nothing else of the release, in
+	# the pool, its list and md5sum.txt. Its version is below any that Debian gives: once Debian testing has the
+	# tool again, an upgrade puts Debian's package in its place.
+	for name in shfmt starship; do
+		deb=$(find "$out/pool/main/s/$name" -name '*.deb')
+		version=$(dpkg-deb -f "$deb" Version)
+		[[ $deb == "$out/pool/main/s/$name/${name}_${version}_amd64.deb" ]]
+		[[ $(dpkg-deb -f "$deb" Package Architecture | xargs) == "Package: $name Architecture: amd64" ]]
+		dpkg --compare-versions "$version" lt 0.0.1-1
+		[[ $(dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/bin/$name") == "$name, the program" ]]
+		diff -u <(printf '%s\n' "-rwxr-xr-x root/root ./usr/bin/$name") \
+			<(dpkg-deb --fsys-tarfile "$deb" | tar -tv | awk '$1 !~ /^d/ {print $1, $2, $NF}')
+		grep -Fqx "$name $version" "$out/tare/pool"
+		grep -Fqx "$(md5sum <"$deb" | cut -d' ' -f1)  ./${deb#"$out/"}" "$out/md5sum.txt"
+	done
+	[[ $(dpkg-deb -f "$out/pool/main/s/shfmt/shfmt_0~tare3.15.0_amd64.deb" Version) == '0~tare3.15.0' ]]
+	[[ -s $out/pool/main/s/starship/starship_0~tare1.28.1_amd64.deb && ! -e $out/pool/main/r/rustup ]]
+	# GitHub is asked without a token where the build has none, as above, where GH_TOKEN was empty, and with GH_TOKEN
+	# where it has: on curl's input, since an argument is for every user of the computer to read. The download of the
+	# file itself gets none.
+	diff -u <(printf 'curl -fsS --proto =https --retry 3 -H Accept: application/vnd.github+json -o %s https://api.github.com/repos/%s/releases/latest\n' \
+		RELEASE mvdan/sh RELEASE starship/starship) <(grep '^curl ' "$root/log" | sed 's# -o [^ ]* # -o RELEASE #')
+	: >"$root/log"
+	MOCK_SIG=good MOCK_GONE=shfmt GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1
+	grep -Fqx 'curl header: Authorization: Bearer the-token' "$root/log"
+	[[ $(grep -c 'the-token' "$root/log") == 1 && $(grep -c '^curl .* -H @- ' "$root/log") == 1 ]]
+	# It stops, and writes no image, where the file is not the one GitHub gives the SHA-256 of, where the release's
+	# tag is no version, and where GitHub does not answer for the project.
+	rm "$root/out.iso"
+	echo 'another program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *'shfmt_v3.15.0_linux_amd64 of mvdan/sh does not have the SHA-256 that GitHub gives for it.'* ]]; then
+		return 1
+	fi
+	maker_release mvdan/sh latest shfmt_v3.15.0_linux_amd64
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *"The latest release of mvdan/sh has the tag 'latest', which is not a version."* ]]; then
+		return 1
+	fi
+	rm "$root/cd/mvdan_sh.json"
+	if output=$(MOCK_SIG=good MOCK_GONE=shfmt "${build[@]}" 2>&1) ||
+		[[ $output != *'Unable to read the latest release of mvdan/sh, for shfmt, which Debian testing does not have now.'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	unset -f maker_release
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
@@ -1534,6 +1616,11 @@ EOF
 	fi
 	[[ ! -e $root/out.iso ]]
 	unset -f grub_menu
+	# The two workflows that build the image give that step the job's token, for GitHub's API.
+	for file in release image; do
+		grep -A 2 -Fx '      - name: Build the image' ".github/workflows/$file.yml" |
+			grep -Fqx "          GH_TOKEN: \${{ github.token }}"
+	done
 	# make iso builds Tare's packages first, and gives the image those. The cache is the Makefile's own folder here,
 	# also under make iso CACHE=DIR, which runs these tests with CACHE in their environment: test takes it out.
 	output=$(make -n iso)

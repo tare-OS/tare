@@ -103,8 +103,12 @@ jobs:
       # the answers, debian-hooks.sh, debian-late.sh and install.sh inside. Nothing from it runs here: xorriso reads
       # it and writes the image. It is built before the release is published, because a published release is
       # immutable, and an image that does not build stops the release. The image also gets the setup's own small
-      # downloads (keys, GNOME's extensions).
+      # downloads (keys, GNOME's extensions). The token is for GitHub's API alone: the build asks it for a maker's
+      # release of a tool that Debian testing does not have, and runners share the addresses GitHub counts
+      # calls without a token by.
       - name: Build the image
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \

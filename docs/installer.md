@@ -91,12 +91,29 @@ Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its i
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
-- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. A tool that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) is left out when testing does not have it on the day of the build: the build names it, and the image is made without it.
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
 - **Tare's packages**, in `/tare/packages`: the eight that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
+
+### A tool that testing does not have
+
+Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Eight tools that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
+
+| Tool | While testing does not have it |
+|---|---|
+| jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch | The image has its maker's latest release in its place |
+| rustup, Document Scanner | The image is made without it |
+
+A maker's release comes from the tool's own project on GitHub. The build downloads the release's file for Linux, checks it against the SHA-256 that GitHub gives for that file, and makes a package of it that goes to the image's pool with Debian's packages. The build stops when the release cannot be taken or does not have that checksum, so that no image is written without the tool by mistake.
+
+The package has Debian's name for the tool, so the setup installs it as it would Debian's. It holds the program alone, in `/usr/bin`: no manual page and no shell completions. Its version is `0~tare` followed by the maker's own, for example `0~tare1.28.1`, which is below any version that Debian gives. Once testing has the tool again, an ordinary upgrade installs Debian's package in its place, and nothing of the other is left. Until then the tool stays at the version the image had.
+
+This is for installs from the image. An [install from the network](../README.md#install-from-the-network) takes its packages from Debian's mirror, and [leaves out](desktop-setup.md) a tool that testing does not have.
+
+The build asks GitHub's API which release is the latest. GitHub answers 60 such questions an hour without a token, counted by network address. `GH_TOKEN`, where it is set, goes to the API with each question; the release and image workflows set it.
 
 ### Installing from the image alone
 

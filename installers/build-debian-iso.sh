@@ -27,7 +27,14 @@
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
 # Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
 # it used and nothing else, so the image is the one a build without the folder makes.
-# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, apt and dpkg-deb.
+# GH_TOKEN, where it is set, goes to GitHub's API and nowhere else: the build asks it for a maker's release of a tool
+# that Debian testing does not have (maker_releases, below), and GitHub answers an address without a token only 60
+# times an hour. curl reads it from its input: an argument is for every user of the computer to read.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, tar, apt, dpkg-deb and jq.
+# First of all, no trace of the commands, whoever asked for one: it would show the token.
+set +x
+token=${GH_TOKEN:-}
+unset GH_TOKEN
 set -euo pipefail
 
 readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
@@ -54,8 +61,22 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 # What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
 # package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
 # out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
-# install.sh, with the same packages).
+# install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases).
 readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
+# Six of them have a maker who releases the program itself on GitHub, as one file or in an archive. Where Debian
+# testing does not have one of the six, the image gets the maker's latest release in its place, as a package of
+# Debian's name (maker_package, below), and the setup installs it as it would Debian's. Each line: the package, the
+# maker's project, a pattern for the one file of a release that is for Linux on amd64, the program's name, and what
+# the program needs of the system. All but fastfetch are static programs, which need nothing. rustup and Document
+# Scanner have no such release, and are left out as before.
+readonly maker_releases=(
+	'jq jqlang/jq ^jq-linux-amd64$ jq'
+	'ripgrep BurntSushi/ripgrep -x86_64-unknown-linux-musl[.]tar[.]gz$ rg'
+	'shellcheck koalaman/shellcheck [.]linux[.]x86_64[.]tar[.]gz$ shellcheck'
+	'shfmt mvdan/sh _linux_amd64$ shfmt'
+	'starship starship/starship ^starship-x86_64-unknown-linux-musl[.]tar[.]gz$ starship'
+	'fastfetch fastfetch-cli/fastfetch ^fastfetch-linux-amd64[.]tar[.]gz$ fastfetch libc6 (>= 2.34)'
+)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-store)
@@ -92,7 +113,7 @@ apt_progress() {
 (($# == 1)) || fail "usage: $0 OUTPUT_ISO"
 output=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum apt-get apt-cache apt-ftparchive dpkg-deb jq; do
+for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum tar apt-get apt-cache apt-ftparchive dpkg-deb jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -477,23 +498,94 @@ printf '%s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: re
 	'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 	'Pin: release *' 'Pin-Priority: -1' >"$apt_dir/preferences/languages.pref"
 stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
+# maker_package PACKAGE: the latest release of that tool's maker, as a package in $work/makers, and its version in
+# maker_version; 1 for a tool that has no such release. GitHub says which release is the latest, never a prerelease,
+# and gives the SHA-256 of each of its files: the file is downloaded from GitHub and must have that checksum. The
+# package has Debian's name for the tool and the program in /usr/bin, with nothing else of the release: no manual
+# and no completions. Its version, 0~tare with the maker's own after it, is below any version Debian gives, so once
+# Debian testing has the tool again an upgrade installs Debian's package in its place, and nothing of this one is
+# left. A release that cannot be taken stops the build: an image without the tool is not written by mistake.
+maker_package() {
+	local line package project pattern program depends tag version found file address digest folder root
+	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	for line in "${maker_releases[@]}"; do
+		read -r package project pattern program depends <<<"$line"
+		[[ $package != "$1" ]] || break
+		package=
+	done
+	[[ -n $package ]] || return 1
+	folder=$work/makers/$package
+	mkdir -p "$folder/files" "$folder/root/DEBIAN" "$folder/root/usr/bin"
+	# No redirect is followed here: the token is for GitHub's API alone.
+	if [[ -n $token ]]; then
+		printf 'Authorization: Bearer %s\n' "$token" |
+			curl "${arguments[@]}" -H @- -o "$folder/release.json" "https://api.github.com/repos/$project/releases/latest"
+	else
+		curl "${arguments[@]}" -o "$folder/release.json" "https://api.github.com/repos/$project/releases/latest"
+	fi || fail "Unable to read the latest release of $project, for $package, which Debian testing does not have now."
+	tag=$(jq -er '.tag_name' "$folder/release.json" 2>/dev/null) ||
+		fail "Unable to read the latest release of $project, for $package, which Debian testing does not have now."
+	# The tag is the version, after a v or the project's name: v1.28.1, jq-1.8.2.
+	version=${tag#"${tag%%[0-9]*}"}
+	[[ $tag =~ ^[A-Za-z-]*[0-9]+(\.[0-9]+)*$ ]] ||
+		fail "The latest release of $project has the tag '$tag', which is not a version."
+	found=$(jq -r --arg pattern "$pattern" '[.assets[]? | select(.name | test($pattern))] |
+		if length == 1 then .[0] | [.name, .browser_download_url, .digest // ""] | @tsv else empty end' \
+		"$folder/release.json" 2>/dev/null) || found=
+	IFS=$'\t' read -r file address digest <<<"$found" || true
+	[[ $file =~ ^[A-Za-z0-9._+-]+$ && $address == "https://github.com/$project/releases/download/"* ]] ||
+		fail "The release $version of $project does not have one file for Linux on amd64, which $package is made from."
+	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub gives no SHA-256 for $file of $project."
+	curl -fsSL --proto '=https' --retry 3 -o "$folder/$file" "$address" || fail "Unable to download $address."
+	[[ $(sha256sum <"$folder/$file") == "${digest#sha256:}  -" ]] ||
+		fail "$file of $project does not have the SHA-256 that GitHub gives for it."
+	# The program: the file itself, or the one program of that name in the archive.
+	if [[ $file == *.tar.gz ]]; then
+		tar -xzf "$folder/$file" -C "$folder/files" --no-same-owner ||
+			fail "Unable to read $file of $project."
+		mapfile -t found < <(find "$folder/files" -type f -name "$program" -perm -u+x)
+		[[ ${#found[@]} == 1 ]] || fail "$file of $project does not have one program $program."
+		install -m 755 "${found[0]}" "$folder/root/usr/bin/$program"
+	else
+		install -m 755 "$folder/$file" "$folder/root/usr/bin/$program"
+	fi
+	root=$folder/root
+	{
+		printf '%s\n' "Package: $package" "Version: 0~tare$version" 'Architecture: amd64' \
+			"$(grep -m 1 '^Maintainer: ' "$here/../packages/debian/control")" \
+			"Installed-Size: $((($(stat -c %s "$root/usr/bin/$program") + 1023) / 1024))"
+		[[ -z $depends ]] || printf 'Depends: %s\n' "$depends"
+		printf '%s\n' 'Section: utils' 'Priority: optional' "Homepage: https://github.com/$project" \
+			"Description: $program $version, as its maker releases it" \
+			" The program alone, in place of Debian's package $package, which Debian testing did not have when" \
+			" Tare's installer image was built. Its version is below any that Debian gives: once Debian testing" \
+			" has $package again, an upgrade installs Debian's package in its place."
+	} >"$root/DEBIAN/control"
+	dpkg-deb --root-owner-group --build "$root" "$work/makers/${package}_0~tare${version}_amd64.deb" >/dev/null ||
+		fail "Unable to make a package of $file of $project."
+	maker_version=$version
+}
 # Of the packages the setup can do without, the ones that Debian testing has now: apt knows no version to install
-# of the others, and an install that names one of them stops there.
-optional=() left_out=()
+# of the others, and an install that names one of them stops there. Of those others, the ones with a maker's release
+# are packages for the pool, which the index below lists as it does Debian's; the rest are left out.
+optional=() from_makers=() missing=() maker_version=
 for package in "${optional_packages[@]}"; do
 	candidate=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
 	if [[ -n $candidate && $candidate != '(none)' ]]; then
 		optional+=("$package")
+	elif maker_package "$package"; then
+		from_makers+=("$package")
+		missing+=("$package now: the image has its maker's release, $maker_version, in its place.")
 	else
-		left_out+=("$package")
+		missing+=("$package now: the image is built without it.")
 	fi
 done
 # Said here, and again at the end of the build, where it is not lost among the downloads.
-say_left_out() {
-	((${#left_out[@]})) || return 0
-	printf 'build-debian-iso: Debian testing does not have %s now: the image is built without it.\n' "${left_out[@]}" >&2
+say_missing() {
+	((${#missing[@]})) || return 0
+	printf 'build-debian-iso: Debian testing does not have %s\n' "${missing[@]}" >&2
 }
-say_left_out
+say_missing
 # shellcheck disable=SC2206 # one word per package
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
 	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${store_packages[@]}"
@@ -548,6 +640,11 @@ sort -u "$work/addresses" | while read -r address file _; do
 	esac
 done
 cp "$apt_dir"/lists/packages.mozilla.org_* "$apt_dir"/lists/cli.github.com_* "$disc/tare/apt/lists/"
+# The makers' releases, where Debian's own packages of those names would be.
+for package in "${from_makers[@]}"; do
+	mkdir -p "$disc/pool/main/${package:0:1}/$package"
+	mv -- "$work/makers/${package}"_*.deb "$disc/pool/main/${package:0:1}/$package/"
+done
 # The index: the pool's packages under the image's own label; the installer's own components (udebs), whose index
 # the stable release's folder had, beside them.
 stable=$(sed -n 's#^[0-9a-f]\{32\}  \./dists/\([a-z]*\)/Release$#\1#p' "$work/iso/md5sum.txt")
@@ -564,6 +661,10 @@ awk '/^Package:/ {name = $2} /^Priority:/ {priority = $2} /^Section:/ {section =
 	/^$/ {if (name && priority && section) print name, priority, section; name = priority = section = ""}' \
 	"$apt_dir"/lists/deb.debian.org_debian_dists_testing_*_binary-amd64_Packages >"$work/override" 2>/dev/null || true
 [[ -s $work/override ]] || fail "Debian's package lists for testing do not give the packages' priorities."
+# Debian's lists do not have the makers' releases: each with what its own file says.
+for package in "${from_makers[@]}"; do
+	printf '%s optional utils\n' "$package" >>"$work/override"
+done
 (cd "$disc" && apt-ftparchive -q packages pool "$work/override") >"$index/binary-amd64/Packages" 2>"$work/apt.log" ||
 	fail "Unable to index the packages: $(tail -n 3 "$work/apt.log")"
 gzip -9nk "$index/binary-amd64/Packages"
@@ -661,4 +762,4 @@ sizes() {
 		}' - "$index/binary-amd64/Packages" <<<"$largest"
 }
 sizes | tee "${output%.iso}.sizes.txt"
-say_left_out
+say_missing

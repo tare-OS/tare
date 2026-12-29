@@ -42,7 +42,10 @@ jobs:
         with:
           name: store
           path: dist/packages
+      # The token is for GitHub's API alone, as in the release.
       - name: Build the image
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
       - name: Start the image with UEFI and with a BIOS
