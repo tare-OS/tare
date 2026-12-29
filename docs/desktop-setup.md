@@ -34,7 +34,7 @@ Each extension starts with Tare's settings as its own defaults. `tare-desktop-se
 
 [Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) tiles windows in halves and quarters: drag one to an edge or a corner of the screen, or press Super with an arrow key. [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) takes the place of GNOME's window switcher: Alt+Tab goes through the open windows as large pictures, one behind the other. They are other projects', so neither is a package of its own. Each account has its own copies, in `~/.local/share/gnome-shell/extensions`, because GNOME updates only the extensions it finds there: it looks on extensions.gnome.org when you log in and once a day, and an update is in place at the next login. Those updates do not come from Tare, which has not tried them.
 
-They are switched on, with their own defaults. Extension Manager has their settings, switches them off or removes them, for your account alone. Without Coverflow Alt-Tab, Alt+Tab is GNOME's own again. Tare does not put back what you remove, unless you [run the setup again](#run-it-again).
+They are switched on, with their own defaults but for one: past the last window, Coverflow Alt-Tab goes round in a loop (Carousel) and does not flip through a stack. Extension Manager has their settings, switches them off or removes them, for your account alone. Without Coverflow Alt-Tab, Alt+Tab is GNOME's own again. Tare does not put back what you remove, unless you [run the setup again](#run-it-again).
 
 After Debian moves to a new GNOME, either can be off for a while, until its project has a version for it. Coverflow Alt-Tab makes one for each GNOME.
 

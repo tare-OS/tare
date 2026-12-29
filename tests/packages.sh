@@ -1499,7 +1499,7 @@ test_packages_settings_files() {
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
-	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on; the window
+	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the window
 	# buttons, Super+D and the yellow accent.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
@@ -1508,7 +1508,8 @@ test_packages_settings_files() {
 	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
 		<(tail -n +2 "$fs/usr/share/gdm/dconf/95-tare")
-	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow']") \
+	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow']" '' \
+		'[org/gnome/shell/extensions/coverflowalttab]' "switcher-looping-method='Carousel'") \
 		<(tail -n +2 "$fs/usr/share/tare/dconf/30-extensions")
 	diff -u - <(tail -n +2 "$fs/usr/share/tare/dconf/40-look") <<'EOF'
 [org/gnome/desktop/wm/preferences]

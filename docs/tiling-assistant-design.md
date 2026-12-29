@@ -54,7 +54,8 @@ Files in `/etc/skel` are settings files to dpkg. One that a later release of the
 
 ## Coverflow Alt-Tab
 
-Added on 2026-12-29, when the owner asked for it in the same way. [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) takes the place of GNOME's window switcher. All of the above is so for it too, with its own defaults, and with two differences:
+Added on 2026-12-29, when the owner asked for it in the same way. [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) takes the place of GNOME's window switcher. All of the above is so for it too, with three differences:
 
 - Its project releases it on extensions.gnome.org alone: on GitHub the latest release is 77, with no file, when the latest version is 93. So the build takes it from there. That site gives no checksum, so `make pins` downloads a newer version once and pins the SHA-256 of what it got.
 - Each of its versions can be for one GNOME alone, as 93 is for 51. `packages/sources.conf` names the GNOME Shell that the pin is for, `shell_version`, so that a version for a newer GNOME than Debian testing's is not taken. After Debian testing moves to a new GNOME, Alt+Tab is GNOME's own until the project has a version for it.
+- It has one setting of Tare's, the owner's choice: past the last window it goes round in a loop, `switcher-looping-method='Carousel'`, where its own default is a stack. It is in Tare's dconf defaults, so what a user chooses wins.
