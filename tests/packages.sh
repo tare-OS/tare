@@ -2003,8 +2003,9 @@ test_packages_settings_theme() {
 	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark' "$root/log"
 	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 1 ]]
 	: >"$root/log"
-	MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
+	MOCK_ACCENT=purple MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	# A change is taken from the monitor's own line: each setting is asked for once, at the start.
+	[[ $(grep -c '^gsettings get ' "$root/log") == 4 && $(grep -c '^gsettings get .* accent-color$' "$root/log") == 1 ]]
 	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
 	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
 	# Another GTK 3 theme is the user's own choice: it is not changed, in either style, and Tare's rules, which are
@@ -2020,8 +2021,14 @@ test_packages_settings_theme() {
 	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita' "$root/log"
 	grep -Fqx '@define-color tare_accent #ed5b00;' "$root/user/.config/gtk-3.0/tare-accent.css"
 	: >"$root/log"
-	MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 2 ]]
+	MOCK_ACCENT=orange MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 1 ]]
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	# A change of the style is taken the same way, and the theme the service sets itself is not set a second time.
+	: >"$root/log"
+	MOCK_ACCENT=orange MOCK_CHANGES="color-scheme: 'prefer-dark'" "${theme[@]}"
+	grep -Fqx "@import url(\"$accent/gtk3-accent-dark.css\");" "$root/user/.config/gtk-3.0/tare-accent.css"
+	[[ $(grep -c '^gsettings set .* gtk-theme ' "$root/log") == 1 && $(grep -c '^gsettings get ' "$root/log") == 4 ]]
 	# And nothing is written for a user who never had the colour.
 	mv "$root/user" "$root/user.before"
 	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
@@ -2038,8 +2045,10 @@ test_packages_settings_theme() {
 		[[ $(grep '^gsettings set .* icon-theme ' "$root/log") == "gsettings set org.gnome.desktop.interface icon-theme Tare-$output" ]]
 	done
 	: >"$root/log"
-	MOCK_ICONS=Tare-yellow MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings set org.gnome.desktop.interface icon-theme Tare-blue$' "$root/log") == 2 ]]
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=red MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	diff -u <(printf 'gsettings set org.gnome.desktop.interface icon-theme Tare-%s\n' red blue) \
+		<(grep '^gsettings set .* icon-theme ' "$root/log")
+	[[ $(grep -c '^gsettings get ' "$root/log") == 4 ]]
 	# Nothing is set where the icons are right already, where they are the user's own choice (Adwaita, or a theme
 	# with a name like Tare's), or where the accent has no theme of Tare's here.
 	: >"$root/log"

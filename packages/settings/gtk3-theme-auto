@@ -7,13 +7,16 @@
 rules=/var/lib/tare
 css_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
 import='@import url("tare-accent.css");'
+# The four settings it works from. They are read once, below, and then kept from the monitor's lines, each of which
+# has the new value: a change costs no question to GNOME.
+style='' accent='' gtk='' icons=''
 apply() {
-	case "$(gsettings get org.gnome.desktop.interface color-scheme)" in
+	case $style in
 	"'prefer-dark'") theme=Adwaita-dark file=$rules/gtk3-accent-dark.css ;;
 	*) theme=Adwaita file=$rules/gtk3-accent.css ;;
 	esac
 	# GNOME's accent colours, as its GTK 4 apps draw them. Blue is the theme's own.
-	case "$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null)" in
+	case $accent in
 	"'teal'") colour='#2190a4' ;;
 	"'green'") colour='#3a944a' ;;
 	"'yellow'") colour='#c88800' ;;
@@ -24,9 +27,12 @@ apply() {
 	"'slate'") colour='#6f8396' ;;
 	*) colour= ;;
 	esac
-	case "$(gsettings get org.gnome.desktop.interface gtk-theme)" in
+	case $gtk in
 	"'$theme'") ;;
-	"'Adwaita'" | "'Adwaita-dark'") gsettings set org.gnome.desktop.interface gtk-theme "$theme" ;;
+	"'Adwaita'" | "'Adwaita-dark'")
+		gsettings set org.gnome.desktop.interface gtk-theme "$theme"
+		gtk="'$theme'"
+		;;
 	*) colour= ;;
 	esac
 	if [ -n "$colour" ] && [ -f "$file" ]; then
@@ -50,29 +56,46 @@ apply() {
 }
 # Another icon theme is your own choice and stays, and so do Tare's icons where the accent has no theme of theirs here.
 apply_icons() {
-	icons=$(gsettings get org.gnome.desktop.interface icon-theme)
 	case $icons in
 	"'Tare-blue'" | "'Tare-teal'" | "'Tare-green'" | "'Tare-yellow'" | "'Tare-orange'" | "'Tare-red'" | "'Tare-pink'" | \
 		"'Tare-purple'" | "'Tare-slate'") ;;
 	*) return 0 ;;
 	esac
-	accent=$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null | tr -d "'")
-	[ "$icons" != "'Tare-$accent'" ] || return 0
+	name=${accent#\'}
+	name=${name%\'}
+	[ "$icons" != "'Tare-$name'" ] || return 0
 	for folder in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/local/share/icons /usr/share/icons; do
-		if [ -f "$folder/Tare-$accent/index.theme" ]; then
-			gsettings set org.gnome.desktop.interface icon-theme "Tare-$accent"
+		if [ -f "$folder/Tare-$name/index.theme" ]; then
+			gsettings set org.gnome.desktop.interface icon-theme "Tare-$name"
+			icons="'Tare-$name'"
 			return 0
 		fi
 	done
 }
-apply
-apply_icons
-gsettings monitor org.gnome.desktop.interface | while read -r key _; do
-	case $key in
-	color-scheme: | gtk-theme:) apply ;;
-	accent-color:)
-		apply
-		apply_icons
-		;;
-	esac
-done
+# The monitor is started before the settings are read, so that a change between the two is not lost.
+gsettings monitor org.gnome.desktop.interface | {
+	style=$(gsettings get org.gnome.desktop.interface color-scheme)
+	accent=$(gsettings get org.gnome.desktop.interface accent-color 2>/dev/null)
+	gtk=$(gsettings get org.gnome.desktop.interface gtk-theme)
+	icons=$(gsettings get org.gnome.desktop.interface icon-theme)
+	apply
+	apply_icons
+	while read -r key value; do
+		case $key in
+		color-scheme:)
+			style=$value
+			apply
+			;;
+		gtk-theme:)
+			gtk=$value
+			apply
+			;;
+		accent-color:)
+			accent=$value
+			apply
+			apply_icons
+			;;
+		icon-theme:) icons=$value ;;
+		esac
+	done
+}
