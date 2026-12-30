@@ -1610,6 +1610,7 @@ EOF
 	[[ ! -L $fs/$wanted && -f $fs/usr/lib/systemd/user/tare-gtk3-theme.service ]]
 	[[ -z $(find "$fs/etc" "$fs/var/lib/systemd" -name 'gtk3-theme-auto*') ]]
 	dpkg_in -P tare-desktop-settings
+	dpkg_in --audit
 	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*') && ! -s $fs.log && ! -s $fs.err ]]
 	pass "The desktop's settings: each file in its place, links in /etc that resolve, and what was taken away left so"
 }
