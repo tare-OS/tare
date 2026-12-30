@@ -872,6 +872,8 @@ test_packages_branding() {
 	cmp "$files/usr/share/tare/emblems/emblem-vendor.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/icons/hicolor/scalable/apps/tare-logo.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.svg" logos/tare-wallpaper-dark.svg
+	# The wallpaper GNOME shows is a PNG of that SVG, at the size it is drawn for: an SVG is drawn again at every login.
+	[[ $(png_size "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.png") == '3840 2160' ]]
 	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
 	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
 	while IFS= read -r file; do
@@ -1061,7 +1063,7 @@ test_packages_branding() {
 	# The wallpaper: the default of the desktop, light and dark, and of the lock screen, over desktop-base's. GNOME's
 	# schemas are stood in for by the keys the settings are for.
 	schemas=$fs/usr/share/glib-2.0/schemas
-	local dark=file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg light=file:///usr/share/backgrounds/tare/tare-wallpaper.svg
+	local dark=file:///usr/share/backgrounds/tare/tare-wallpaper-dark.png light=file:///usr/share/backgrounds/tare/tare-wallpaper.png
 	mkdir -p "$schemas" "$root/config/glib-2.0/settings"
 	cat >"$schemas/desktop.gschema.xml" <<'EOF'
 <schemalist>
@@ -1111,13 +1113,13 @@ EOF
 	cp -R logos "$root/repo/"
 	packages_tree "$root/repo/packages"
 	cp installers/install.sh "$root/repo/installers/"
-	echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$root/repo/logos/tare-wallpaper.svg"
+	echo '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' >"$root/repo/logos/tare-wallpaper.svg"
 	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/light"
 	rm "$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$root/light/tare-branding_0.1.0_all.deb"
 	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
 	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
-	cmp "$fs/usr/share/backgrounds/tare/tare-wallpaper.svg" "$root/repo/logos/tare-wallpaper.svg"
+	[[ $(png_size "$fs/usr/share/backgrounds/tare/tare-wallpaper.png") == '4 3' ]]
 	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }
 

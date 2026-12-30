@@ -175,12 +175,20 @@ for name in emblem-vendor emblem-vendor-symbolic emblem-vendor-white; do
 			fail "Unable to draw $name-$size.png."
 	done
 done
+# The wallpapers, drawn here as PNGs. GNOME draws an SVG again at every login and waits for it before it shows the
+# desktop, and the grain and the blurs of this one take seconds. The dark SVG stays in the package beside its PNG,
+# for whoever chose it in GNOME's settings while it was the picture.
+mkdir -- "$branding/backgrounds"
+for name in tare-wallpaper-dark tare-wallpaper; do
+	[[ -e $logos/$name.svg ]] || continue
+	rsvg-convert -o "$branding/backgrounds/$name.png" "$logos/$name.svg" || fail "Unable to draw $name.png."
+	echo "branding/backgrounds/$name.png usr/share/backgrounds/tare" >>"$source/debian/tare-branding.install"
+done
 # The light wallpaper, once there is one: until then the dark one is the light picture too.
 if [[ -e $logos/tare-wallpaper.svg ]]; then
-	sed -i '/^\[org\.gnome\.desktop\.background\]$/,/^$/s|^\(picture-uri=.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' \
+	sed -i '/^\[org\.gnome\.desktop\.background\]$/,/^$/s|^\(picture-uri=.*\)/tare-wallpaper-dark\.png|\1/tare-wallpaper.png|' \
 		"$branding/20_tare-branding.gschema.override"
-	sed -i 's|\(<filename>.*\)/tare-wallpaper-dark\.svg|\1/tare-wallpaper.svg|' "$branding/tare.xml"
-	echo 'logos/tare-wallpaper.svg usr/share/backgrounds/tare' >>"$source/debian/tare-branding.install"
+	sed -i 's|\(<filename>.*\)/tare-wallpaper-dark\.png|\1/tare-wallpaper.png|' "$branding/tare.xml"
 fi
 
 while IFS= read -r -d '' file; do
