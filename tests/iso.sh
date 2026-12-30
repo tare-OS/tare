@@ -2385,8 +2385,9 @@ EOF
 	output=$("${run[@]:0:7}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:7}")
 	diff -u <(printf 'install-test: bios: %s\n' "building Tare's packages from this tree..." \
 		'starting the machine saved before late, with X...' 'going on with late' \
-		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:0[0-9]/0:00/' <<<"$output" | head -n 5)
-	# That time has the build of the packages in it, which can take more than ten seconds.
+		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:[0-5][0-9]/0:00/' <<<"$output" | head -n 5)
+	# Those times have the build of the packages in them, which draws the wallpapers and can take more than ten seconds.
+	# That time has it too.
 	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:"??"; the disk is $out/disk.qcow2" ]]
 	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
 	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
