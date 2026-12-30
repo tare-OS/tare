@@ -215,6 +215,7 @@ packages_tree() {
 	printf '%s\n' 'all:' 'install:' \
 		$'\tinstall -D -m 755 tare-sources $(DESTDIR)/usr/bin/tare-sources' \
 		$'\tinstall -D -m 644 -t $(DESTDIR)/usr/share/polkit-1/actions dev.tareos.sources.policy' \
+		$'\tinstall -D -m 644 -t $(DESTDIR)/usr/share/man/man1 doc/tare-sources.1' \
 		$'\tcd definitions && find . -type f -exec install -D -m 644 {} $(DESTDIR)/usr/share/tare/sources/{} \\;' \
 		>"$1/tare-sources/Makefile"
 }
@@ -2403,7 +2404,8 @@ test_packages_sources() {
 	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-sources Version: $version Architecture: $architecture" ]]
 	[[ $(dpkg-deb -f "$deb" Depends) == 'apt, debconf, gpg, gpgconf, pkexec' ]]
 	diff -u <(printf '%s\n' ./usr/bin/tare-sources ./usr/share/doc/tare-sources/changelog.gz \
-		./usr/share/doc/tare-sources/copyright ./usr/share/polkit-1/actions/dev.tareos.sources.policy \
+		./usr/share/doc/tare-sources/copyright ./usr/share/man/man1/tare-sources.1.gz \
+		./usr/share/polkit-1/actions/dev.tareos.sources.policy \
 		./usr/share/tare/sources/{claude-desktop,docker,github-cli,mozilla,nvidia,vscode}.sources \
 		./usr/share/tare/sources/{docker,mozilla,nvidia}.pref \
 		./usr/share/tare/sources/claude-desktop.catalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png \
@@ -2466,6 +2468,7 @@ test_packages_sources() {
 	diff -u <(printf '%s\n' "install_data('data/dev.tareos.sources.policy'," \
 		"  install_dir: get_option('datadir') / 'polkit-1' / 'actions'," \
 		"  install_mode: 'rw-r--r--')") <(sed -n "/^install_data('data\/dev\.tareos\.sources\.policy',\$/,/)\$/p" "$build")
+	grep -Fqx "install_man('doc/tare-sources.1')" "$build"
 	# make packages builds it too, and make setup installs what that needs.
 	make -n packages | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
 	line=$(make -n setup)

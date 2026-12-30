@@ -52,6 +52,8 @@ program = executable('tare-sources', 'src/main.c',
   link_with: library,
   install: true)
 
+install_man('doc/tare-sources.1')
+
 # Which command asks for which password.
 install_data('data/dev.tareos.sources.policy',
   install_dir: get_option('datadir') / 'polkit-1' / 'actions',

@@ -110,6 +110,26 @@ meson test -C dist/sources-build
 
 The tests of the package make stand-ins for the keys, and compile nothing: `bash test test_packages_sources`.
 
+#### Using tare-sources
+
+`man tare-sources` describes every command, what it refuses and the files it uses. A source's `NAME` is the one that `list` shows.
+
+| Command | What it does | Example |
+|---|---|---|
+| `list` | Shows the sources on the computer, and Tare's that are not on it | `tare-sources list` |
+| `check` | Reads a maker's line, block or address from standard input, and prints the source in the form `add` takes. Changes nothing | `echo 'deb https://example.com/apt stable main' \| tare-sources check --key example.asc >example.sources` |
+| `enable` | Turns the named sources on, first adding one of Tare's that is not on the computer, and updates the package lists. `--all` means all of Tare's | `sudo tare-sources enable docker` |
+| `disable` | Turns sources off and keeps their files | `sudo tare-sources disable docker` |
+| `add` | Adds a source from what `check` printed, once apt can download from it | `sudo tare-sources add example <example.sources` |
+| `remove` | Deletes a source | `sudo tare-sources remove docker` |
+| `refresh` | Brings Tare's sources on the computer up to date with the package, which runs it itself | `sudo tare-sources refresh` |
+
+`list` and `check` need no password. The others need an administrator. With `pkexec`, in a session at the computer, one password is remembered for a few minutes for `enable`, `disable` and `remove`, and `add` asks every time.
+
+Every command but `refresh` takes `--json`, which prints the result, or the failure with a code such as `unknown-name`, as one line on standard output.
+
+The exit status is 0 when it is done, 1 when it failed and 2 when the command line was wrong.
+
 ### On the image
 
 The image has the ten in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.

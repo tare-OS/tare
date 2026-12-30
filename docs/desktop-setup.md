@@ -101,7 +101,7 @@ sudo apt install nvidia-container-toolkit            # NVIDIA cards in container
 - **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. Nobody has tried the driver on Tare with an NVIDIA card.
 - **Debian's `dkms` stays** the one apt installs, though NVIDIA's repository has a newer one (`/etc/apt/preferences.d/nvidia.pref`). `firmware-nvidia-gsp`, where Debian's is installed, is updated to NVIDIA's: the driver asks for its own version of it.
 
-To do without the repository, remove `/etc/apt/sources.list.d/nvidia.sources`. Running the setup again puts it back.
+To do without the repository, run `sudo tare-sources remove nvidia`. It removes the source, its key and `nvidia.pref`. Running the setup again puts them back.
 
 For AMD cards nothing is added: Debian testing has ROCm's parts as packages of its own, `hipcc`, `libamdhip64-dev`, `librocblas-dev` and `rocminfo` among them.
 
