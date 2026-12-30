@@ -872,8 +872,12 @@ test_packages_branding() {
 	cmp "$files/usr/share/tare/emblems/emblem-vendor.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/icons/hicolor/scalable/apps/tare-logo.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.svg" logos/tare-wallpaper-dark.svg
-	# The wallpaper GNOME shows is a PNG of that SVG, at the size it is drawn for: an SVG is drawn again at every login.
-	[[ $(png_size "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.png") == '3840 2160' ]]
+	# The wallpapers GNOME shows are PNGs of the SVGs, at the size they are drawn for: an SVG is drawn again at every
+	# login. Nobody could choose the light SVG, so it is not in the package.
+	for file in tare-wallpaper-dark tare-wallpaper; do
+		[[ $(png_size "$files/usr/share/backgrounds/tare/$file.png") == '3840 2160' ]]
+	done
+	[[ ! -e $files/usr/share/backgrounds/tare/tare-wallpaper.svg ]]
 	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
 	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
 	while IFS= read -r file; do
@@ -1101,25 +1105,24 @@ EOF
 	: >"$state/fail"
 	rmdir "$themes/spinner/folder.png"
 	dpkg_in --force-depends -i "$branding"
-	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
-	diff -u <(printf '%s\n' "$dark" "$dark") <(listed)
+	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
 	# A wallpaper the person chose stays through an update, and so does what they did not choose.
 	printf '%s\n' '[org/gnome/desktop/background]' "picture-uri='file:///home/me/mine.jpg'" >"$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$branding"
 	diff -u <(printf "'%s'\n" file:///home/me/mine.jpg "$dark" "$dark") <(wallpapers)
 
-	# Once logos/ has a light wallpaper, that is the light picture alone.
+	# Without a light wallpaper in logos/, the dark one is the light picture too.
 	mkdir -p "$root/repo/installers"
 	cp -R logos "$root/repo/"
 	packages_tree "$root/repo/packages"
 	cp installers/install.sh "$root/repo/installers/"
-	echo '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' >"$root/repo/logos/tare-wallpaper.svg"
-	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/light"
+	rm "$root/repo/logos/tare-wallpaper.svg"
+	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/dark"
 	rm "$root/config/glib-2.0/settings/keyfile"
-	dpkg_in --force-depends -i "$root/light/tare-branding_0.1.0_all.deb"
-	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
-	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
-	[[ $(png_size "$fs/usr/share/backgrounds/tare/tare-wallpaper.png") == '4 3' ]]
+	dpkg_in --force-depends -i "$root/dark/tare-branding_0.1.0_all.deb"
+	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$dark" "$dark") <(listed)
 	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }
 

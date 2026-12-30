@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
 <!-- Tare's wallpaper among the backgrounds in GNOME's settings. The pictures are PNGs that build.sh draws from the SVGs
-in logos/. Once logos/ has tare-wallpaper.svg, build.sh puts it in filename, the light picture. -->
+in logos/. The dark one is in both here; build.sh puts the light one, from tare-wallpaper.svg, in filename. -->
 <wallpapers>
   <wallpaper deleted="false">
     <name>Tare</name>
