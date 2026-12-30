@@ -14,7 +14,7 @@ test_tare_names() {
 	local found
 	found=$(
 		grep -rniIE --exclude-dir=.git --exclude-dir=dist 'tool''box' . || true
-		grep -rniIwE 'claude|anthropic|codex|nvm|node|nodejs|golang|vitals|budslink|yaru|actionlint' installers || true
+		grep -rniIwE 'codex|nvm|node|nodejs|golang|vitals|budslink|yaru|actionlint' installers || true
 	)
 	if [[ -n $found ]]; then
 		cut -c1-160 <<<"$found" >&2
@@ -536,9 +536,13 @@ apt-get)
 dpkg-query) [[ " $MOCK_INSTALLED " != *" ${!#} "* ]] || echo 'ii ' ;;
 locale) printf '%s\n' C ${MOCK_LOCALES:-} ;;
 dpkg) echo amd64 ;;
-# Serves a key for each maker but the one MOCK_NO_KEY names; gpg reads the fingerprint MOCK_FINGERPRINT.
+# Serves a key for each maker but the one MOCK_NO_KEY names; gpg reads its maker's fingerprint, or MOCK_FINGERPRINT.
 apt-helper) [[ $2 != *"${MOCK_NO_KEY:-none}"* ]] && echo "key from $2" >"$3" ;;
-gpg) echo "fpr:::::::::${MOCK_FINGERPRINT:-BC528686B50D79E339D3721CEB3E94ADBE1229CF}:" ;;
+gpg)
+	fingerprint=BC528686B50D79E339D3721CEB3E94ADBE1229CF
+	! grep -q claude "${!#}" || fingerprint=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+	echo "fpr:::::::::${MOCK_FINGERPRINT:-$fingerprint}:"
+	;;
 debconf-set-selections) cat >>"$MOCK_LOG" ;;
 esac
 EOF
@@ -724,14 +728,20 @@ EOF
 	[[ ! -e $root/fs/etc/dconf && ! -e $root/fs/usr/share/gdm ]]
 	if grep -q '^dconf ' "$root/log"; then return 1; fi
 	# VS Code is offered, not installed: Microsoft's key, checked against its fingerprint, its apt source, and an entry
-	# in the catalogue of Tare Store. Nothing else is.
+	# in the catalogue of Tare Store.
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from https://packages.microsoft.com/keys/microsoft.asc' ]]
 	[[ $(stat -c %a "$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 644 ]]
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://packages.microsoft.com/repos/code' 'Suites: stable' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $root/fs/etc/apt/keyrings/packages.microsoft.asc") "$root/fs/etc/apt/sources.list.d/vscode.sources"
-	[[ $(ls "$root/fs/etc/apt/keyrings") == packages.microsoft.asc && $(ls "$root/fs/etc/apt/sources.list.d") == vscode.sources ]]
+	# So is Claude, with Anthropic's. Nothing else is.
+	[[ $(<"$root/fs/etc/apt/keyrings/downloads.claude.ai.asc") == 'key from https://downloads.claude.ai/claude-desktop/key.asc' ]]
+	[[ $(stat -c %a "$root/fs/etc/apt/keyrings/downloads.claude.ai.asc") == 644 ]]
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://downloads.claude.ai/claude-desktop/apt/stable' 'Suites: stable' 'Components: main' \
+		'Architectures: amd64' "Signed-By: $root/fs/etc/apt/keyrings/downloads.claude.ai.asc") "$root/fs/etc/apt/sources.list.d/claude-desktop.sources"
+	diff -u <(printf '%s\n' downloads.claude.ai.asc packages.microsoft.asc) <(LC_ALL=C ls "$root/fs/etc/apt/keyrings")
+	diff -u <(printf '%s\n' claude-desktop.sources vscode.sources) <(LC_ALL=C ls "$root/fs/etc/apt/sources.list.d")
 	grep -Fqx 'code code/add-microsoft-repo boolean false' "$root/log"
-	if grep -Eq '^apt-get .*install.* code( |$)' "$root/log"; then
+	if grep -Eq '^apt-get .*install.* (code|claude-desktop)( |$)' "$root/log"; then
 		return 1
 	fi
 	# A catalogue whose origin, the repository's address, is the source the store names, with the package's icon where
@@ -740,35 +750,57 @@ EOF
 	catalogs="$root/fs/usr/share/swcatalog"
 	[[ ! -e $root/fs/var/lib/swcatalog ]]
 	catalog="$catalogs/xml/packages.microsoft.com.xml"
-	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml ]]
+	diff -u <(printf '%s\n' downloads.claude.ai.xml packages.microsoft.com.xml) <(LC_ALL=C ls "$catalogs/xml")
 	grep -Fq '<components version="1.0" origin="packages.microsoft.com">' "$catalog"
 	grep -Fq '<pkgname>code</pkgname>' "$catalog"
 	[[ $(head -c 8 "$catalogs/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]]
 	if command -v appstreamcli >/dev/null; then
-		appstreamcli validate --no-net "$catalog" >/dev/null
+		appstreamcli validate --no-net "$catalog" "$catalogs/xml/downloads.claude.ai.xml" >/dev/null
 	fi
-	# A key that is not Microsoft's, or none at all, leaves it out, with nothing of it written, and the install goes on
-	# to the setup.
+	# Claude's has the ID of the package's launcher, by which Tare Store knows that the Flatpak is the same app.
+	catalog="$catalogs/xml/downloads.claude.ai.xml"
+	grep -Fq '<components version="1.0" origin="downloads.claude.ai">' "$catalog"
+	grep -Fq '<id>com.anthropic.Claude.desktop</id>' "$catalog"
+	grep -Fq '<pkgname>claude-desktop</pkgname>' "$catalog"
+	# A PNG gives its width and height in its bytes 17 to 24.
+	[[ $(od -An -tx1 -N8 "$catalogs/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png" | tr -d ' \n') == 89504e470d0a1a0a ]]
+	[[ $(od -An -tu1 -j16 -N8 "$catalogs/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png" | tr -s ' ') == ' 0 0 0 128 0 0 0 128' ]]
+	# Without one maker's key, only that maker's app is left out.
+	rm -rf "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
+	late_script
+	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=claude sh "$root/late.sh" 2>&1 >/dev/null)
+	[[ $output == 'debian-late: Claude is not offered in Tare Store: its key, source or catalogue could not be written' ]]
+	[[ $(ls "$root/fs/etc/apt/keyrings") == packages.microsoft.asc ]]
+	[[ -s $root/fs/etc/apt/sources.list.d/vscode.sources && ! -e $root/fs/etc/apt/sources.list.d/claude-desktop.sources ]]
+	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml && $(ls "$catalogs/icons") == packages.microsoft.com ]]
+	catalog="$catalogs/xml/packages.microsoft.com.xml"
+	# A key that is not its maker's, or none at all, leaves both out, with nothing of them written, and the install goes
+	# on to the setup.
 	for given in MOCK_FINGERPRINT=0000 MOCK_NO_KEY=https; do
 		rm -rf "$root/fs/etc/apt/keyrings" "$root/fs/etc/apt/sources.list.d"/* "$catalogs"
 		late_script
 		output=$(env "$given" PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>&1 >/dev/null)
-		[[ $output == 'debian-late: VS Code is not offered in Tare Store: its key, source or catalogue could not be written' ]]
-		[[ ! -e $root/fs/etc/apt/keyrings/packages.microsoft.asc && ! -e $root/fs/etc/apt/sources.list.d/vscode.sources ]]
+		diff -u <(printf 'debian-late: %s is not offered in Tare Store: its key, source or catalogue could not be written\n' \
+			'VS Code' Claude) <(printf '%s\n' "$output")
+		[[ ! -e $root/fs/etc/apt/keyrings ]]
+		[[ ! -e $root/fs/etc/apt/sources.list.d/vscode.sources && ! -e $root/fs/etc/apt/sources.list.d/claude-desktop.sources ]]
 		[[ ! -e $catalogs ]]
 		grep -Fqx install.sh "$root/log"
 	done
-	# From the installer image, the key is among its downloads (under the SHA-256 of its address): no network.
+	# From the installer image, the keys are among its downloads (each under the SHA-256 of its address): no network.
 	mkdir -p "$root/fs/tmp/tare-downloads"
 	echo 'key from the image' >"$root/fs/tmp/tare-downloads/$(printf '%s' https://packages.microsoft.com/keys/microsoft.asc | sha256sum | cut -d' ' -f1)"
+	echo "claude's key from the image" >"$root/fs/tmp/tare-downloads/$(printf '%s' https://downloads.claude.ai/claude-desktop/key.asc | sha256sum | cut -d' ' -f1)"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
+	[[ $(<"$root/fs/etc/apt/keyrings/downloads.claude.ai.asc") == "claude's key from the image" ]]
+	[[ -s $root/fs/etc/apt/sources.list.d/claude-desktop.sources && -s $catalogs/xml/downloads.claude.ai.xml ]]
 	[[ -s $root/fs/etc/apt/sources.list.d/vscode.sources && $(grep -c '<component ' "$catalog") == 1 ]]
 	[[ $(<"$root/fs/etc/apt/keyrings/packages.microsoft.asc") == 'key from the image' ]]
 	# Firefox, which the setup installs from Mozilla's repository, has a catalogue as VS Code has, so that it stays
 	# in the store when it is removed: Mozilla's repository has none either. Only where the setup added that
 	# repository: the stand-in for the setup adds none, and so far there is no such catalogue.
-	[[ $(ls "$catalogs/xml") == packages.microsoft.com.xml ]]
+	[[ ! -e $catalogs/xml/packages.mozilla.org.xml ]]
 	late_script
 	echo 'URIs: https://packages.mozilla.org/apt' >"$root/fs/etc/apt/sources.list.d/mozilla.sources"
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' MOCK_NO_KEY=https sh "$root/late.sh" 2>/dev/null
@@ -922,7 +954,7 @@ EOF
 		return 1
 	fi
 	unset -f late_script
-	pass "Debian install: answers, installer hooks, GNOME apps left out and kept, formats, VS Code offered, Tare's packages, setup"
+	pass "Debian install: answers, installer hooks, GNOME apps left out and kept, formats, VS Code and Claude offered, Tare's packages, setup"
 }
 
 # The installer image: Debian's netinst, checked against its signed checksums, with the answers and the three
@@ -1214,7 +1246,7 @@ EOF
 	printf '%s  %s\n' "$sum" debian-13.8.0-amd64-netinst.iso "${sum//[0-9]/a}" debian-edu-13.8.0-amd64-netinst.iso \
 		"${sum//[0-9]/b}" debian-mac-13.8.0-amd64-netinst.iso >"$root/cd/SHA256SUMS"
 	# The setup's own downloads: the keys and the Flatpak remotes.
-	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc 8793F200.pub gpg flathub.flatpakrepo \
+	for file in repo-signing-key.gpg githubcli-archive-keyring.gpg microsoft.asc key.asc 8793F200.pub gpg flathub.flatpakrepo \
 		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
@@ -1325,14 +1357,15 @@ https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F20
 https://dl.flathub.org/repo/flathub.flatpakrepo
 https://dl.flatpark.org/flatpark.flatpakrepo
 https://download.docker.com/linux/debian/gpg
+https://downloads.claude.ai/claude-desktop/key.asc
 https://packages.microsoft.com/keys/microsoft.asc
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
-	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 8 ]]
-	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 8 ]]
+	[[ $(find "$root/out/tare/downloads" -type f | wc -l) == 9 ]]
+	[[ $(grep -c '  \./tare/downloads/' "$root/out/md5sum.txt") == 9 ]]
 	for file in https://cli.github.com/packages/githubcli-archive-keyring.gpg https://dl.flatpark.org/flatpark.flatpakrepo \
 		https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub \
-		https://download.docker.com/linux/debian/gpg; do
+		https://downloads.claude.ai/claude-desktop/key.asc https://download.docker.com/linux/debian/gpg; do
 		name=$(printf '%s' "$file" | sha256sum | cut -d' ' -f1)
 		grep -Fqx "$name  $file" "$root/out/tare/downloads/index.txt"
 		cmp -s "$root/cd/${file##*/}" "$root/out/tare/downloads/$name"
@@ -2089,8 +2122,8 @@ EOF
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
 	[[ $(grep -c '^== ' "$out/bios-checks.log") == 26 && $(grep -c '^\$ ' "$out/bios-checks.log") == 51 ]]
 	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 51 ]]
-	# VS Code's and Firefox's catalogues are among the system's own, each with its icon.
-	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
+	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
+	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
 	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"

@@ -82,9 +82,17 @@ For this, `debian-late.sh` adds three things before the desktop setup runs:
 
 The catalogue's origin is the repository's address, which the store shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/usr/share/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
 
+The package and VS Code's Flatpaks have different IDs. Tare Store knows that they are one app and shows them as one, with several sources: the list is the store's own, `tare-store-same-apps.xml`.
+
 The catalogue is in `/usr/share/swcatalog`, among the system's own, and not in `/var/lib/swcatalog`: AppStream empties that folder's icons whenever apt brings a newer catalogue.
 
 Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, the store shows Firefox only while it is installed, and not again once it is removed.
+
+### Claude
+
+Anthropic's desktop app for Claude is offered in the same way: it is in Tare Store and not installed. Install it from there, or with `sudo apt install claude-desktop`.
+
+`debian-late.sh` adds Anthropic's signing key, checked against its fingerprint, Anthropic's apt source (`/etc/apt/sources.list.d/claude-desktop.sources`) and an app catalogue (`/usr/share/swcatalog/xml/downloads.claude.ai.xml`, with the package's icon). When the key cannot be downloaded, Claude is left out and the install goes on. FlatPark has a Flatpak of the app, made by its community from Anthropic's package. Tare Store shows the two as one app with two sources.
 
 ## What is on the image
 
@@ -92,7 +100,7 @@ The image is the netinst image of Debian's stable release, checked against Debia
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
-- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
+- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, Anthropic's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
 - **Tare's packages**, in `/tare/packages`: the nine that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
 

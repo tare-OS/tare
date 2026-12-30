@@ -352,11 +352,11 @@ save() {
 	curl -fsSL --proto '=https' --retry 3 -o "$work/downloads/${name%% *}" "$1" || return 1
 	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
 }
-# The keys of the package repositories of Mozilla, GitHub, Microsoft (VS Code), NVIDIA (CUDA and its driver) and
-# Docker, and the two Flatpak remotes. Of NVIDIA's and Docker's repositories the image has the key alone: the setup
-# installs nothing from them.
+# The keys of the package repositories of Mozilla, GitHub, Microsoft (VS Code), Anthropic (Claude), NVIDIA (CUDA and
+# its driver) and Docker, and the two Flatpak remotes. Of NVIDIA's and Docker's repositories the image has the key
+# alone: the setup installs nothing from them.
 for url in https://packages.mozilla.org/apt/repo-signing-key.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-	https://packages.microsoft.com/keys/microsoft.asc \
+	https://packages.microsoft.com/keys/microsoft.asc https://downloads.claude.ai/claude-desktop/key.asc \
 	https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub \
 	https://download.docker.com/linux/debian/gpg \
 	https://dl.flathub.org/repo/flathub.flatpakrepo https://dl.flatpark.org/flatpark.flatpakrepo; do
