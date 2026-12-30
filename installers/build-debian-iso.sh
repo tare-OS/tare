@@ -19,9 +19,10 @@
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
-# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh, packages/icons.sh and
-# packages/store.sh write them. Without it they are built here, first of all, with the version TARE_VERSION, or 0~dev:
-# that needs what the three scripts need, and Debian testing for the icon service and the store.
+# TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh, packages/icons.sh,
+# packages/tare-sources.sh and packages/store.sh write them. Without it they are built here, first of all, with the
+# version TARE_VERSION, or 0~dev: that needs what the four scripts need, and Debian testing for the icon service,
+# tare-sources and the store.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
@@ -49,8 +50,8 @@ readonly extensions=(tare-dock@tare-os tare-topbar@tare-os)
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
 # setup, install.sh, installs, with what Tare's own packages depend on (packages/debian/control), which apt takes
-# from the disc as it installs them. What Tare Store depends on is not here: its package says it, below. GRUB for
-# BIOS goes in apart: it cannot share a system with GRUB for UEFI.
+# from the disc as it installs them. What Tare Store, the icon service and tare-sources depend on is not here: their
+# packages say it, below. GRUB for BIOS goes in apart: it cannot share a system with GRUB for UEFI.
 readonly boot_packages=(linux-image-amd64 initramfs-tools grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr)
 readonly installer_packages=(installation-report eject laptop-detect os-prober lvm2 cryptsetup cryptsetup-initramfs
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
@@ -87,7 +88,7 @@ readonly snapshot_days=(7 30 90 180)
 readonly never_left_out=(simple-scan)
 readonly bios_packages=(grub-pc)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -152,6 +153,7 @@ else
 	# Each says itself what is wrong, and its steps where this build says its own.
 	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
+	"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
@@ -161,12 +163,12 @@ for name in "${tare_packages[@]}"; do
 		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
 	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
 done
-# What the two packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare Store,
-# and for it and the icon service the libraries each was compiled against, which its build writes in the package and no
-# list here could follow. Of a choice, the first; whether testing has each in the version asked for is apt's to say,
-# when it works out the pool.
+# What the three packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare
+# Store, gpg and pkexec among others for tare-sources, and for them and the icon service the libraries each was compiled
+# against, which its build writes in the package and no list here could follow. Of a choice, the first; whether testing
+# has each in the version asked for is apt's to say, when it works out the pool.
 needed=
-for name in tare-icons tare-store; do
+for name in tare-icons tare-sources tare-store; do
 	needs=$(dpkg-deb -f "$work/disc/tare/packages/$name.deb" Depends) && [[ -n $needs ]] ||
 		fail "$name.deb does not say what it depends on."
 	needed+="$needs,"

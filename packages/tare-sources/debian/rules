@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+
+# Meson builds it, and its tests run in the build. The folder definitions is the one packages/tare-sources.sh has
+# make-definitions.sh make in the source: the sources that Tare predefines, with their keys.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	dh_auto_configure -- -Ddefinitions=$(CURDIR)/definitions

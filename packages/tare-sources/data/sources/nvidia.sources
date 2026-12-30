@@ -1,0 +1,5 @@
+X-Tare-Name: NVIDIA
+Types: deb
+URIs: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/
+Suites: /
+Architectures: amd64

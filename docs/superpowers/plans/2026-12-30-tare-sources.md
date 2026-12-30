@@ -33,6 +33,16 @@
 4. **A write that fails halfway** (full disk, read-only folder): every file is as it was. Task 4.
 5. **Files apt ignores** (`docker.sources.save`, `x.list.dpkg-old`) and one it cannot read: the first are not listed, the second does not stop `list`. Task 5.
 
+## Changes after approval
+
+- **No key text in the repository** (the owner, 2026-12-30). This changes Tasks 5 and 9.
+  - `data/sources/NAME.sources` has no `Signed-By`. `data/keys` has a line `NAME FINGERPRINT ADDRESS` for each source.
+  - `make-definitions.sh OUT_DIR` downloads each key file, keeps only the key with that fingerprint, and writes the complete definitions. One missing key fails the run.
+  - `meson setup` needs `-Ddefinitions=DIR` with that folder. It is what is installed to `/usr/share/tare/sources` and what the tests use, so the installed files are the same as planned.
+  - `packages/tare-sources.sh` runs `make-definitions.sh` before the build, so the package build needs a network. `store.yml` does the same before the step with the memory checks.
+- **Files that are already there keep their mode** when the command changes them. "Files written: mode 0644" below holds for new files only.
+- **`enable` does not destroy what a person wrote:** a changed `.pref` or store entry stays, with a warning. A second copy that also has other suites or components stops the command when it is on, and is left alone when it is off.
+
 ## Files
 
 ```

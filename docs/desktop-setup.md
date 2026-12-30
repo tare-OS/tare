@@ -84,7 +84,7 @@ sudo apt install docker-ce         # Docker's own engine, with its command-line 
 - **rustup** is Debian's package. The Rust it downloads is Rust's own current release, and `rustup update` keeps it current. It needs a network the first time: it comes with no Rust. It cannot be installed beside Debian's `rustc` and `cargo`.
 - **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
 
-To do without the repository, remove `/etc/apt/sources.list.d/docker.sources`. Running the setup again puts it back.
+To do without the repository, run `sudo tare-sources remove docker`. It removes the source, its key and `docker.pref`. Running the setup again puts them back.
 
 ## CUDA and NVIDIA's driver
 

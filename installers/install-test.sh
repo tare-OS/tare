@@ -39,7 +39,8 @@
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
 #   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
-#   packages/icons.sh and packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   packages/icons.sh, packages/tare-sources.sh and packages/store.sh write them, and without it they are built here,
+#   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -57,7 +58,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -214,6 +215,7 @@ tree_packages() {
 		# Each says itself what is wrong. Their steps are not said here: the line above is this one's.
 		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 	fi
 	mkdir -p "$1"
@@ -671,7 +673,7 @@ kept() {
 # A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
 # were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
 # there is to see.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -772,6 +774,9 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	check 'the icon service' '[ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' \
 		'systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service'
+	# shellcheck disable=SC2016
+	check 'the sources' 'said=$(tare-sources list --json) && echo "$said" | grep -Eq '\''"title" *: *"Debian"'\''' \
+		'tare-sources list --json'
 	[[ $firmware != bios ]] || return 0
 	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
 	# that keeps its copy in the path for removable disks, which the move goes by.

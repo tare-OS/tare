@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="downloads.claude.ai">
+  <component type="desktop-application">
+    <id>com.anthropic.Claude.desktop</id>
+    <pkgname>claude-desktop</pkgname>
+    <name>Claude</name>
+    <summary>Desktop application for Claude.ai</summary>
+    <description>
+      <p>Desktop application for Claude.ai, from Anthropic.</p>
+    </description>
+    <developer id="com.anthropic"><name>Anthropic</name></developer>
+    <project_license>LicenseRef-proprietary</project_license>
+    <url type="homepage">https://claude.ai</url>
+    <launchable type="desktop-id">com.anthropic.Claude.desktop</launchable>
+    <icon type="cached" width="128" height="128">com.anthropic.Claude.png</icon>
+    <categories>
+      <category>Utility</category>
+      <category>Development</category>
+    </categories>
+    <keywords>
+      <keyword>AI</keyword>
+      <keyword>Chat</keyword>
+      <keyword>Assistant</keyword>
+      <keyword>Code</keyword>
+      <keyword>LLM</keyword>
+    </keywords>
+  </component>
+</components>

@@ -57,18 +57,18 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's nine packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
+`debian-late.sh` installs [Tare's ten packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
 
-The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the nine from beside the answers.
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the ten from beside the answers.
 
-All nine are installed, or none. They are left out when:
+All ten are installed, or none. They are left out when:
 
-- One of the nine is missing, or is damaged and cannot be read to its end.
+- One of the ten is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
 The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme and Tare Store. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
-To add them later, download the nine `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the ten `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 
 ### VS Code
 
@@ -102,7 +102,7 @@ The image is the netinst image of Debian's stable release, checked against Debia
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, Anthropic's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
-- **Tare's packages**, in `/tare/packages`: the nine that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
+- **Tare's packages**, in `/tare/packages`: the ten that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 

@@ -7,6 +7,7 @@ THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 # ones they run, as desktop-settings of settings/ is; of the others there, two are run on the desktop, Bash reads the
 # third and GRUB's scripts the fourth.
 SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
+	$(addprefix packages/tare-sources/,make-definitions.sh debian/postinst debian/postrm) \
 	packages/release/grub-name packages/branding/boot-theme \
 	packages/settings/desktop-settings packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto \
 	packages/settings/bashrc packages/settings/grub/grub-mkconfig_lib test
@@ -43,8 +44,8 @@ test: ## Run every test
 
 # What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
 # the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
-# machine's saved states) to start it. What the builds of Tare Store and the icon service need is no list here: the
-# packaging of each names it, and apt reads it there. Debian testing alone has all of it.
+# machine's saved states) to start it. What the builds of Tare Store, the icon service and tare-sources need is no list
+# here: the packaging of each names it, and apt reads it there. Debian testing alone has all of it.
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
 	build-essential debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
 
@@ -65,6 +66,12 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 	else \
 		echo ' What the build of the icon service needs is not installed: make packages builds it on Debian testing alone.' >&2; \
 	fi; \
+	if packages/tare-sources.sh unpack "$$dir/sources" && \
+		sudo apt-get build-dep -y --no-install-recommends "$$dir/sources"; then \
+		echo ' $(ok) setup: what the build of tare-sources needs'; \
+	else \
+		echo ' What the build of tare-sources needs is not installed: make packages builds it on Debian testing alone.' >&2; \
+	fi; \
 	rm -rf -- "$$dir"
 	@[ -w /dev/kvm ] || echo ' /dev/kvm is not yours to use: make boot-test will emulate the processor, which is slow. Add yourself to the kvm group and log in again.'
 
@@ -80,6 +87,7 @@ packages: ## Build Tare's own packages, dist/packages/*.deb
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/store.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/icons.sh '$(TARE_VERSION)' dist/packages
+	@packages/tare-sources.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
 # A release takes the latest of the six: the Check workflow stops its pull request at an older pin. Needs a network.
