@@ -1466,8 +1466,9 @@ EOF
 # The desktop's settings that are the same on every computer: where each file is, that programs which read /etc find
 # it there, and what an update does to a file or a service the person took away.
 test_packages_settings_files() {
-	local root="$test_dir/packages-settings" fs tools settings link name uuid skel_files=() plain service=usr/lib/systemd/user/gtk3-theme-auto.service
-	local wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service
+	local root="$test_dir/packages-settings" fs tools settings link name uuid skel_files=() plain service=usr/lib/systemd/user/tare-gtk3-theme.service
+	local wanted=etc/systemd/user/graphical-session.target.wants/tare-gtk3-theme.service
+	local old_wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service state=var/lib/systemd/deb-systemd-user-helper-enabled
 	fs=$root/files tools=$root/tools
 	mkdir -p "$root"
 	build_packages
@@ -1586,6 +1587,25 @@ EOF
 	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*' -o -name '*tiling*' -o -name 'Coverflow*') ]]
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
+	# An update from the service's name of before, gtk3-theme-auto.service: its link and what the helper knows of it
+	# go, and the service of the new name is on. Where the old one was switched off for every user, the new one is off.
+	was_named() {
+		mkdir -p "$fs/$state/graphical-session.target.wants" "$fs/${wanted%/*}"
+		echo "/$old_wanted" >"$fs/$state/gtk3-theme-auto.service.dsh-also"
+		: >"$fs/$state/graphical-session.target.wants/gtk3-theme-auto.service"
+	}
+	was_named
+	ln -s /usr/lib/systemd/user/gtk3-theme-auto.service "$fs/$old_wanted"
+	dpkg_in --force-depends -i "$settings"
+	[[ $(readlink "$fs/$wanted") == "/$service" && ! -L $fs/$old_wanted ]]
+	[[ -z $(find "$fs/etc" "$fs/var/lib/systemd" -name 'gtk3-theme-auto*') ]]
+	dpkg_in -P tare-desktop-settings
+	was_named
+	dpkg_in --force-depends -i "$settings"
+	[[ ! -L $fs/$wanted && -f $fs/usr/lib/systemd/user/tare-gtk3-theme.service ]]
+	[[ -z $(find "$fs/etc" "$fs/var/lib/systemd" -name 'gtk3-theme-auto*') ]]
+	dpkg_in -P tare-desktop-settings
+	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*') && ! -s $fs.log && ! -s $fs.err ]]
 	pass "The desktop's settings: each file in its place, links in /etc that resolve, and what was taken away left so"
 }
 

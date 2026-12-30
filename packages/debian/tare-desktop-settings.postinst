@@ -12,4 +12,17 @@ configure | triggered | abort-remove)
 	;;
 esac
 
+# The service was gtk3-theme-auto.service before Tare 0.2.1. Its link for every user would point at nothing, so it
+# goes with what the helper knows of it, and where someone switched that service off for every user, the one of the
+# new name is off too: update-state notes its link without making it, which the helper reads below as switched off.
+old=gtk3-theme-auto.service
+if [ "$1" = configure ]; then
+	deb-systemd-helper --user unmask "$old" >/dev/null || true
+	if deb-systemd-helper --quiet --user debian-installed "$old"; then
+		deb-systemd-helper --quiet --user was-enabled "$old" ||
+			deb-systemd-helper --user update-state tare-gtk3-theme.service >/dev/null || true
+		deb-systemd-helper --user purge "$old" >/dev/null || true
+	fi
+fi
+
 #DEBHELPER#

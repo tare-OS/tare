@@ -767,8 +767,8 @@ installed_checks() {
 		'ls -l /var/lib/tare'
 	check "LibreOffice's launcher" "grep -Fqx Icon=tare-libreoffice $launcher" "grep '^Icon=' $launcher"
 	# shellcheck disable=SC2016
-	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' \
-		'systemctl --global is-enabled gtk3-theme-auto.service'
+	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled tare-gtk3-theme.service)" = enabled ]' \
+		'systemctl --global is-enabled tare-gtk3-theme.service'
 	# shellcheck disable=SC2016
 	check 'the icon service' '[ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' \
 		'systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service'

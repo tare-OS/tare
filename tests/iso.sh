@@ -2103,7 +2103,7 @@ EOF
 	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"
 	# shellcheck disable=SC2016 # the new system's own variables
-	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled tare-gtk3-theme.service)" = enabled ]' "$root/log"
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest [ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' "$root/log"
 	if grep -q 'efibootmgr\|debconf-show\|/boot/efi' "$root/log"; then return 1; fi
@@ -2345,7 +2345,7 @@ EOF
 		return 1
 	fi
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' "$root/log"
+	grep -Fqx 'guest [ "$(systemctl --global is-enabled tare-gtk3-theme.service)" = enabled ]' "$root/log"
 	# The file of the checks has what was found in the place of each, and ends with what the test said.
 	# shellcheck disable=SC2016
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
