@@ -4,3 +4,7 @@ enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistan
 
 [org/gnome/shell/extensions/coverflowalttab]
 switcher-looping-method='Carousel'
+
+[org/gnome/shell/extensions/tare-topbar]
+background-opacity=100
+match-background=true
