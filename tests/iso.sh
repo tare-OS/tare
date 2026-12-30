@@ -97,10 +97,15 @@ wget) exit "${MOCK_WGET_CODE:-0}" ;;
 preseed_fetch) [[ -z ${MOCK_FETCH_FAIL:-} ]] && echo fetched >"$2" ;;
 log-output) shift 2 && exec "$@" ;;
 sleep) "$MOCK_SLEEP" 0.05 ;;
+# The installer's way to run a command in the new system: what the switch for its initramfs has as it runs.
+in-target)
+	echo "in-target: $(grep '^update_initramfs=' "${MOCK_LOG%/*}/target/etc/initramfs-tools/update-initramfs.conf")" >>"$MOCK_LOG"
+	exit "${MOCK_BUILD_CODE:-0}"
+	;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch; do
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch in-target; do
 		ln -s mock "$root/bin/$command"
 	done
 	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
@@ -126,6 +131,7 @@ EOF
 		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
 			-e "s#/usr/lib/pre-pkgsel.d#$root/pre-pkgsel.d#; s#/tare\$#$root/image#; s#/target\\([/ ]\\)#$root/target\\1#g" \
 			-e "s#^templates=/tmp/#templates=$root/#; s#^disc=/cdrom\$#disc=$root/cdrom#" \
+			-e "s#^initramfs_held=/tmp/#initramfs_held=$root/#" \
 			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
 			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
 			installers/debian-hooks.sh
@@ -147,10 +153,13 @@ EOF
 	[[ $(ls "$root/pre-pkgsel.d") == 10desktop-packages && -x $root/pre-pkgsel.d/10desktop-packages ]]
 	[[ $(<"$root/pre-pkgsel.d/10desktop-packages") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh packages" ]]
 	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/tare.templates tare" ]]
-	# And a part in its last stage, after the one of its own that changes the new system's sources.list last
-	# (10apt-cdrom-setup) and before the one that unmounts the new system.
-	[[ $(ls "$root/finish-install.d") == 11apt-sources && -x $root/finish-install.d/11apt-sources ]]
+	# And two parts in its last stage. One after the part of its own that changes the new system's sources.list last
+	# (10apt-cdrom-setup); the other after the last of its own that put something in the initramfs (08hw-detect,
+	# the processor's microcode, and 10update-initramfs). Both before the one that unmounts the new system.
+	[[ $(ls "$root/finish-install.d") == $'11apt-sources\n12initramfs' ]]
+	[[ -x $root/finish-install.d/11apt-sources && -x $root/finish-install.d/12initramfs ]]
 	[[ $(<"$root/finish-install.d/11apt-sources") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh sources" ]]
+	[[ $(<"$root/finish-install.d/12initramfs") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh initramfs" ]]
 	# And a front for its network step, which asks our question and then runs the installer's own, with the
 	# arguments it was given.
 	[[ -x $root/front-netcfg ]]
@@ -159,8 +168,9 @@ EOF
 	# shellcheck disable=SC2016 # the installer fills TEXT in
 	diff -u <(printf '%s\n' 'Template: pkgsel/progress/desktop-packages' 'Type: text' \
 		"Description: Preparing to install the desktop..." '' 'Template: finish-install/progress/apt-sources' 'Type: text' \
-		"Description: Removing the installer's sources.list..." '' 'Template: tare/progress/setup' 'Type: text' \
-		'Description: ${TEXT}...') "$root/tare.templates"
+		"Description: Removing the installer's sources.list..." '' 'Template: finish-install/progress/initramfs' \
+		'Type: text' 'Description: Building the files the system starts with...' '' \
+		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...') "$root/tare.templates"
 	# An installer that does not take them, or none to talk to, leaves the hook in place, and says so in its log.
 	: >"$root/log"
 	# shellcheck disable=SC2086
@@ -323,9 +333,9 @@ EOF
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
 	# The bar. So far the installer's last stage was not one we know, without the part that runs this in it, and
-	# its bar was left alone. Where that part is one of its five, the second, the bar is ours while the setup runs:
+	# its bar was left alone. Where that part is one of its six, the second, the bar is ours while the setup runs:
 	# from nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's
-	# own title. Then the installer has its bar again, of five steps with one done.
+	# own title. Then the installer has its bar again, of six steps with one done.
 	touch "$root/finish-install.d/"{01first,07preseed,94save-logs,95umount}
 	: >"$root/log"
 	rm "$root/target/var/log/tare/system.log"
@@ -334,7 +344,7 @@ EOF
 	diff -u <(printf '%s\n' 'db_progress START 0 100 finish-install/progress/title' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 28' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 34' \
-		'db_progress INFO tare/progress/setup' 'db_progress START 0 5 finish-install/progress/title' \
+		'db_progress INFO tare/progress/setup' 'db_progress START 0 6 finish-install/progress/title' \
 		'db_progress SET 1') <(grep '^db_progress' "$root/log")
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
 	# An installer that does not start our bar keeps its own, and nothing is given back.
@@ -452,6 +462,69 @@ EOF
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" sources
 	[[ ! -e $list && $(<"$sources") == ours ]]
+	rm -r "$root/target/etc"
+	# The initramfs: each run of apt that has something for it builds it anew, a quarter of a minute each, and the
+	# install has several. From "packages" on, the new system's own switch has them build nothing, and "initramfs"
+	# turns it on again, as the file was, and builds the one that has all of it.
+	local switch="$root/target/etc/initramfs-tools/update-initramfs.conf" held="$root/tare.initramfs" kind
+	mkdir -p "${switch%/*}"
+	printf '%s\n' '# update_initramfs [ yes | all | no ]' '' 'update_initramfs=yes' '' 'backup_initramfs=no' >"$switch"
+	cp "$switch" "$root/switch"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	diff -u <(sed 's/^update_initramfs=yes$/update_initramfs=no/' "$root/switch") "$switch"
+	[[ -e $held ]]
+	grep -q '^logger -t tare The initramfs is not built again until the end' "$root/log"
+	# Asked again, as when the installer's software step is run a second time, it stays off and is still ours to
+	# turn on.
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	grep -Fqx 'update_initramfs=no' "$switch"
+	[[ -e $held ]]
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" initramfs
+	cmp "$root/switch" "$switch"
+	[[ ! -e $held ]]
+	diff -u <(printf '%s\n' 'in-target update-initramfs -u -k all' 'in-target: update_initramfs=yes') \
+		<(grep '^in-target' "$root/log")
+	grep -q '^logger -t tare The initramfs is built, once for the whole install' "$root/log"
+	# One that cannot be built is said in the log, and the part fails: the switch is on again all the same, so that
+	# the new system builds its own from then on.
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	: >"$root/log"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_BUILD_CODE=1 $1 "$root/image/debian-hooks.sh" initramfs || code=$?
+	[[ $code == 1 && ! -e $held ]]
+	cmp "$root/switch" "$switch"
+	grep -q '^logger -t tare The initramfs could not be built' "$root/log"
+	# A switch that "packages" did not turn off is not ours to turn on, and nothing is built: one that is on, one
+	# that is set another way, and a system with no such file, which builds its initramfs with another tool.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" initramfs
+	if grep -q '^in-target' "$root/log"; then
+		return 1
+	fi
+	sed -i 's/^update_initramfs=yes$/update_initramfs=all/' "$switch"
+	cp "$switch" "$root/switch"
+	for kind in all none; do
+		[[ $kind == all ]] || rm "$switch"
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" initramfs
+		[[ ! -e $held ]]
+		if grep -q '^in-target\|The initramfs' "$root/log"; then
+			return 1
+		fi
+		[[ $kind == none ]] || cmp "$root/switch" "$switch"
+	done
+	[[ ! -e $switch ]]
 	rm -r "$root/target/etc"
 }
 
@@ -2071,17 +2144,19 @@ EOF
 	grep -Fqx 'guest id -u tare >/dev/null && hostname' "$root/log"
 	[[ $(<"$out/bios-setup.log") == "the setup's log" && -s $out/bios-first-boot.ppm && ! -e $out/bios-install.ppm ]]
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
-	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, the
-	# settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
+	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, also in
+	# the initramfs, whose switch is on again, the settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
 	# library, all ten packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
-	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 6 '^guest \. /etc/os-release && \[') <<'EOF'
+	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 8 '^guest \. /etc/os-release && \[') <<'EOF'
 guest . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]
 guest [ -z "$(dpkg --audit)" ]
 guest [ "$(readlink -f /usr/share/images/vendor-logos)" = /usr/share/tare/logos ]
 guest grep -q "^menuentry 'Tare GNU/Linux'" /boot/grub/grub.cfg
 guest [ "$(plymouth-set-default-theme)" = tare ]
+guest lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth
+guest grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]
 guest [ "$(dpkg-query -W -f='${Status}' tare-desktop-settings)" = 'install ok installed' ]
 guest GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri-dark | grep -Fq /usr/share/backgrounds/tare/
 EOF
@@ -2125,8 +2200,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 27 && $(grep -c '^\$ ' "$out/bios-checks.log") == 53 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 53 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 29 && $(grep -c '^\$ ' "$out/bios-checks.log") == 57 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 57 ]]
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
@@ -2254,7 +2329,7 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 30 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 32 ]]
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
@@ -2356,7 +2431,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 27 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 29 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

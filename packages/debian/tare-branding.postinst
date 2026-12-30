@@ -45,11 +45,18 @@ if [ "$1" = configure ]; then
 	# while the computer starts.
 	"$root/usr/libexec/tare/boot-theme" make || echo "tare-branding: Tare's boot screen could not be made" >&2
 	# Chosen once, when the package is first installed, so that a theme somebody chose later stays. Without Plymouth
-	# there is none to choose, and one that is in use already is in the initramfs too. -R puts it there.
+	# there is none to choose, and one that is in use already is in the initramfs too. The initramfs gets it as it
+	# gets a change to the theme (boot-theme): asked for here, update-initramfs builds it once, when the whole run of
+	# dpkg is done. Plymouth's own -R builds it there and then, and the run then builds it again for whatever else in
+	# it asked: twice over, each a quarter of a minute, where one is enough.
 	if [ -z "$2" ] && [ -e "$root/usr/share/plymouth/themes/tare/tare.plymouth" ] &&
 		[ "$(plymouth-set-default-theme 2>/dev/null)" != tare ]; then
-		plymouth-set-default-theme -R tare >/dev/null ||
+		if plymouth-set-default-theme tare >/dev/null; then
+			! command -v update-initramfs >/dev/null || update-initramfs -u ||
+				echo 'tare-branding: update-initramfs failed, so the computer starts with the boot screen it had.' >&2
+		else
 			echo "tare-branding: Tare's boot screen could not be set" >&2
+		fi
 	fi
 fi
 

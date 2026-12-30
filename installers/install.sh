@@ -185,6 +185,50 @@ language_pack() {
 	done
 }
 
+# ---------- All the packages, in one run ----------
+# What the steps install with apt, each step's own. The tools and the scanner are the ones the system works without
+# (apt_install_optional).
+readonly system_packages=(git gh make gnome-shell-extension-manager)
+readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch)
+readonly office_packages=(libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome)
+readonly office_tools=(simple-scan)
+readonly store_packages=(tare-store flatpak libjxl-tools)
+
+# install_ahead: all of it that is missing, in one run of apt, once every repository is there and apt has its lists.
+# Each run of apt reads those lists anew and ends with the triggers of what it installed, the index of the manual
+# among them: a run for each step and kind of package took several times as long. The steps still ask for their
+# packages, each for its own, and find them installed. Of the tools, only those that apt has. Mozilla's Firefox
+# and its language only where apt has that Firefox, as its own step takes it: also in the place of another Firefox
+# that is installed.
+# When apt cannot make the run, it installs nothing of it. Each step then installs its own, and the one with the
+# package that apt cannot install fails alone.
+install_ahead() {
+	local package candidate pack missing=() options=()
+	for package in "${system_packages[@]}" "${office_packages[@]}" "${store_packages[@]}"; do
+		pkg_installed "$package" || missing+=("$package")
+	done
+	for package in "${system_tools[@]}" "${office_tools[@]}"; do
+		if ! pkg_installed "$package"; then
+			candidate=$(pkg_candidate "$package")
+			[[ -z $candidate || $candidate == '(none)' ]] || missing+=("$package")
+		fi
+	done
+	pack=$(language_pack libreoffice-l10n)
+	[[ -z $pack ]] || pkg_installed "$pack" || missing+=("$pack")
+	if from_mozilla "$(pkg_candidate firefox)"; then
+		if ! pkg_installed firefox || ! from_mozilla "$(pkg_version firefox)"; then
+			missing+=(firefox)
+			options=(--allow-downgrades)
+		fi
+		pack=$(language_pack firefox-l10n)
+		[[ -z $pack ]] || pkg_installed "$pack" || missing+=("$pack")
+	fi
+	((${#missing[@]})) || return 0
+	info "Installing ${missing[*]}..."
+	apt_get install -y "${options[@]}" "${missing[@]}" ||
+		notice 'apt could not install them in one run: each step installs its own'
+}
+
 # ---------- Step 1: system packages ----------
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
 # prompt that the shell's settings in tare-desktop-settings start, and Extension Manager, which opens the settings of
@@ -229,8 +273,9 @@ Pin-Priority: 100'
 Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
-	apt_install git gh make gnome-shell-extension-manager
-	apt_install_optional jq ripgrep shellcheck shfmt starship rustup fastfetch
+	install_ahead
+	apt_install "${system_packages[@]}"
+	apt_install_optional "${system_tools[@]}"
 	((! bad)) || fail 'A package repository could not be added'
 	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager${left_out[*]:+, except ${left_out[*]}}"
 }
@@ -262,8 +307,8 @@ step_firefox() {
 step_libreoffice() {
 	local pack left_out
 	pack=$(language_pack libreoffice-l10n)
-	apt_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome ${pack:+"$pack"}
-	apt_install_optional simple-scan
+	apt_install "${office_packages[@]}" ${pack:+"$pack"}
+	apt_install_optional "${office_tools[@]}"
 	ok "LibreOffice Writer, Calc and Impress, and Document Scanner${left_out[*]:+, except ${left_out[*]}}"
 }
 
@@ -274,7 +319,7 @@ step_libreoffice() {
 # Tare's apt source where it was removed. Debian's app catalogue has its icons in JPEG XL, and GTK 4 draws nothing
 # for such an app icon: with djxl, of libjxl-tools, a program of tare-desktop-settings makes them PNG.
 step_software() {
-	apt_install tare-store flatpak libjxl-tools
+	apt_install "${store_packages[@]}"
 	add_remote flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 	add_remote flatpark https://dl.flatpark.org/flatpark.flatpakrepo
 	ok 'Tare Store with Flathub and FlatPark'

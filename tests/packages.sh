@@ -845,14 +845,14 @@ if [ "$(cat "$state/fail")" = theme ]; then
 fi
 case $* in
 --reset) : >"$state/theme" ;;
-'-R '*)
-	[ -e "$(theme_file "$2")" ] || exit 1
-	echo "$2" >"$state/theme"
-	echo 'update-initramfs: Generating /boot/initrd.img'
-	;;
-*)
+# With -R the real one builds the initramfs itself, there and then: Tare's scripts leave that to update-initramfs.
+-* | *' '*)
 	echo "plymouth-set-default-theme: not a call the tests know: $*" >&2
 	exit 64
+	;;
+*)
+	[ -e "$(theme_file "$1")" ] || exit 1
+	echo "$1" >"$state/theme"
 	;;
 esac
 EOF
@@ -869,7 +869,7 @@ EOF
 # and the wallpaper. What the person chose in their place stays.
 test_packages_branding() {
 	local root="$test_dir/packages-branding" fs tools state branding files themes flat kind size file schemas
-	local args=() choose='plymouth-set-default-theme -R tare' rebuild='update-initramfs -u'
+	local args=() choose=$'plymouth-set-default-theme tare\tupdate-initramfs -u' rebuild='update-initramfs -u'
 	fs=$root/fs tools=$root/tools state=$root/tools.state files=$root/files themes=$root/fs/usr/share/plymouth/themes
 	mkdir -p "$root"
 	build_packages
@@ -1040,7 +1040,8 @@ test_packages_branding() {
 	}
 	vendor Debian
 
-	# With Plymouth, a first install makes the boot screen and chooses it.
+	# With Plymouth, a first install makes the boot screen and chooses it, and asks for the initramfs as an update
+	# does: update-initramfs builds it once, when the whole run of dpkg is done.
 	plymouth_themes "$themes"
 	dpkg_in --force-depends -i "$branding"
 	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
@@ -1081,8 +1082,15 @@ test_packages_branding() {
 	# What goes wrong with the boot screen is said in a line, and the package is set up, updated and removed.
 	echo theme >"$state/fail"
 	dpkg_in --force-depends -i "$branding"
-	[[ $(calls) == "$choose" ]]
+	[[ $(calls) == 'plymouth-set-default-theme tare' && -z $(<"$state/theme") ]]
 	grep -Fqx "tare-branding: Tare's boot screen could not be set" "$fs.err"
+	# A first install whose initramfs cannot be built has chosen the boot screen, for the next one that is built.
+	dpkg_in -r tare-branding
+	[[ -z $(calls) ]]
+	echo initramfs >"$state/fail"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
+	grep -Fqx 'tare-branding: update-initramfs failed, so the computer starts with the boot screen it had.' "$fs.err"
 	echo tare >"$state/theme"
 	echo initramfs >"$state/fail"
 	echo throbber >"$themes/spinner/throbber-0001.png"

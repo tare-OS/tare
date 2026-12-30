@@ -94,6 +94,16 @@ Anthropic's desktop app for Claude is offered in the same way: it is in Tare Sto
 
 `debian-late.sh` adds Anthropic's signing key, checked against its fingerprint, Anthropic's apt source (`/etc/apt/sources.list.d/claude-desktop.sources`) and an app catalogue (`/usr/share/swcatalog/xml/downloads.claude.ai.xml`, with the package's icon). When the key cannot be downloaded, Claude is left out and the install goes on. FlatPark has a Flatpak of the app, made by its community from Anthropic's package. Tare Store shows the two as one app with two sources.
 
+## The initramfs is built once
+
+The initramfs is the small system that the computer starts Tare from. Whenever a package with something for it is installed, it is built anew: firmware, Plymouth, Tare's boot screen, the processor's microcode. An install had seven such builds, the later ones about 13 seconds each on the computer they were measured on: over a minute of an install of five, for an initramfs of which only the last was used.
+
+So the install builds it twice: once with the kernel, as Debian's installer does, and once at the end, with all of it. In between, [`debian-hooks.sh`](../installers/debian-hooks.sh) has the new system's own switch for it turned off (`update_initramfs` in `/etc/initramfs-tools/update-initramfs.conf`), from the moment the installer starts to install the software. The last build comes after the installer's own last change to it, the microcode, and the switch is on again before it: the file is then as its package has it, and the system builds its initramfs as any Debian does.
+
+Should the last build fail, the install goes on, and the installer's log has a line with `tare` that says so. The system then starts from the initramfs that was built with the kernel, without Tare's boot screen and the microcode until `sudo update-initramfs -u` builds it.
+
+Tare's own package for the boot screen, `tare-branding`, has the same care wherever it is installed: it chooses the boot screen and leaves the build to the end of apt's run, where Plymouth's own way to choose a theme builds at once and apt's run then builds again.
+
 ## What is on the image
 
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.

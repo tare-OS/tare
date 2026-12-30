@@ -20,7 +20,7 @@
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
-# screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
+# screen, also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
 # in apt's current format, VS Code's, Claude's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, and no word of a package's
 # script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
 # with what was found in its place.
@@ -698,6 +698,17 @@ installed_checks() {
 	check "GRUB's menu" "grep -q \"^menuentry 'Tare GNU/Linux'\" /boot/grub/grub.cfg" "grep '^menuentry ' /boot/grub/grub.cfg"
 	# shellcheck disable=SC2016
 	check 'the boot screen' '[ "$(plymouth-set-default-theme)" = tare ]' plymouth-set-default-theme
+	# The install builds the initramfs once, at its end (debian-hooks.sh initramfs): that one has Tare's boot screen,
+	# which no earlier one could have. And the switch that kept the install from building it each time is on again,
+	# in a file that is as its package has it: left off, no change would reach the initramfs of this system again.
+	# shellcheck disable=SC2016
+	check 'the boot screen in the initramfs' \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth' \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep plymouth/themes/; ls -l /boot'
+	# shellcheck disable=SC2016
+	check "the initramfs's switch" \
+		'grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]' \
+		"grep '^update_initramfs' /etc/initramfs-tools/update-initramfs.conf; dpkg --verify initramfs-tools"
 	# shellcheck disable=SC2016
 	check 'the package tare-desktop-settings' \
 		'[ "$(dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings)" = '\''install ok installed'\'' ]' \
