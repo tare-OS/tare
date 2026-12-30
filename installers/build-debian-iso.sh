@@ -149,10 +149,10 @@ if [[ -n $packages ]]; then
 else
 	stage "Building Tare's packages"
 	packages=$work/packages
-	# Each says itself what is wrong.
-	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
-	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
-	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" || exit 1
+	# Each says itself what is wrong, and its steps where this build says its own.
+	"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
+	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
+	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
 for name in "${tare_packages[@]}"; do

@@ -192,9 +192,9 @@ build_packages() {
 	[[ ! -d $test_dir/packages ]] || return 0
 	[[ ! -d $test_dir/tree ]] || rm -r "$test_dir/tree"
 	packages_tree "$test_dir/tree"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages"
+	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages" >/dev/null
 }
 
 # packages_for_shells SHELLS OUT [TILING_SHELLS]: Tare's packages in the folder OUT, as build_packages makes them but
@@ -209,9 +209,9 @@ packages_for_shells() {
 		"$tiling_stand_in" "$3"
 	packages_tree "$dir/tree"
 	pins "$dir/sources" >"$dir/tree/sources.conf"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2"
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2" >/dev/null
 }
 
 # package_files NAME: the files and links in that built package, sorted, as ./usr/share/...
@@ -251,13 +251,13 @@ test_packages_keyring() {
 	packages_tree "$root/tree"
 	sed -i 's/^address=.*/address=apt.example.org/' "$root/tree/repository.conf"
 	cp installers/debian-cd-key.asc "$root/tree/keyring/tare-archive-keyring.asc"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/key"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/key" >/dev/null
 	dpkg-deb -x "$root/key/tare-archive-keyring_0.1.0_all.deb" "$root/key/fs"
 	grep -Fqx 'Enabled: no' "$root/key/fs/$source"
 	[[ ! -e $root/key/fs$key ]]
 	# With an address too, the source is on and the key is there.
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both" >/dev/null
 	dpkg-deb -x "$root/both/tare-archive-keyring_0.1.0_all.deb" "$root/both/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: forky' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
@@ -293,7 +293,7 @@ test_packages_keyring() {
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
 	# An address alone does not turn it on either.
 	rm "$root/tree/keyring/tare-archive-keyring.asc"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/address"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/address" >/dev/null
 	dpkg-deb -x "$root/address/tare-archive-keyring_0.1.0_all.deb" "$root/address/fs"
 	grep -Fqx 'Enabled: no' "$root/address/fs/$source"
 	[[ ! -e $root/address/fs$key ]]
@@ -1118,7 +1118,7 @@ EOF
 	packages_tree "$root/repo/packages"
 	cp installers/install.sh "$root/repo/installers/"
 	rm "$root/repo/logos/tare-wallpaper.svg"
-	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/dark"
+	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/dark" >/dev/null
 	rm "$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$root/dark/tare-branding_0.1.0_all.deb"
 	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
@@ -1218,14 +1218,20 @@ EOF
 		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$1"
 	}
 	sources=$root/kept
-	build "$root/next"
+	# It says each step as it starts, a download among them, and each package it has written.
+	build "$root/next" >"$root/said"
+	diff -u <(sed -e 's/^/build: Downloading /' -e 's/$/.../' "$root/asked" &&
+		printf 'build: %s...\n' 'Drawing the wallpapers' "Building Tare's packages, version 0.1.1" &&
+		printf 'build: Made %s\n' "$root/next"/*.deb) "$root/said"
 	diff -u <(printf '%s\n' "$address/tare-dock/releases/download/v$dock_stand_in/tare-dock@tare-os.zip" \
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_stand_in/$tiling.shell-extension.zip" \
 		"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_stand_in/?format=zip" \
 		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
 	diff -u <(cd "$test_dir/sources" && sha256sum -- coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
-	build "$root/again"
+	# With every archive there already, no download is said.
+	build "$root/again" >"$root/said"
+	if grep -q Downloading "$root/said"; then return 1; fi
 	[[ $(wc -l <"$root/asked") == 5 ]]
 	for file in "$root/next"/*.deb; do
 		cmp "$file" "$root/again/${file##*/}"
@@ -2160,7 +2166,10 @@ EOF
 	chmod +x "$root/bin/curl"
 	archive
 	mv "$file" "$root/web/"
-	run 0.1.1 "$root/downloaded"
+	run 0.1.1 "$root/downloaded" >"$root/said"
+	# Each step is said as it starts, and the package once it is written.
+	diff -u <(printf 'store: %s\n' "Downloading $(<"$root/asked")..." "Building Tare Store $store_stand_in..." \
+		"Made $(echo "$root/downloaded"/tare-store_*.deb)") "$root/said"
 	diff -u <(echo "https://github.com/tare-OS/tare-store/releases/download/v$store_stand_in/tare-store-$store_stand_in.tar.xz") \
 		"$root/asked"
 	cmp -s "$file" "$root/web/tare-store-$store_stand_in.tar.xz"
@@ -2299,7 +2308,11 @@ EOF
 	chmod +x "$root/bin/curl"
 	archive
 	mv "$file" "$root/web/"
-	run 0.1.1 "$root/downloaded"
+	run 0.1.1 "$root/downloaded" >"$root/said"
+	# Each step is said as it starts, and the package once it is written.
+	diff -u <(printf 'icons: %s\n' "Downloading $(<"$root/asked")..." \
+		"Building the icon service of Tare Theme $theme_stand_in..." \
+		"Made $(echo "$root/downloaded"/tare-icons_*.deb)") "$root/said"
 	line=https://github.com/tare-OS/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz
 	diff -u <(echo "$line") "$root/asked"
 	cmp -s "$file" "$root/web/${file##*/}"
@@ -2614,7 +2627,7 @@ test_packages_repository() {
 	gpg --armor --export "$good" >"$root/tree/keyring/tare-archive-keyring.asc"
 	gpg --export "$good" >"$root/key.gpg"
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.1 "$debs"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.1 "$debs" >/dev/null
 
 	# With no packages: a signed index that apt takes.
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$root/none" "$root/site" >"$root/out" 2>&1

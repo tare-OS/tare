@@ -211,10 +211,10 @@ tree_packages() {
 	if [[ -z $built_packages ]]; then
 		say "building Tare's packages from this tree..."
 		built_packages=$work/packages
-		# Each says itself what is wrong.
-		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
-		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
-		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+		# Each says itself what is wrong. Their steps are not said here: the line above is this one's.
+		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 	fi
 	mkdir -p "$1"
 	for name in "${tare_packages[@]}"; do

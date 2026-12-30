@@ -22,6 +22,12 @@ fail() {
 	printf 'build: %s\n' "$1" >&2
 	exit 1
 }
+# Each step that takes a while says what it does as it starts, and each package is named once it is written: on standard
+# output, also from a function whose own output is a value. What stops the build is on standard error.
+exec 3>&1
+stage() {
+	printf 'build: %s...\n' "$1" >&3
+}
 
 (($# == 2)) && [[ -n $2 ]] || fail "usage: $0 VERSION OUT_DIR"
 readonly version=$1 out_dir=$2
@@ -75,6 +81,7 @@ take() {
 	local file=$sources/$2
 	if [[ ! -e $file ]]; then
 		command -v curl >/dev/null || fail "curl is required to download $3: make setup"
+		stage "Downloading $3"
 		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$file.part" "$3" ||
 			fail "Unable to download $3."
 		[[ $(sha256sum <"$file.part") == "$4  -" ]] || {
@@ -178,6 +185,7 @@ done
 # The wallpapers, drawn here as PNGs. GNOME draws an SVG again at every login and waits for it before it shows the
 # desktop, and the grain and the blurs of these take seconds. The dark SVG stays in the package beside its PNG,
 # for whoever chose it in GNOME's settings while it was the picture.
+stage 'Drawing the wallpapers'
 mkdir -- "$branding/backgrounds"
 for name in tare-wallpaper-dark tare-wallpaper; do
 	[[ -e $logos/$name.svg ]] || continue
@@ -203,9 +211,13 @@ done < <(find "$source" -name '*.in' -print0)
 
 # -d: whether dh is there is known already, also when it does not come from a package. dpkg-buildpackage writes the
 # packages beside the source, with a .buildinfo and a .changes that nobody needs.
+stage "Building Tare's packages, version $version"
 if ! (cd -- "$source" && dpkg-buildpackage -b -us -uc -d) >"$work/log" 2>&1; then
 	cat -- "$work/log" >&2
 	fail 'The packages did not build.'
 fi
 mkdir -p -- "$out_dir"
 cp -- "$work"/*.deb "$out_dir/"
+for file in "$work"/*.deb; do
+	printf 'build: Made %s\n' "$out_dir/${file##*/}"
+done

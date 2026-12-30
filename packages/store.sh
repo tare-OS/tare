@@ -28,6 +28,11 @@ fail() {
 	printf 'store: %s\n' "$1" >&2
 	exit 1
 }
+# Each step that takes a while says what it does as it starts, and the package is named once it is written: on standard
+# output. What stops the build is on standard error.
+stage() {
+	printf 'store: %s...\n' "$1"
+}
 
 (($# == 2)) && [[ -n $2 ]] || fail "usage: $0 VERSION OUT_DIR | unpack DIR"
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -57,6 +62,7 @@ archive=$sources/tare-store-$store_version.tar.xz
 address=https://github.com/tare-OS/tare-store/releases/download/v$store_version/tare-store-$store_version.tar.xz
 if [[ ! -e $archive ]]; then
 	command -v curl >/dev/null || fail "curl is required to download $address: make setup"
+	stage "Downloading $address"
 	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$archive.part" "$address" ||
 		fail "Unable to download $address."
 	[[ $(sha256sum <"$archive.part") == "$store_sha256  -" ]] || {
@@ -109,6 +115,7 @@ if ! (cd -- "$source" && dpkg-checkbuilddeps) 2>"$work/needs"; then
 	fail "The store's build needs these packages of Debian testing, which are not installed: $needs. make setup installs them."
 fi
 # No package of debugging symbols: nothing takes one. -d: what the build needs was checked just above.
+stage "Building Tare Store $store_version"
 if ! (cd -- "$source" && DEB_BUILD_OPTIONS=noautodbgsym dpkg-buildpackage -b -us -uc -d) >"$work/log" 2>&1; then
 	cat -- "$work/log" >&2
 	fail 'The store did not build.'
@@ -118,3 +125,4 @@ built=("$work/unpacked"/*.deb)
 	fail "The store's build did not make the one package tare-store."
 mkdir -p -- "$out_dir"
 cp -- "${built[0]}" "$out_dir/"
+printf 'store: Made %s\n' "$out_dir/${built[0]##*/}"
