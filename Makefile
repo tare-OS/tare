@@ -1,4 +1,4 @@
-.PHONY: help check test setup packages pins iso boot-test install-test clean
+.PHONY: help check test setup packages pins iso iso-system boot-test install-test clean
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
@@ -112,6 +112,9 @@ iso: check test packages ## Build the installer image for Debian testing, dist/t
 	@TARE_CACHE=$(CACHE) $(if $(SYSTEM_IMAGE),TARE_SYSTEM_IMAGE=$(SYSTEM_IMAGE) )TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
+
+iso-system: SYSTEM_IMAGE := 1
+iso-system: iso ## The same, with the system on it as one file, for faster installs
 
 boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMWARE=bios alone; pictures in dist/boot-test
 	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)

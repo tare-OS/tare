@@ -158,7 +158,7 @@ The netinst image and the packages are kept in `dist/cache` for the next build. 
 
 | | |
 |---|---|
-| `make iso SYSTEM_IMAGE=1` | Also puts [the system on the image as one file](installer.md#the-system-as-one-file) |
+| `make iso-system` | Also puts [the system on the image as one file](installer.md#the-system-as-one-file) |
 | `make iso CACHE=` | Downloads everything again |
 | `TARE_NETINST=FILE make iso` | Uses a netinst image you already have. It must still match Debian's signed checksums |
 | `TARE_DEBIAN_KEYRING=FILE make iso` | Uses another Debian archive keyring than the one from `debian-archive-keyring` |
