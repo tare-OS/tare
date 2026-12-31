@@ -5,6 +5,12 @@ name: Image
 # takes its room, and the image itself are the run's artifacts.
 on:
   workflow_dispatch:
+    inputs:
+      # Off by default: releases build the image without it, and it takes more of the runner's disk and time.
+      system_image:
+        description: Put the system on the image as one file
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,7 +32,8 @@ jobs:
     name: Build and start the installer image
     needs: store
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The system image is one more system to install and to compress.
+    timeout-minutes: ${{ inputs.system_image && 90 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,10 +50,20 @@ jobs:
         with:
           name: store
           path: dist/packages
+      # The system image is made with mmdebstrap without root, in a user namespace, which Ubuntu's AppArmor refuses
+      # until told otherwise. The runner's disk is too full for it, so the tool sets no build here uses go first.
+      - name: Get ready to build the system image
+        if: inputs.system_image
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get install -y -q --no-install-recommends mmdebstrap squashfs-tools-ng uidmap
       # The token is for GitHub's API alone, as in the release.
       - name: Build the image
         env:
           GH_TOKEN: ${{ github.token }}
+          # Empty leaves the system image out.
+          TARE_SYSTEM_IMAGE: ${{ inputs.system_image && '1' || '' }}
         run: TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
       # The runner has /dev/kvm, for root alone: the rule lets the job's user start a virtual machine with it.
       - name: Start the image with UEFI and with a BIOS

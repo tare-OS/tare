@@ -45,9 +45,11 @@ test: ## Run every test
 # What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
 # the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
 # machine's saved states) to start it. What the builds of Tare Store, the icon service and tare-sources need is no list
-# here: the packaging of each names it, and apt reads it there. Debian testing alone has all of it.
+# here: the packaging of each names it, and apt reads it there. Debian testing alone has all of it. mmdebstrap,
+# squashfs-tools-ng (tar2sqfs) and uidmap (newuidmap) make the system as one file (installers/build-system-image.sh).
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
-	build-essential debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3
+	build-essential debhelper dpkg-dev fakeroot lintian librsvg2-bin libglib2.0-bin dconf-cli unzip python3 \
+	mmdebstrap squashfs-tools-ng uidmap
 
 setup: ## Install what make test, packages, iso, boot-test and install-test need (debhelper, xorriso, QEMU, OVMF), with apt
 	@command -v apt-get >/dev/null || { echo 'make setup needs apt (Debian, Ubuntu and their derivatives).' >&2; exit 1; }
@@ -95,9 +97,12 @@ pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, them
 	@packages/pins.sh
 	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store'
 
+# SYSTEM_IMAGE=1 also puts the system on the image as one file, which an install copies to the disk.
+SYSTEM_IMAGE ?=
+
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
 iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
-	@TARE_CACHE=$(CACHE) TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
+	@TARE_CACHE=$(CACHE) $(if $(SYSTEM_IMAGE),TARE_SYSTEM_IMAGE=$(SYSTEM_IMAGE) )TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
 
@@ -108,9 +113,11 @@ boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMW
 # FIRMWARE=uefi in place of a BIOS, or FIRMWARE=secureboot for UEFI with Secure Boot on, which also restarts the
 # new system with GRUB under Tare's name; FILES=tree for this tree's answers, scripts and packages in place of the image's;
 # SAVE=late (or connect, network, packages) to save the machine before that step,
-# and FROM=late to go on from it.
+# and FROM=late to go on from it. TEST_LANGUAGE=pt installs in Portuguese: not LANGUAGE, which most desktops have in
+# the environment, where make would read it as its own.
 install-test: ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
 	@TARE_TEST_FILES=$(FILES) TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
+		TARE_TEST_LANGUAGE=$(TEST_LANGUAGE) \
 		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'
 

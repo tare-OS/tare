@@ -17,6 +17,8 @@
 #
 # TARE_DOWNLOADS=DIR  a folder of downloads made beforehand, each in a file named by the SHA-256 of its address, as
 #   the installer image has one (build-debian-iso.sh): what is there is not downloaded.
+# TARE_NO_UPDATE=1  apt's package lists are used as they are, with no apt-get update, as debian-late.sh asks on a system
+#   copied from the system image.
 # TARE_ROOT=DIR  a folder to write to in place of /, for the tests.
 set -euo pipefail
 
@@ -83,6 +85,7 @@ apt_get() {
 # apt-get update does not wait for the lock of the lists by itself.
 apt_update() {
 	local output tries=0
+	[[ ${TARE_NO_UPDATE:-} != 1 ]] || return 0
 	until output=$(apt_get update 2>&1 >/dev/null); do
 		if [[ $output != *'Could not get lock'* ]] || ((++tries >= 30)); then
 			printf '%s\n' "$output" >&2

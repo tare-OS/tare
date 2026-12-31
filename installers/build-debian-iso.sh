@@ -28,10 +28,16 @@
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
 # Debian's signed checksums, of the image and of each package, downloads the rest, and leaves in the folder what
 # it used and nothing else, so the image is the one a build without the folder makes.
+# TARE_SYSTEM_IMAGE=1 also puts the system on the image as one file, /live/filesystem.squashfs, which
+# build-system-image.sh, beside this script, makes from the packages on the image, with the list of its packages in
+# /tare/system.packages and the KiB it takes on a disk in /tare/system.size, and leaves those packages out of the pool; and the component of Debian's installer that copies such a file to the disk, live-installer.
+# That image may be larger than the files a GitHub release takes, which the build then says. Unset or empty, the image
+# has none of it.
 # GH_TOKEN, where it is set, goes to GitHub's API and nowhere else: the build asks it for a maker's release of a tool
 # that Debian testing does not have (maker_releases, below), and GitHub answers an address without a token only 60
 # times an hour. curl reads it from its input: an argument is for every user of the computer to read.
-# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, tar, apt, dpkg-deb and jq.
+# Needs curl, gpg, gpgv, xorriso, cpio, gzip, md5sum, sha256sum, tar, apt, dpkg-deb and jq; with TARE_SYSTEM_IMAGE=1
+# also mmdebstrap, tar2sqfs (squashfs-tools-ng) and newuidmap (uidmap).
 # First of all, no trace of the commands, whoever asked for one: it would show the token.
 set +x
 token=${GH_TOKEN:-}
@@ -87,6 +93,13 @@ readonly snapshot_days=(7 30 90 180)
 # The image is not written without Document Scanner: with none of those places, the build stops.
 readonly never_left_out=(simple-scan)
 readonly bios_packages=(grub-pc)
+# What an install takes from the pool also where the system comes from one file (TARE_SYSTEM_IMAGE): what depends on the
+# computer, which that file leaves out, and the two packages that debian-late.sh reads its list of GNOME's from. Of GRUB
+# that is every part for one kind of firmware, BIOS or UEFI: the installer first removes the other kind's, and stops
+# where the system has parts of it that something else needs.
+readonly always_in_pool=(grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed shim-signed efibootmgr grub-pc grub-pc-bin
+	intel-microcode amd64-microcode lvm2 cryptsetup cryptsetup-initramfs mdadm btrfs-progs xfsprogs qemu-guest-agent
+	spice-vdagent open-vm-tools gnome gnome-core)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
 # What GitHub takes as one file of a release.
@@ -122,7 +135,12 @@ apt_progress() {
 (($# == 1)) || fail "usage: $0 OUTPUT_ISO"
 output=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for command in curl gpg gpgv xorriso cpio gzip md5sum sha256sum tar apt-get apt-cache apt-ftparchive dpkg-deb jq; do
+system_image=${TARE_SYSTEM_IMAGE:-}
+[[ -z $system_image || $system_image == 1 ]] || fail "TARE_SYSTEM_IMAGE is 1 or nothing, and not '$system_image'."
+commands=(curl gpg gpgv xorriso cpio gzip md5sum sha256sum tar apt-get apt-cache apt-ftparchive dpkg-deb jq)
+# What build-system-image.sh needs is asked for here too: its turn comes after all the downloads.
+[[ -z $system_image ]] || commands+=(mmdebstrap tar2sqfs newuidmap)
+for command in "${commands[@]}"; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 work=$(mktemp -d)
@@ -235,6 +253,14 @@ chmod -R u+w "$work/iso"
 # with the modules of another one it stops at "No kernel modules were found". md5sum.txt names every package.
 module_kernels=$(sed -n 's#^.*/[^/_]*-modules-\([^/_]*\)-di_[^/]*\.udeb$#\1#p' "$work/iso/md5sum.txt" | sort -u)
 [[ -n $module_kernels ]] || fail "$netinst_name has no kernel module packages for its installer."
+# live-installer needs three more of the installer's components, which it does not bring: the kernel's modules to open
+# the system's one file, and the tools that copy the files' extended attributes.
+if [[ -n $system_image ]]; then
+	for component in squashfs-modules loop-modules attr-udeb; do
+		grep -Eq "/$component(-[^/]*-di)?_[^/]*\.udeb\$" "$work/iso/md5sum.txt" ||
+			fail "$netinst_name has no $component, which live-installer needs."
+	done
+fi
 
 # The answers and the three scripts, added to each initrd as a cpio archive of their own, owned by root.
 mkdir -p "$work/payload/tare"
@@ -739,14 +765,52 @@ awk '/^Package:/ {name = $2} /^Priority:/ {priority = $2} /^Section:/ {section =
 (cd "$disc" && apt-ftparchive -q packages pool "$work/override") >"$index/binary-amd64/Packages" 2>"$work/apt.log" ||
 	fail "Unable to index the packages: $(tail -n 3 "$work/apt.log")"
 gzip -9nk "$index/binary-amd64/Packages"
-(cd "$disc" && apt-ftparchive -q -o APT::FTPArchive::Release::Origin=Debian \
-	-o APT::FTPArchive::Release::Label=tare-disc -o APT::FTPArchive::Release::Suite=testing \
-	-o APT::FTPArchive::Release::Codename="$codename" -o APT::FTPArchive::Release::Architectures=amd64 \
-	-o APT::FTPArchive::Release::Components=main release "dists/$codename") >"$work/Release" ||
-	fail "Unable to write the index's Release file."
-mv "$work/Release" "$disc/dists/$codename/Release"
-# debian-hooks.sh knows the image by this list of its packages, one "name version" a line.
-awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/tare/pool"
+# live-installer, the component of Debian's installer that copies a system to the disk from one file, which the netinst
+# does not have. It is the stable release's, as the installer is: an apt of its own reads that release's components, so
+# that the image's apt never knows them, and checks it against the list that Debian's archive key signed. It goes to the
+# pool only now: the index above is of the new system's packages, and apt-ftparchive would list a component among them.
+add_live_installer() {
+	local folder=$work/installer-apt components=$index/debian-installer/binary-amd64 found path stanza
+	mkdir -p "$folder/sources" "$folder/preferences" "$folder/lists/partial" "$folder/cache/archives/partial" "$folder/get"
+	: >"$folder/status"
+	sed "s#\"$apt_dir/#\"$folder/#" "$apt_dir/apt.conf" >"$folder/apt.conf"
+	printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' "Suites: $stable" \
+		'Components: main/debian-installer' "Signed-By: $debian_keyring" >"$folder/sources/debian.sources"
+	if ! (cd "$folder/get" && export APT_CONFIG=$folder/apt.conf && apt-get update -qq &&
+		apt-get download -qq live-installer >/dev/null) 2>"$work/apt.log"; then
+		fail "Unable to download live-installer, of Debian $stable's installer: $(tail -n 3 "$work/apt.log")"
+	fi
+	mapfile -t found < <(find "$folder/get" -maxdepth 1 -name 'live-installer_*.udeb')
+	[[ ${#found[@]} == 1 ]] || fail "Debian $stable's installer does not have one live-installer."
+	path=pool/main/l/live-installer/${found[0]##*/}
+	stanza=$(APT_CONFIG=$folder/apt.conf apt-cache show live-installer 2>>"$work/apt.log" | sed "s#^Filename: .*#Filename: $path#") &&
+		[[ $stanza == *"Filename: $path"* ]] ||
+		fail "Debian $stable's package lists do not describe live-installer: $(tail -n 3 "$work/apt.log")"
+	mkdir -p "$disc/${path%/*}"
+	mv -- "${found[0]}" "$disc/$path"
+	# The installer's index, with this one after what it lists, an empty line after each.
+	gzip -dc "$components/Packages.gz" >"$work/components" || fail "Unable to read the installer's index of its components."
+	printf '%s\n\n' "$(<"$work/components")" "$stanza" >"$components/Packages"
+	gzip -9nc "$components/Packages" >"$components/Packages.gz"
+}
+if [[ -n $system_image ]]; then
+	stage "Adding live-installer to the installer's components"
+	add_live_installer
+fi
+# The Release file, with the checksums of the indexes, and /tare/pool, both from the indexes as they are.
+describe_pool() {
+	# apt-ftparchive would give an old Release file's checksum in the new one.
+	rm -f -- "$disc/dists/$codename/Release"
+	(cd "$disc" && apt-ftparchive -q -o APT::FTPArchive::Release::Origin=Debian \
+		-o APT::FTPArchive::Release::Label=tare-disc -o APT::FTPArchive::Release::Suite=testing \
+		-o APT::FTPArchive::Release::Codename="$codename" -o APT::FTPArchive::Release::Architectures=amd64 \
+		-o APT::FTPArchive::Release::Components=main release "dists/$codename") >"$work/Release" ||
+		fail "Unable to write the index's Release file."
+	mv "$work/Release" "$disc/dists/$codename/Release"
+	# debian-hooks.sh knows the image by this list of its packages, one "name version" a line.
+	awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/tare/pool"
+}
+describe_pool
 # Tare's dock and top bar each list the GNOME Shells they are for, and GNOME switches off one that does not list its
 # own: the image is not built with a GNOME Shell that either does not know.
 shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/tare/pool")
@@ -786,6 +850,54 @@ grep -q '  \./\.disk/base_installable$' "$work/iso/md5sum.txt" ||
 mapfile -t stale < <(sed -n -E 's#^[0-9a-f]{32}  \.(/pool/(main|contrib)/.*\.deb)$#\1#p' "$work/iso/md5sum.txt")
 sed -i -E "\\#  \\./pool/(main|contrib)/.*\\.deb\$#d; \\#  \\./dists/$stable/#d" "$work/iso/md5sum.txt"
 mv "$work/downloads" "$disc/tare/downloads"
+# What the system image has goes from the pool: an install copies it and never asks apt for it. A package goes where the
+# index gives it the name and the version that the system image has; gnome and gnome-core stay all the same. The index
+# loses their entries and is not made anew, which would read the whole pool again and list live-installer with it.
+trim_pool() {
+	local file package absent=()
+	awk -v gone="$work/gone" '
+		!pool { installed[$1 " " $2] = 1; next }
+		{
+			name = version = file = ""
+			count = split($0, lines, "\n")
+			for (i = 1; i <= count; i++) {
+				if (lines[i] ~ /^Package: /) name = substr(lines[i], 10)
+				if (lines[i] ~ /^Version: /) version = substr(lines[i], 10)
+				if (lines[i] ~ /^Filename: /) file = substr(lines[i], 11)
+			}
+			if (name != "gnome" && name != "gnome-core" && ((name " " version) in installed)) print file >gone
+			else printf "%s\n\n", $0
+		}' "$disc/tare/system.packages" RS= pool=1 "$index/binary-amd64/Packages" >"$work/Packages" ||
+		fail "Unable to leave out of the pool what the system image has."
+	[[ -s $work/gone ]] || fail "The system image has none of the pool's packages, which it is made from."
+	while read -r file; do
+		rm -- "$disc/$file"
+	done <"$work/gone"
+	find "$disc/pool" -type d -empty -delete
+	mv "$work/Packages" "$index/binary-amd64/Packages"
+	gzip -9nc "$index/binary-amd64/Packages" >"$index/binary-amd64/Packages.gz"
+	describe_pool
+	for package in "${always_in_pool[@]}"; do
+		grep -q "^$package " "$disc/tare/pool" || absent+=("$package")
+	done
+	((${#absent[@]} == 0)) || {
+		package=$(printf '%s, ' "${absent[@]}")
+		fail "The pool does not have ${package%, }, which an install takes from there: the system image has it and should not, or the build never put it in the pool."
+	}
+}
+# The system as one file, last of what goes on the disc: it is installed from the disc's folder as an install without a
+# network does it, from the pool by its index and Release file, with Tare's packages and the downloads above. apt's
+# settings of this build are not for it. The script says itself what is wrong.
+if [[ -n $system_image ]]; then
+	stage 'Building the system image from the packages'
+	mkdir "$disc/live"
+	env -u APT_CONFIG "$here/build-system-image.sh" "$disc" "$codename" "$disc/live/filesystem.squashfs" >&2 || exit 1
+	mv "$disc/live/filesystem.squashfs.packages" "$disc/tare/system.packages"
+	mv "$disc/live/filesystem.squashfs.size" "$disc/tare/system.size"
+	map+=(-map "$disc/live" /live)
+	stage 'Leaving out of the pool what the system image has'
+	trim_pool
+fi
 (cd "$disc" && find . -type f -exec md5sum {} +) >>"$work/iso/md5sum.txt"
 map+=(-map "$disc/pool" /pool -map "$disc/dists/$codename" "/dists/$codename" -map "$disc/tare" /tare
 	-map "$work/iso/md5sum.txt" /md5sum.txt)
@@ -795,7 +907,7 @@ xorriso -indev "$netinst" -outdev "$output" -rm_r "/dists/$stable" /dists/stable
 	-boot_image any replay 2>"$work/xorriso.log" ||
 	fail "Unable to write $output: $(tail -n 3 "$work/xorriso.log")"
 size=$(stat -c %s "$output")
-((size <= release_file_limit)) ||
+((size <= release_file_limit)) || [[ -n $system_image ]] ||
 	fail "$output is $size bytes: a GitHub release takes files of $release_file_limit bytes at most."
 printf 'build-debian-iso: %s, from %s, with %s packages of Debian testing (%s)\n' "$output" "$(<"$work/info")" \
 	"$(wc -l <"$disc/tare/pool")" "$codename"
@@ -809,14 +921,18 @@ folder_size() {
 }
 sizes() {
 	# sed and not head for the first 30: head stops reading, which ends sort, and with it the build.
-	local pool_size makers_size downloads_size largest
+	local pool_size makers_size downloads_size system_size=0 system=() largest
 	pool_size=$(folder_size "$disc/pool")
 	makers_size=$(folder_size "$disc/tare/apt")
 	downloads_size=$(folder_size "$disc/tare/downloads")
+	if [[ -n $system_image ]]; then
+		system_size=$(folder_size "$disc/live/filesystem.squashfs")
+		system=("$system_size" 'The system, as one file')
+	fi
 	printf '%s %s\n' "$size" "The image, of the $((release_file_limit / 1048576)) MiB a GitHub release takes" \
 		"$pool_size" "Debian testing's packages" "$makers_size" "Mozilla's and GitHub's packages, with their lists" \
-		"$downloads_size" "The setup's downloads" \
-		"$((size - pool_size - makers_size - downloads_size))" "Debian's installer, its components and the firmware" |
+		"$downloads_size" "The setup's downloads" "${system[@]}" \
+		"$((size - pool_size - makers_size - downloads_size - system_size))" "Debian's installer, its components and the firmware" |
 		LC_ALL=C awk '{size = $1; sub(/^-?[0-9]+ /, ""); printf "%8.1f MiB  %s\n", size / 1048576, $0}'
 	largest=$(find "$disc/pool" "$disc/tare/apt/archives" -name '*.deb' -printf '%s %f\n' | sort -rn | sed -n '1,30p')
 	printf '\nThe %s largest packages, and the packages on the image that ask for each:\n' "$(wc -l <<<"$largest")"
@@ -844,3 +960,7 @@ sizes() {
 }
 sizes | tee "${output%.iso}.sizes.txt"
 say_missing
+# Only an image with the system as one file gets this far over the limit. In whole MiB, rounded up.
+((size <= release_file_limit)) ||
+	printf 'build-debian-iso: %s is %d MiB, over the %d MiB a GitHub release takes: it needs another place to be published.\n' \
+		"$output" "$(((size + 1048575) / 1048576))" "$((release_file_limit / 1048576))" >&2

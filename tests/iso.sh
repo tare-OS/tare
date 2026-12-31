@@ -63,7 +63,7 @@ test_downloads() {
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
 # stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
-	local root="$test_dir/debian-hooks" code run command cdrom
+	local root="$test_dir/debian-hooks" code run command cdrom kind known name
 	rm -rf "$root"
 	mkdir -p "$root/bin" "$root/image" "$root/target/tmp" "$root/target/var/log/tare"
 	cat >"$root/bin/mock" <<'EOF'
@@ -107,14 +107,54 @@ preseed_fetch) [[ -z ${MOCK_FETCH_FAIL:-} ]] && echo fetched >"$2" ;;
 log-output) shift 2 && exec "$@" ;;
 sleep) "$MOCK_SLEEP" 0.05 ;;
 # The installer's way to run a command in the new system: what the switch for its initramfs has as it runs.
+# Or, for tasksel, what tells it that it is the installer's, and whether apt still has the image's settings.
 in-target)
+	if [[ $* == *tasksel* ]]; then
+		echo "in-target: tasks only ${DEBIAN_TASKS_ONLY:-}, $(ls "${MOCK_LOG%/*}/target/etc/apt/apt.conf.d")" >>"$MOCK_LOG"
+		exit "${MOCK_TASKS_CODE:-0}"
+	fi
 	echo "in-target: $(grep '^update_initramfs=' "${MOCK_LOG%/*}/target/etc/initramfs-tools/update-initramfs.conf")" >>"$MOCK_LOG"
 	exit "${MOCK_BUILD_CODE:-0}"
+	;;
+# The installer's way to load one more of its own components.
+anna-install) exit "${MOCK_ANNA_CODE:-0}" ;;
+# The real one, but where MOCK_TAR_FAIL is among its arguments: it then reads what it is given and fails. The one that
+# unpacks first waits until MOCK_TOGETHER of its kind run, and until df was asked MOCK_ASKED times. Set-user-ID stays
+# without root too, as it does in the installer, where root unpacks.
+tar)
+	[[ $1 != c || /dev/stdin -ef /dev/null ]] || echo 'tar: has input' >>"$MOCK_LOG"
+	if { : >&3; } 2>/dev/null; then
+		echo 'tar: descriptor 3 is open' >>"$MOCK_LOG"
+	fi
+	if [[ -n ${MOCK_TAR_FAIL:-} && " $* " == *" $MOCK_TAR_FAIL "* ]]; then
+		[[ $1 != x ]] || cat >/dev/null
+		exit 1
+	fi
+	[[ $1 == x ]] || exec "$MOCK_TAR" "$@"
+	for ((tries = 0; tries < 200; tries++)); do
+		(($(grep -c '^tar x ' "$MOCK_LOG") < ${MOCK_TOGETHER:-1} || $(grep -c '^df ' "$MOCK_LOG") < ${MOCK_ASKED:-0})) || break
+		"$MOCK_SLEEP" 0.05
+	done
+	((tries < 200)) || exit 1
+	exec "$MOCK_TAR" xp "${@:2}"
+	;;
+# What is used, in KiB: each time the next number of MOCK_USED more than at first, half of it on another filesystem
+# of the new system. One of them is mounted twice, and what is not the new system's fills up too.
+df)
+	[[ -n ${MOCK_USED:-} ]] || exit 1
+	asked=$(grep -c '^df ' "$MOCK_LOG")
+	read -ra used <<<"$MOCK_USED"
+	more=${used[asked - 1]:-${used[-1]}}
+	target=${MOCK_LOG%/*}/target
+	printf '%s\n' 'Filesystem 1024-blocks Used Available Capacity Mounted on' \
+		"/dev/vda1 90000 $((5000 + more / 2)) 1 1% $target" "/dev/vda2 90000 $((700 + more - more / 2)) 1 1% $target/home" \
+		"/dev/vda1 90000 $((5000 + more / 2)) 1 1% $target/media/again" "/dev/vdb1 90000 $((asked * 9000)) 1 1% $target-other" \
+		"tmpfs 90000 $((asked * 9000)) 1 1% /tmp"
 	;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch in-target; do
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch in-target anna-install load-install-cd tar df; do
 		ln -s mock "$root/bin/$command"
 	done
 	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
@@ -130,11 +170,67 @@ EOF
 	# shellcheck disable=SC2016
 	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; }' \
 		'chroot_cleanup() { echo chroot_cleanup >>"$MOCK_LOG"; }' >"$root/chroot-setup.sh"
+	# live-installer's script, as far as the hooks change it: Debian's own loop, from version 58, with a line before
+	# and after it.
+	cat >"$root/postinst.debian" <<'EOF'
+#!/bin/sh -e
+	for place in $PLACES; do
+		[ ! -e $place ] && continue
+
+		SUPPORT=$(echo $place | sed 's,.*\.\(.*\)$,\1,g')
+		info "Using $SUPPORT support for $place"
+
+		PLACE_FOUND=1
+
+		eval ${SUPPORT}_prepare
+		STEPS=$(eval ${SUPPORT}_count)
+
+		db_progress INFO live-installer/progress/copying
+
+		COUNT=0
+		OLD_IFS=$IFS
+		mkdir -p /target
+		exec 4>&0
+		tar c . | \
+		(chdir /target && tar xv) | \
+		(
+			while read line; do
+				COUNT=$(($COUNT + 1))
+				CURRENT=$(($COUNT * 100 / $STEPS))
+
+				[ x$CURRENT = x$LAST_UPDATE ] && continue
+
+				LAST_UPDATE=$CURRENT
+				db_progress STEP 1 <&4
+			done
+			if [ $COUNT -lt $STEPS ]; then
+				error "The tar process copying the live system failed (only $COUNT out of $STEPS files have been copied, last file was $line)."
+				chdir /
+				eval ${SUPPORT}_teardown
+				exit 1
+			fi
+		)
+		exec 0>&4
+		IFS=$OLD_IFS
+		getfattr --dump --no-dereference --match=- --recursive . | \
+			(cd /target && setfattr --no-dereference --restore=-) \
+			|| true
+
+		chdir /
+		eval ${SUPPORT}_teardown
+	done
+exit 0
+EOF
+	chmod 755 "$root/postinst.debian"
+	known=$(sha256sum <"$root/postinst.debian")
+	known=${known%% *}
+	# The checksum in the hooks is the one of Debian's live-installer 58, whole.
+	grep -Fqx 'live_installer_sum=1026c2bfcc20e6b7cb6558d6a3d1dfcb3f1e590aaa8394024cc9587219a6ce10' installers/debian-hooks.sh
 	# A BusyBox built to run its own tools first (busybox-static, as on GitHub's runners) takes chroot, logger and
 	# sleep from itself and not from the PATH, whatever is on it. A function comes before both, in any shell.
 	{
 		echo '#!/bin/sh'
-		for command in chroot logger wget mount umount sleep ip; do
+		for command in chroot logger wget mount umount sleep ip tar df; do
 			printf '%s() { "%s/bin/%s" "$@"; }\n' "$command" "$root" "$command"
 		done
 		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
@@ -143,6 +239,10 @@ EOF
 			-e "s#^initramfs_held=/tmp/#initramfs_held=$root/#" \
 			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
 			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
+			-e "s#^meminfo=/proc/meminfo\$#meminfo=$root/meminfo#; s#^read_mark=/tmp/#read_mark=$root/#" \
+			-e "s#^mounts=/proc/mounts\$#mounts=$root/mounts#; s#^disc_id=/var/lib/#disc_id=$root/#" \
+			-e "s#^base_parts=/usr/lib/#base_parts=$root/#; s#^installer_firmware=/usr/lib/#installer_firmware=$root/installer-#" \
+			-e "s#^live_installer=/var/lib/dpkg/info/#live_installer=$root/#; s#^live_installer_sum=.*#live_installer_sum=$known#" \
 			installers/debian-hooks.sh
 	} >"$root/image/debian-hooks.sh"
 	echo late >"$root/image/debian-late.sh"
@@ -150,7 +250,7 @@ EOF
 	# The stand-in for sleep is first on the PATH, so it gets the real one by its path. The scripts run inside the
 	# installer, which they can talk to.
 	run=(
-		env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" DEBIAN_HAS_FRONTEND=1
+		env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" MOCK_TAR="$(command -v tar)" DEBIAN_HAS_FRONTEND=1
 		DEBCONF_REDIR=1
 	)
 	# Early: the installer gets a hook that asks for the packages before it installs the software, under a name
@@ -290,6 +390,316 @@ EOF
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
 	diff -u <(printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990') \
 		"$root/target/etc/apt/preferences.d/tare-disc.pref"
+	# An image with the installed system on it, and the memory for it: the first step with the disc mounted has it
+	# read ahead, once however often the steps run.
+	local image="$root/cdrom/live/filesystem.squashfs"
+	mkdir -p "${image%/*}"
+	head -c 1048576 /dev/zero >"$image"
+	echo 'MemAvailable:    4194304 kB' >"$root/meminfo"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	[[ $(<"$root/log") == 'logger -t tare The system image is being read ahead' ]]
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	# And the installer's component that copies that system is loaded, after the mirror is turned off.
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	[[ $(grep -c 'being read ahead' "$root/log") == 1 ]]
+	diff -u <(printf '%s\n' "logger -t tare Everything comes from the disc: Debian's mirror is not used during the install" \
+		'anna-install live-installer' 'logger -t tare The system comes from the image: live-installer is loaded' \
+		'logger -t tare live-installer is not the one Tare knows: it copies the system its own way') \
+		<(tail -n 4 "$root/log")
+	# With it comes a part that the installer runs once that system is copied, before its own 50install-firmware.
+	local parts="$root/post-base-installer.d" loose="$root/installer-firmware" linked="$root/target/usr/lib/firmware"
+	[[ $(ls "$parts") == 40copied-system && -x $parts/40copied-system ]]
+	touch "$parts/50install-firmware"
+	[[ $(ls "$parts") == $'40copied-system\n50install-firmware' ]]
+	[[ $(<"$parts/40copied-system") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh copied" ]]
+	# There was no script of live-installer's to change. The one that is known gets our copy in the place of its
+	# pipeline and the loop that reads it, and keeps every other line and its mode. The part of ours is written as ever.
+	local postinst="$root/live-installer.postinst" once='logger -t tare The system is copied by several tar at once'
+	local own='logger -t tare live-installer is not the one Tare knows: it copies the system its own way'
+	# Exactly one of the two is said, once.
+	local how='The system is copied by|live-installer is not the one'
+	cp -p "$root/postinst.debian" "$postinst"
+	rm "$parts/40copied-system"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	[[ -x $parts/40copied-system && $(stat -c %a "$postinst") == 755 ]]
+	[[ $(grep -E "$how" "$root/log") == "$once" ]]
+	# shellcheck disable=SC2016 # the script's own variables
+	diff -u <(
+		sed '/^\t\texec 4>&0$/,$d' "$root/postinst.debian"
+		printf '\t\t%s\n' "if ! sh $root/image/debian-hooks.sh copy; then" $'\terror "The copy of the live system failed."' \
+			$'\tchdir /' $'\teval ${SUPPORT}_teardown' $'\texit 1' 'fi'
+		sed '1,/^\t\texec 0>&4$/d' "$root/postinst.debian"
+	) "$postinst"
+	sh -n "$postinst"
+	# Partitioning may start again, and "network" with it: the script is then as it was left, and still ours.
+	cp -p "$postinst" "$root/postinst.ours"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	cmp "$root/postinst.ours" "$postinst"
+	[[ $(grep -E "$how" "$root/log") == "$once" ]]
+	# One that differs in a byte is another one, and stays as it is. So does one that cannot be written anew: root can
+	# all the same.
+	for kind in other closed; do
+		cp -p "$root/postinst.debian" "$postinst"
+		if [[ $kind == other ]]; then
+			sed -i 's/COUNT=0$/COUNT=1/' "$postinst"
+		else
+			((EUID)) || continue
+			mkdir "$root/closed"
+			mv "$postinst" "$root/closed/"
+			ln -s closed/live-installer.postinst "$postinst"
+			sed -i "s#^live_installer=.*#live_installer=$root/closed/live-installer.postinst#" "$root/image/debian-hooks.sh"
+			chmod 555 "$root/closed"
+		fi
+		cp "$postinst" "$root/postinst.before"
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" network 2>/dev/null
+		cmp "$root/postinst.before" "$postinst"
+		[[ $(grep -E "$how" "$root/log") == "$own" ]]
+		[[ -z $(find "$root" -name 'live-installer.postinst?*') ]]
+	done
+	if [[ -d $root/closed ]]; then
+		chmod 755 "$root/closed"
+		rm -r "$root/closed"
+		sed -i "s#^live_installer=.*#live_installer=$postinst#" "$root/image/debian-hooks.sh"
+	fi
+	rm "$postinst"
+
+	# Copy, which that script then runs in the mounted image: a tree with something in each of the four parts, and
+	# what a copy could lose: hidden names, a name with a space, links, two names of one file, modes.
+	local live="$root/live" target="$root/target" expected size
+	mv "$target" "$root/target.kept"
+	mkdir -p "$target" "$live/etc/a folder" "$live/usr/"{bin,share/private,lib/x86_64-linux-gnu/deep,lib/tool}
+	echo hidden | tee "$live/.top" "$live/usr/.usr" "$live/usr/lib/.lib" >"$live/-dash"
+	echo spaced >"$live/etc/a folder/a file"
+	ln -s usr/bin "$live/bin"
+	ln -s /nowhere "$live/usr/lib/broken"
+	echo library >"$live/usr/lib/x86_64-linux-gnu/deep/lib one.so"
+	echo tool >"$live/usr/lib/tool/helper"
+	echo shared >"$live/usr/share/words"
+	echo program >"$live/usr/bin/first"
+	ln "$live/usr/bin/first" "$live/usr/bin/second"
+	chmod 4755 "$live/usr/bin/first"
+	chmod 700 "$live/usr/share/private"
+	chmod 751 "$live/usr"
+	chmod 711 "$live/usr/lib"
+	touch -d '2026-01-02 03:04:05' "$live/usr" "$live/usr/lib"
+	tree() {
+		(cd "$1" && find . -type d -printf '%P %y %m %U %G\n' -o -printf '%P %y %m %U %G %s %n %l\n' | LC_ALL=C sort &&
+			stat -c '%n %Y' usr usr/lib)
+	}
+	# copy_run SETTING...: the copy to an empty disk, with those settings; its exit code is in code.
+	copy_run() {
+		rm -r "$target"
+		mkdir "$target"
+		: >"$root/log"
+		code=0
+		# shellcheck disable=SC2086
+		(cd "$live" && "${run[@]}" "$@" $shell "$root/image/debian-hooks.sh" copy <"$root/meminfo" 3>/dev/null) || code=$?
+	}
+	local shell=$1
+	expected=$(tree "$live")
+	mkdir -p "$root/cdrom/tare"
+	echo 1000 >"$root/cdrom/tare/system.size"
+	# All four at once, each with its part of the names. The bar follows what is written, on every filesystem of the
+	# new system: 40 of 100 steps, then no more than 99 while they run, and all 100 at the end.
+	copy_run MOCK_TOGETHER=4 MOCK_ASKED=3 MOCK_USED='0 400 2000'
+	((code == 0))
+	diff -u <(echo "$expected") <(tree "$target")
+	[[ $target/usr/bin/first -ef $target/usr/bin/second && $(<"$target/etc/a folder/a file") == spaced ]]
+	diff -u <(printf '%s\n' 'tar c ./-dash ./bin ./etc ./.top usr/bin usr/.usr' 'tar c usr/lib/broken usr/lib/tool usr/lib/.lib' \
+		'tar c usr/lib/x86_64-linux-gnu' 'tar c usr/share') <(grep '^tar c ' "$root/log" | LC_ALL=C sort)
+	[[ $(grep -Fxc "tar x -C $target" "$root/log") == 4 ]]
+	# None of them has a way to answer the installer.
+	if grep '^tar: ' "$root/log"; then return 1; fi
+	diff -u <(printf 'db_progress STEP %s\n' 40 59 1) <(grep '^db_' "$root/log")
+	# A bar that does not move, or no installer to talk to, stops nothing.
+	copy_run MOCK_USED='0 400 2000' MOCK_PROGRESS_CODE=1
+	[[ $code == 0 && $(tree "$target") == "$expected" ]]
+	copy_run MOCK_USED='0 400 2000' DEBIAN_HAS_FRONTEND=
+	[[ $code == 0 && $(tree "$target") == "$expected" ]]
+	if grep '^db_' "$root/log"; then return 1; fi
+	# With no size to go by, or no word of what is used, the bar stays where it is, and the copy is whole.
+	for size in '' none 0 0800 12x 1000; do
+		echo "$size" >"$root/cdrom/tare/system.size"
+		[[ $size != none ]] || rm "$root/cdrom/tare/system.size"
+		if [[ $size == 1000 ]]; then
+			copy_run MOCK_USED=
+		else
+			copy_run MOCK_USED='0 400 2000'
+		fi
+		[[ $code == 0 && $(tree "$target") == "$expected" ]]
+		if grep '^db_' "$root/log"; then return 1; fi
+	done
+	# One part that cannot be read, whichever it is, or not be written, fails the copy, and the bar is not at its end.
+	for name in usr/share usr/lib/x86_64-linux-gnu usr/lib/tool ./etc x; do
+		copy_run MOCK_USED='0 0' MOCK_TAR_FAIL="$name" 2>/dev/null
+		((code == 1))
+		grep -q '^logger -t tare The copy of the system is not whole' "$root/log"
+		if grep '^db_' "$root/log"; then return 1; fi
+	done
+	# A system without one of the folders has one part less.
+	rm -r "${live:?}/usr/share"
+	copy_run MOCK_USED='0 0'
+	[[ $code == 0 && $(tree "$target") == "$(tree "$live")" && $(grep -c '^tar c ' "$root/log") == 3 ]]
+	diff -u <(echo 'db_progress STEP 100') <(grep '^db_' "$root/log")
+	rm -r "$live/usr/lib/x86_64-linux-gnu"
+	copy_run
+	[[ $code == 0 && $(tree "$target") == "$(tree "$live")" && $(grep -c '^tar c ' "$root/log") == 2 ]]
+	unset -f tree copy_run
+	rm -r "$target" "$live" "$root/cdrom/tare/system.size"
+	mv "$root/target.kept" "$target"
+	# The installer's script stops at a file of its own that is a link in the new system: that one goes from the
+	# installer's folder, and what the new system has as a file, or does not have, stays to be copied.
+	mkdir -p "$loose" "$linked" "$root/target/etc/default"
+	touch "$loose/"{regulatory.db,plain.bin,absent.bin} "$linked/plain.bin"
+	ln -s /nowhere/regulatory.db "$linked/regulatory.db"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	[[ $(ls "$loose") == $'absent.bin\nplain.bin' && -L $linked/regulatory.db && -f $linked/plain.bin ]]
+	[[ $(<"$root/log") == "logger -t tare The installer's own firmware file regulatory.db is not copied: the new system has it from a package" ]]
+	# One that cannot be removed is said in the log, and the part still ends well. Root can remove it all the same.
+	if ((EUID)); then
+		touch "$loose/regulatory.db"
+		chmod 555 "$loose"
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" copied 2>/dev/null
+		chmod 755 "$loose"
+		[[ -e $loose/regulatory.db ]]
+		grep -q "^logger -t tare The installer's own firmware file regulatory.db could not be removed" "$root/log"
+	fi
+	# The part has made the link to the system's locale too, which the installer's copy leaves out. One that is there,
+	# even to a file that is not there yet, or a file in its place, is left as it is.
+	local locale="$root/target/etc/default/locale"
+	[[ -L $locale && $(readlink "$locale") == ../locale.conf ]]
+	ln -sfn /nowhere/locale "$locale"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	[[ $(readlink "$locale") == /nowhere/locale ]]
+	rm "$locale"
+	echo 'LANG=pt_PT.UTF-8' >"$locale"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	[[ ! -L $locale && $(<"$locale") == LANG=pt_PT.UTF-8 ]]
+	# Neither is a link that could not be made.
+	if grep -q 'The link /etc/default/locale' "$root/log"; then
+		return 1
+	fi
+	# One that cannot be made is said in the log, once, and the part still ends well.
+	rm -r "${locale%/*}"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied 2>/dev/null
+	[[ $(grep -c '^logger -t tare The link /etc/default/locale could not be made' "$root/log") == 1 ]]
+	mkdir "${locale%/*}"
+	# The same part turns the new system's switch for its initramfs off, as "packages" does where the installer
+	# installs the packages itself: "initramfs" then turns it on again and builds the one initramfs.
+	local switch="$root/target/etc/initramfs-tools/update-initramfs.conf" held="$root/tare.initramfs"
+	mkdir -p "${switch%/*}"
+	printf '%s\n' '# update_initramfs [ yes | all | no ]' '' 'update_initramfs=yes' '' 'backup_initramfs=no' >"$switch"
+	cp "$switch" "$root/switch"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	diff -u <(sed 's/^update_initramfs=yes$/update_initramfs=no/' "$root/switch") "$switch"
+	[[ -e $held ]]
+	grep -Fqx 'logger -t tare The initramfs is not built again until the end of the install, once and with all of it' "$root/log"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" initramfs
+	cmp "$root/switch" "$switch"
+	[[ ! -e $held ]]
+	diff -u <(printf '%s\n' 'in-target update-initramfs -u -k all' 'in-target: update_initramfs=yes') \
+		<(grep '^in-target' "$root/log")
+	# A switch that is off already, or a system without one, is left as it is, and is not ours to turn on.
+	echo 'update_initramfs=no' >"$switch"
+	for kind in off none; do
+		[[ $kind == off ]] || rm "$switch"
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+		[[ ! -e $held ]]
+		if grep -q 'The initramfs' "$root/log"; then
+			return 1
+		fi
+		[[ $kind == none ]] || grep -Fqx 'update_initramfs=no' "$switch"
+	done
+	[[ ! -e $switch ]]
+	# It ends well with no firmware folder in the new system, and with none in the installer.
+	rm -r "$root/target/usr"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	grep -q '^logger -t tare The new system has no firmware folder' "$root/log"
+	[[ -e $loose/plain.bin ]]
+	rm -r "$loose"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" copied
+	# A part that cannot be written does not stop the install either.
+	rm -r "$parts"
+	touch "$parts"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network 2>/dev/null
+	grep -q "^logger -t tare The part that runs once the system is copied could not be written" "$root/log"
+	rm "$parts"
+	# Where "connect" never ran, "network" has it read ahead.
+	rm "$root/tare.read-ahead"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	grep -Fqx 'logger -t tare The system image is being read ahead' "$root/log"
+	# The hook does not wait for the reading, which has none of the installer's descriptors: with a pipe in the
+	# image's place, the reading lasts until something is written there, and the hook and its output end before.
+	rm "$root/tare.read-ahead" "$image"
+	mkfifo "$image"
+	# shellcheck disable=SC2016,SC2086 # the inner shell expands its own arguments
+	timeout 10 bash -c '[[ -z $("$@" 3>&1 6>&1) ]]' _ "${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+	# shellcheck disable=SC2016
+	timeout 10 bash -c ': >"$1"' _ "$image"
+	rm "$image"
+	head -c 1048576 /dev/zero >"$image"
+	# With less memory than the image and 1 GiB, it is not read ahead, and the step goes on; the same where the
+	# memory is not known.
+	for kind in 512 1024 0; do
+		rm "$root/tare.read-ahead"
+		: >"$root/log"
+		echo "MemAvailable:    $((kind * 1024)) kB" >"$root/meminfo"
+		((kind)) || : >"$root/meminfo"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" connect
+		[[ $(<"$root/log") == "logger -t tare The system image is not read ahead: 1 MiB, and $kind MiB of memory are free" ]]
+	done
+	# A component that cannot be loaded is said in the log, and the install goes on, with no part of ours.
+	rm -r "$parts"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_ANNA_CODE=1 $1 "$root/image/debian-hooks.sh" network
+	[[ $(tail -n 1 "$root/log") == 'logger -t tare live-installer could not be loaded: the system is installed package by package' ]]
+	if grep -q 'live-installer is loaded' "$root/log"; then
+		return 1
+	fi
+	[[ ! -e $parts ]]
+	# With no such system on the disc, neither happens.
+	rm -r "$root/cdrom/live"
+	rm "$root/tare.read-ahead"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	if grep -q 'anna-install\|read ahead' "$root/log"; then
+		return 1
+	fi
+	[[ ! -e $root/tare.read-ahead && ! -e $parts ]]
 	rm -r "$root/cdrom" "$root/target/etc"
 	# Late: debian-late.sh runs in the new system with the country chosen and no way to answer the installer, under
 	# a text of our own below the progress bar, which the installer is given first, and which then names each step
@@ -430,6 +840,9 @@ EOF
 	# apt-cdrom kept the disc's index but not its Release, which is not signed: the Release goes beside it, and the
 	# disc's line is trusted only while the setup runs.
 	cdrom='Debian%20GNU_Linux%2013%20-%20NETINST_dists_forky'
+	# A CD or DVD that the installer has mounted, and that apt in the new system can mount itself.
+	echo "/dev/sr0 $root/cdrom iso9660 ro,relatime 0 0" >"$root/mounts"
+	printf '%s\n' 0123456789abcdef-2 'Debian GNU/Linux 13 - NETINST' >"$root/install-cd.id"
 	mkdir -p "$root/cdrom/dists/forky"
 	echo 'Label: tare-disc' >"$root/cdrom/dists/forky/Release"
 	echo index >"$root/target/var/lib/apt/lists/${cdrom}_main_binary-amd64_Packages"
@@ -443,7 +856,65 @@ EOF
 	[[ $(<"$root/target/var/lib/apt/lists/${cdrom}_Release") == 'Label: tare-disc' ]]
 	grep -Fqx 'chroot sources: deb [trusted=yes] cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main' "$root/log"
 	diff -u <(printf '%s\n' '# comment' 'deb cdrom:[Debian GNU/Linux 13 - NETINST]/ forky main') "$root/target/etc/apt/sources.list"
-	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list"
+	# The installer has run Debian's tasksel itself in an install of its packages: it is not run again,
+	# and the disc stays where it is.
+	if grep -q "tasksel\|^load-install-cd\|^umount $root/cdrom\$" "$root/log"; then
+		return 1
+	fi
+	# A system copied from the image has Tare's packages installed: they are neither copied from the disc nor
+	# fetched, and the rest goes to it as ever.
+	touch "$root/target/etc/apt/apt.conf.d/00tare-install"
+	for kind in disc none; do
+		[[ $kind == disc ]] || rm -r "$root/cdrom/tare/packages"
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+		if grep -q 'chroot: has tare-release.deb\|^preseed_fetch' "$root/log"; then
+			return 1
+		fi
+		grep -Fqx 'chroot: has the downloads' "$root/log"
+		grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+		# Debian's tasksel, which the installer does not run then, installs the language's packages: with the image's
+		# settings for apt still there, and before this script prepares the new system, which in-target does itself
+		# and refuses to do twice. The installer's disc is unmounted meanwhile, for apt in the new system to mount,
+		# and is back before the rest reads it.
+		diff -u <(printf '%s\n' "umount $root/cdrom" 'in-target sh -c tasksel --new-install' \
+			'in-target: tasks only 1, 00tare-install' "load-install-cd $root/target" \
+			chroot_setup "chroot $root/target env DEBIAN_FRONTEND=noninteractive TARE_COUNTRY=PT sh /tmp/debian-late.sh") \
+			<(grep -E "^(in-target|load-install-cd|umount $root/cdrom\$|chroot_setup|chroot /)" "$root/log")
+		if grep -q "The language's packages" "$root/log"; then
+			return 1
+		fi
+	done
+	# A tasksel that fails is said in the log, the disc is back all the same, and the setup still runs, whose exit
+	# code is the hook's.
+	: >"$root/log"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_TASKS_CODE=1 MOCK_CODE=3 $1 "$root/image/debian-hooks.sh" late || code=$?
+	((code == 3))
+	grep -Fqx "logger -t tare The language's packages are not installed: tasksel ended with an error" "$root/log"
+	diff -u <(printf '%s\n' "load-install-cd $root/target" chroot_setup) \
+		<(grep -E '^(load-install-cd|chroot_setup)' "$root/log")
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# A disc that is not mounted is not unmounted, nor one that apt does not mount itself, such as a USB stick, which
+	# has no such file of the installer's: tasksel runs with the disc where it is.
+	for kind in unmounted stick; do
+		: >"$root/mounts"
+		if [[ $kind == stick ]]; then
+			echo "/dev/sda1 $root/cdrom iso9660 ro,relatime 0 0" >"$root/mounts"
+			rm "$root/install-cd.id"
+		fi
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+		grep -Fqx 'in-target sh -c tasksel --new-install' "$root/log"
+		if grep -q "^load-install-cd\|^umount $root/cdrom\$" "$root/log"; then
+			return 1
+		fi
+	done
+	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list" "$root/target/etc/apt/apt.conf.d/00tare-install"
 	# Sources: once the installer has turned the disc's line off and said so, its sources.list names no source any
 	# more, and goes: apt asks for that file to be modernized whatever is in it, comments alone too. Debian's
 	# sources are in debian.sources, where debian-late.sh wrote them, and stay as they are.
@@ -475,7 +946,6 @@ EOF
 	# The initramfs: each run of apt that has something for it builds it anew, a quarter of a minute each, and the
 	# install has several. From "packages" on, the new system's own switch has them build nothing, and "initramfs"
 	# turns it on again, as the file was, and builds the one that has all of it.
-	local switch="$root/target/etc/initramfs-tools/update-initramfs.conf" held="$root/tare.initramfs" kind
 	mkdir -p "${switch%/*}"
 	printf '%s\n' '# update_initramfs [ yes | all | no ]' '' 'update_initramfs=yes' '' 'backup_initramfs=no' >"$switch"
 	cp "$switch" "$root/switch"
@@ -636,17 +1106,21 @@ EOF
 		ln -s mock "$root/bin/$command"
 	done
 	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, the folder of
-	# downloads it was given, and the file and the shell it was run as, and ends with the code MOCK_FAIL.
+	# downloads it was given, and the file and the shell it was run as, and ends with the code MOCK_FAIL. It also
+	# records that it was told to leave apt's lists alone, and that the other sources were still hidden from apt.
 	mkdir -p "$root/fs/tmp" "$root/fs/etc/systemd/system"
 	# shellcheck disable=SC2016
 	printf '%s\n' 'echo "install.sh${TARE_DOWNLOADS:+ with $TARE_DOWNLOADS}" >>"$MOCK_LOG"' \
-		'echo "setup: ${BASH_VERSION:+bash }$0" >>"$MOCK_LOG"' 'exit "${MOCK_FAIL:-0}"' >"$root/fs/tmp/tare-install.sh"
+		'echo "setup: ${BASH_VERSION:+bash }$0" >>"$MOCK_LOG"' \
+		'[[ -z ${TARE_NO_UPDATE:-} ]] || echo "TARE_NO_UPDATE=$TARE_NO_UPDATE" >>"$MOCK_LOG"' \
+		'[[ ! -e ${0%/tmp/*}/etc/apt/apt.conf.d/00tare-install ]] || echo "sources hidden" >>"$MOCK_LOG"' \
+		'exit "${MOCK_FAIL:-0}"' >"$root/fs/tmp/tare-install.sh"
 	mkdir -p "$root/fs/etc/apt/preferences.d" "$root/fs/etc/apt/sources.list.d" "$root/fs/etc/default" "$root/fs/usr/share/i18n"
 	echo 'LANG="en_US.UTF-8"' >"$root/fs/etc/default/locale"
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
 		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
 	late_script() {
-		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/swcatalog)#$root/fs\\1#g" \
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/swcatalog|/usr/libexec/|/usr/sbin/|/etc/ssl/|/sys/firmware/|/boot/efi/)#$root/fs\\1#g" \
 			installers/debian-late.sh >"$root/late.sh"
 		cp "$root/setup-stand-in" "$root/fs/tmp/tare-install.sh"
 		: >"$root/log"
@@ -978,6 +1452,100 @@ EOF
 		sh "$root/late.sh" 2>"$root/err" || code=$?
 	((code == 7))
 	[[ $(tail -n 1 "$root/err") == "debian-late: Tare's packages did not install: ${tare_package_names[*]}" ]]
+	# A system copied from the system image has everything installed, and a file that hides the other sources from
+	# apt. The installer's software step comes after the script is asked for the packages, so the file is still
+	# there then. The full run takes it away before the setup, checks Tare's ten packages in place of installing
+	# them, and has the setup leave apt's lists alone. The country's formats are set as ever.
+	local install_conf="$root/fs/etc/apt/apt.conf.d/00tare-install" cert_fail setup_code
+	mkdir -p "${install_conf%/*}" "$root/fs/sys/firmware/efi" "$root/fs/boot/efi/EFI" "$root/fs/usr/libexec/tare"
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'echo "grub-name $*" >>"$MOCK_LOG"' 'exit "${MOCK_GRUB_FAIL:-0}"' \
+		>"$root/fs/usr/libexec/tare/grub-name"
+	chmod +x "$root/fs/usr/libexec/tare/grub-name"
+	echo 'Dir::Etc::SourceParts "/dev/null";' >"$install_conf"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" sh "$root/late.sh" packages >/dev/null
+	[[ -e $install_conf ]]
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" TARE_COUNTRY=PT \
+		sh "$root/late.sh" 2>"$root/err"
+	[[ ! -e $install_conf && ! -s $root/err ]]
+	if grep '^apt-get install\|^sources hidden' "$root/log"; then return 1; fi
+	grep -Fqx install.sh "$root/log"
+	grep -Fqx 'TARE_NO_UPDATE=1' "$root/log"
+	grep -q '^update-locale .*LC_TIME=pt_PT.UTF-8' "$root/log"
+	# With no EFI/debian there is no folder of GRUB's to move. With one it moves after the setup, as tare-release was
+	# set up on another computer than this. A move that fails is said in one line and is no error.
+	if grep '^grub-name' "$root/log"; then return 1; fi
+	mkdir "$root/fs/boot/efi/EFI/debian"
+	for code in 0 1; do
+		: >"$install_conf"
+		late_script
+		PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" MOCK_GRUB_FAIL=$code \
+			sh "$root/late.sh" 2>"$root/err"
+		output=
+		((code == 0)) || output='debian-late: grub-name failed, so GRUB keeps the name it had in the firmware'
+		[[ $(<"$root/err") == "$output" ]]
+		[[ $(grep -x 'install.sh\|grub-name move' "$root/log") == $'install.sh\ngrub-name move' ]]
+	done
+	# Started without UEFI, it is left alone.
+	rm -r "$root/fs/sys"
+	: >"$install_conf"
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" sh "$root/late.sh"
+	if grep '^grub-name' "$root/log"; then return 1; fi
+	mkdir -p "$root/fs/sys/firmware/efi"
+	# One of the ten that the image does not have is an error, named last, and the setup still runs.
+	: >"$install_conf"
+	late_script
+	code=0
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]/tare-store/}" \
+		sh "$root/late.sh" 2>"$root/err" || code=$?
+	((code == 1))
+	[[ $(<"$root/err") == "debian-late: Tare's packages are missing from the system image: tare-store" ]]
+	grep -Fqx install.sh "$root/log"
+	# The image has no key and certificate of ssl-cert's, which would be the same on every computer: they are made
+	# here. Not where there is a key, and not where there is nothing to make them with, of which nothing is said. Where
+	# they cannot be made, one line says so, and the setup's exit code stays the script's.
+	# The real command asks debconf, and fails with what the installer's shell passes down of its own debconf, and
+	# where it reads from the script's input: so does the stand-in. It runs after GRUB's folder has moved.
+	mkdir -p "$root/fs/usr/sbin" "$root/fs/etc/ssl/private"
+	for given in made there gone fails; do
+		# shellcheck disable=SC2016
+		printf '%s\n' '#!/bin/sh' 'echo "make-ssl-cert $*" >>"$MOCK_LOG"' \
+			'[ -z "${DEBIAN_HAS_FRONTEND+set}${DEBCONF_REDIR+set}${DEBCONF_USE_CDEBCONF+set}" ] || exit 1' \
+			'[ -z "$(cat)" ] || exit 1' 'exit "${MOCK_CERT_FAIL:-0}"' \
+			>"$root/fs/usr/sbin/make-ssl-cert"
+		chmod +x "$root/fs/usr/sbin/make-ssl-cert"
+		rm -f "$root/fs/etc/ssl/private/ssl-cert-snakeoil.key"
+		[[ $given != there ]] || echo key >"$root/fs/etc/ssl/private/ssl-cert-snakeoil.key"
+		[[ $given != gone ]] || rm "$root/fs/usr/sbin/make-ssl-cert"
+		cert_fail=0 output=
+		[[ $given != fails ]] || cert_fail=1 output="debian-late: the computer's own certificate could not be made (make-ssl-cert)"
+		for setup_code in 0 7; do
+			: >"$install_conf"
+			late_script
+			code=0
+			PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" MOCK_CERT_FAIL=$cert_fail \
+				MOCK_FAIL=$setup_code DEBIAN_HAS_FRONTEND=1 DEBCONF_REDIR=1 DEBCONF_USE_CDEBCONF=1 \
+				sh "$root/late.sh" 2>"$root/err" <<<'not for the command' || code=$?
+			((code == setup_code))
+			[[ $(<"$root/err") == "$output" ]]
+			case $given in
+			made | fails)
+				[[ $(grep '^grub-name\|^make-ssl-cert' "$root/log") == $'grub-name move\nmake-ssl-cert generate-default-snakeoil' ]]
+				;;
+			*) if grep '^make-ssl-cert' "$root/log"; then return 1; fi ;;
+			esac
+		done
+	done
+	# Without that file, also with UEFI and EFI/debian there and no key, none of it happens: the packages are
+	# installed, and their own scripts move GRUB's folder and make the key.
+	late_script
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" sh "$root/late.sh"
+	grep -q '^apt-get install -y -q .*/tare-release\.deb ' "$root/log"
+	if grep '^grub-name\|^TARE_NO_UPDATE\|^make-ssl-cert' "$root/log"; then return 1; fi
+	rm -r "$root/fs/sys" "$root/fs/boot" "$root/fs/usr/libexec" "$root/fs/usr/sbin" "$root/fs/etc/ssl" "${install_conf%/*}"
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
 	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
@@ -1119,6 +1687,22 @@ apt-get | apt-cache)
 		esac
 		exit 0
 	fi
+	# A third apt, whose settings are in a folder named installer-apt, reads the components of the stable release's
+	# installer: it has live-installer, unless MOCK_NO_LIVE says no. Its source is in the log.
+	if [[ $APT_CONFIG == */installer-apt/* ]]; then
+		case $* in
+		update*) sed 's/^/installer-apt: /' "$(sed -n 's/^Dir::Etc::SourceParts "\(.*\)";$/\1/p' "$APT_CONFIG")"/*.sources >>"$MOCK_LOG" ;;
+		'download -qq live-installer')
+			[[ -z ${MOCK_NO_LIVE:-} ]] || exit 100
+			echo 'component live-installer' >live-installer_58_amd64.udeb
+			;;
+		'show live-installer')
+			printf '%s\n' 'Package: live-installer' 'Version: 58' 'Architecture: amd64' \
+				'Filename: pool/elsewhere/live-installer_58_amd64.udeb' 'Size: 25' ''
+			;;
+		esac
+		exit 0
+	fi
 	case $* in
 	# A trial install of a package's file on an empty system with testing's packages: what it depends on is there,
 	# but for the files MOCK_UNFIT names.
@@ -1170,6 +1754,10 @@ apt-get | apt-cache)
 			"'http://deb.debian.org/debian/pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' libreoffice-core_4%3a26.8-1_amd64.deb 10 MD5Sum:0" \
 			"'https://packages.mozilla.org/apt/pool/main/f/firefox/firefox_162.0_amd64.deb' firefox_162.0_amd64.deb 10 MD5Sum:0" \
 			"'https://cli.github.com/packages/pool/main/g/gh/gh_2.1_amd64.deb' gh_2.1_amd64.deb 10 MD5Sum:0"
+		# More of Debian's packages, the ones MOCK_POOL names.
+		for package in ${MOCK_POOL:-}; do
+			echo "'http://deb.debian.org/debian/pool/main/${package:0:1}/$package/${package}_1.0-1_amd64.deb' ${package}_1.0-1_amd64.deb 10 MD5Sum:0"
+		done
 		;;
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# The tools the setup can do without. Of one that it does not know, apt says nothing.
@@ -1191,6 +1779,9 @@ apt-get | apt-cache)
 			[[ ! -e $archives/$file ]] || continue
 			echo "fetched $file" >>"$MOCK_LOG"
 			echo "package $file" >"$archives/$file"
+		done
+		for package in ${MOCK_POOL:-}; do
+			echo "package $package" >"$archives/${package}_1.0-1_amd64.deb"
 		done
 		# The installer's list of tasks, which the build reads the languages from: in apt's cache with the rest.
 		[[ -n ${MOCK_NO_TASKS:-} ]] || echo package >"$archives/tasksel-data_3.90_all.deb"
@@ -1216,12 +1807,17 @@ dpkg-deb)
 	tar -C "$tasks" -c ./usr/share/tasksel/descs/debian-tasks.desc
 	rm -r "$tasks"
 	;;
-# The index of a pool: each package by its file's name; the Release file: the settings it was given.
+# The index of a pool: each package by its file's name; the Release file: the settings it was given, and the checksum of
+# every file of the folder, an old Release file among them, as the real one does. Every call is in the log.
 apt-ftparchive)
+	printf 'apt-ftparchive %s\n' "$*" >>"$MOCK_LOG"
 	if [[ $* == *packages* ]]; then
 		find pool -name '*.deb' | LC_ALL=C sort | while read -r file; do
 			name=${file##*/}
-			printf 'Package: %s\nVersion: %s\nFilename: %s\n' "${name%%_*}" "$(cut -d_ -f2 <<<"$name")" "$file"
+			version=$(cut -d_ -f2 <<<"$name")
+			# A version's epoch is in the package and not in the name of its file.
+			[[ $name != perl_* ]] || version=5:$version
+			printf 'Package: %s\nVersion: %s\nFilename: %s\n' "${name%%_*}" "$version" "$file"
 			# The priority from the override file, as the archive has it.
 			awk -v name="${name%%_*}" '$1 == name {print "Priority: " $2}' "${!#}"
 			# What two of them ask for, as their own files say it.
@@ -1231,6 +1827,7 @@ apt-ftparchive)
 		done
 	else
 		printf '%s\n' "$@" | sed -n 's/^APT::FTPArchive::Release::\(.*\)=\(.*\)$/\1: \2/p'
+		find "${!#}" -type f -exec md5sum {} +
 	fi
 	;;
 gpgv)
@@ -1257,10 +1854,19 @@ xorriso)
 	done
 	[[ -z ${outdev:-} ]] || echo "image from $indev" >"$outdev"
 	;;
+# The real one, but for the size of the image, which is MOCK_SIZE where that is set.
+stat)
+	if [[ -n ${MOCK_SIZE:-} && ${!#} == *.iso ]]; then
+		echo "$MOCK_SIZE"
+	else
+		PATH=${PATH#*:} exec stat "$@"
+	fi
+	;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for file in curl gpg gpgconf gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb; do
+	# The last three are what the system image is made with, by a script that is a stand-in here.
+	for file in curl gpg gpgconf gpgv xorriso apt-get apt-cache apt-ftparchive dpkg-deb stat mmdebstrap tar2sqfs newuidmap; do
 		ln -s mock "$root/bin/$file"
 	done
 	echo keyring >"$root/debian-archive-keyring.gpg"
@@ -1434,6 +2040,22 @@ EOF
 		tare/apt/archives/firefox_162.0_amd64.deb; do
 		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
 	done
+	# Without TARE_SYSTEM_IMAGE nothing of the system image is on it, and nothing was asked for it.
+	[[ ! -e $out/live && ! -e $out/tare/system.packages && ! -e $out/tare/system.size && ! -e $out/pool/main/l/live-installer ]]
+	[[ ! -e $out/dists/forky/main/debian-installer/binary-amd64/Packages ]]
+	if grep -Eq '/live|live-installer|system-image|system\.packages|installer-apt' "$root/log" "$out/md5sum.txt" ||
+		grep -Fq 'The system, as one file' "$root/out.sizes.txt"; then
+		return 1
+	fi
+	# An empty TARE_SYSTEM_IMAGE, which a workflow passes for no, is as none: the same calls, words and files. Only the
+	# name of the build's own folder is another each time.
+	mv "$root/log" "$root/log.unset"
+	mv "$out" "$root/out.unset"
+	MOCK_SIG=good TARE_SYSTEM_IMAGE='' "${build[@]}" >/dev/null 2>"$root/notices.empty"
+	diff -u "$root/notices" "$root/notices.empty"
+	diff -u <(sed -E 's#/tmp\.[A-Za-z0-9]{10}#/WORK#g' "$root/log.unset") <(sed -E 's#/tmp\.[A-Za-z0-9]{10}#/WORK#g' "$root/log")
+	diff -u <(cd "$root/out.unset" && find . | LC_ALL=C sort) <(cd "$out" && find . | LC_ALL=C sort)
+	rm -r "$root/out.unset"
 	# The setup's downloads are on it, each under the SHA-256 of its address, with a list of them, and md5sum.txt
 	# lists them all: keys and Flatpak remotes. No extension and no icons are among them, which are packages.
 	diff -u - <(sed 's/^[0-9a-f]\{64\}  //' "$root/out/tare/downloads/index.txt" | LC_ALL=C sort) <<'EOF'
@@ -1730,6 +2352,150 @@ EOF
 		return 1
 	fi
 	[[ ! -e $root/out.iso ]]
+	# With TARE_SYSTEM_IMAGE=1 the image also has the system as one file, which installers/build-system-image.sh makes
+	# from the disc's folder as it is by then: the pool with its index and Release file, Tare's packages and the
+	# setup's downloads. The script is a stand-in here, which notes what it finds and whether apt's settings of the
+	# build, which are not the new system's, reach it.
+	cat >"$root/tree/installers/build-system-image.sh" <<'EOF'
+#!/usr/bin/env bash
+printf 'build-system-image %s\n' "$*" >>"$MOCK_LOG"
+for file in "dists/$2/main/binary-amd64/Packages" "dists/$2/Release" tare/pool tare/packages/tare-release.deb tare/downloads/index.txt; do
+	[[ -s $1/$file ]] || echo "build-system-image: no $file" >>"$MOCK_LOG"
+done
+components=dists/$2/main/debian-installer/binary-amd64/Packages
+grep -Fqx "$(cd "$1" && md5sum "$components")" "$1/dists/$2/Release" ||
+	echo "build-system-image: the Release file is older than the installer's index" >>"$MOCK_LOG"
+[[ -z ${APT_CONFIG:-} ]] || echo "build-system-image: APT_CONFIG is set" >>"$MOCK_LOG"
+if [[ -n ${MOCK_NO_SYSTEM:-} ]]; then
+	echo 'build-system-image: the setup failed' >&2
+	exit 1
+fi
+truncate -s 8M "$3"
+printf '%s\n' 'base-files 14' 'gnome 51+1' 'gnome-core 51+1' 'gnome-shell 51.0-4+b1' 'lvm2 1.0-2' 'perl 5:1.0-1' \
+	${MOCK_SYSTEM_HAS:+"$MOCK_SYSTEM_HAS"} >"$3.packages"
+echo 6291456 >"$3.size"
+EOF
+	chmod +x "$root/tree/installers/build-system-image.sh"
+	# live-installer needs three of the installer's components, which the netinst must have: the build stops without
+	# one of them, before it downloads anything of the pool.
+	: >"$root/log"
+	rm -rf "$out" "$root/out.iso"
+	if output=$(MOCK_SIG=good TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) || [[ $output != *'has no squashfs-modules'* ]] ||
+		grep -q '^apt-get ' "$root/log"; then
+		return 1
+	fi
+	printf '0123456789abcdef0123456789abcdef  ./%s\n' \
+		"pool/main/l/linux-signed-amd64/squashfs-modules-$kernel-di_6.12.117-1_amd64.udeb" \
+		"pool/main/l/linux-signed-amd64/loop-modules-$kernel-di_6.12.117-1_amd64.udeb" >>"$iso/md5sum.txt"
+	if output=$(MOCK_SIG=good TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) || [[ $output != *'has no attr-udeb'* ]]; then
+		return 1
+	fi
+	echo '0123456789abcdef0123456789abcdef  ./pool/main/a/attr/attr-udeb_2.5.2-3_amd64.udeb' >>"$iso/md5sum.txt"
+	# The index of the installer's components is a real one here, compressed: live-installer's stanza goes after it.
+	printf '%s\n' 'Package: attr-udeb' 'Version: 1:2.5.2-3' '' | gzip >"$iso/dists/trixie/main/debian-installer/binary-amd64/Packages.gz"
+	# The pool then has what an install takes from it for the computer it finds, and one package more.
+	export MOCK_POOL='grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed grub-pc-bin shim-signed efibootmgr intel-microcode amd64-microcode lvm2
+		cryptsetup cryptsetup-initramfs mdadm btrfs-progs xfsprogs qemu-guest-agent spice-vdagent open-vm-tools perl'
+	# An image over what a GitHub release takes is said, at the end, and is no failure.
+	MOCK_SIG=good MOCK_SIZE=3221225472 TARE_SYSTEM_IMAGE=1 "${build[@]}" >/dev/null 2>"$root/build.err"
+	grep -q "^build-system-image /.*/disc forky /.*/disc/live/filesystem.squashfs$" "$root/log"
+	if grep '^build-system-image: ' "$root/log"; then return 1; fi
+	grep -q -- '-map [^ ]*/disc/live /live ' "$root/log"
+	[[ $(stat -c %s "$out/live/filesystem.squashfs") == 8388608 && $(ls "$out/live") == filesystem.squashfs ]]
+	# The room it takes once it is on a disk, for the installer's progress bar.
+	[[ $(<"$out/tare/system.size") == 6291456 ]]
+	diff -u <(printf '%s\n' 'base-files 14' 'gnome 51+1' 'gnome-core 51+1' 'gnome-shell 51.0-4+b1' 'lvm2 1.0-2' 'perl 5:1.0-1') \
+		"$out/tare/system.packages"
+	# What the system image has, at that version, is not in the pool a second time: not GNOME Shell and not perl, whose
+	# version the name of its file does not have in full. LVM's tools are there, since the pool's are of another version,
+	# and so are gnome and gnome-core, which debian-late.sh reads. The index, its Release file and the image's list are
+	# of the pool as it then is.
+	[[ ! -e $out/pool/main/g/gnome-shell && ! -e $out/pool/main/p/perl ]]
+	[[ -s $out/pool/main/l/lvm2/lvm2_1.0-1_amd64.deb && -s $out/pool/main/m/meta-gnome3/gnome_51+1_amd64.deb ]]
+	diff -u <(cd "$out" && find pool -name '*.deb' | LC_ALL=C sort) \
+		<(sed -n 's/^Filename: //p' "$out/dists/forky/main/binary-amd64/Packages" | LC_ALL=C sort)
+	[[ $(gzip -dc "$out/dists/forky/main/binary-amd64/Packages.gz") == $(<"$out/dists/forky/main/binary-amd64/Packages") ]]
+	diff -u <(printf '%s\n' 'amd64-microcode 1.0-1' 'btrfs-progs 1.0-1' 'cryptsetup 1.0-1' 'cryptsetup-initramfs 1.0-1' 'efibootmgr 1.0-1' \
+		'gnome 51+1' 'gnome-core 51+1' 'grub-efi-amd64 1.0-1' 'grub-efi-amd64-bin 1.0-1' 'grub-efi-amd64-signed 1.0-1' \
+		'grub-pc 2.14-5' 'grub-pc-bin 1.0-1' 'intel-microcode 1.0-1' 'libreoffice-core 26.8-1' 'lvm2 1.0-1' 'mdadm 1.0-1' \
+		'open-vm-tools 1.0-1' 'qemu-guest-agent 1.0-1' 'shim-signed 1.0-1' 'spice-vdagent 1.0-1' 'xfsprogs 1.0-1') \
+		<(LC_ALL=C sort "$out/tare/pool")
+	grep -A 3 -Fx 'Package: grub-pc' "$out/dists/forky/main/binary-amd64/Packages" | grep -Fqx 'Priority: optional'
+	diff -u <(cd "$out" && find dists/forky -type f ! -path dists/forky/Release -exec md5sum {} + | LC_ALL=C sort) \
+		<(grep -E '^[0-9a-f]{32}  ' "$out/dists/forky/Release" | LC_ALL=C sort)
+	grep -Fqx "$(md5sum <"$out/dists/forky/Release" | cut -d' ' -f1)  ./dists/forky/Release" "$out/md5sum.txt"
+	if grep -Eq '/(gnome-shell|perl)_' "$out/md5sum.txt"; then return 1; fi
+	# The Release file is written after live-installer is in the index, for the system image to be built from, and again
+	# after the pool has lost what that one has. The pool itself is read once.
+	diff -u <(printf '%s\n' packages live-installer release system release) <(sed -n -E 's/^installer-apt: .*/live-installer/p
+		s/^apt-ftparchive .* packages .*/packages/p; s/^apt-ftparchive .* release .*/release/p
+		s/^build-system-image .*/system/p' "$root/log" | uniq)
+	for file in live/filesystem.squashfs tare/system.packages tare/system.size pool/main/l/live-installer/live-installer_58_amd64.udeb \
+		dists/forky/main/debian-installer/binary-amd64/Packages dists/forky/main/debian-installer/binary-amd64/Packages.gz; do
+		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
+	done
+	# The component is of the stable release, the one the installer is of, and signed by Debian's keyring. In the
+	# index it is where the disc has it; the list of the new system's packages does not have it.
+	diff -u <(printf 'installer-apt: %s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: trixie' \
+		'Components: main/debian-installer' "Signed-By: $root/debian-archive-keyring.gpg") <(grep '^installer-apt: ' "$root/log")
+	diff -u <(printf '%s\n' 'Package: attr-udeb' 'Version: 1:2.5.2-3' '' 'Package: live-installer' 'Version: 58' \
+		'Architecture: amd64' 'Filename: pool/main/l/live-installer/live-installer_58_amd64.udeb' 'Size: 25' '') \
+		"$out/dists/forky/main/debian-installer/binary-amd64/Packages"
+	gzip -dc "$out/dists/forky/main/debian-installer/binary-amd64/Packages.gz" |
+		cmp - "$out/dists/forky/main/debian-installer/binary-amd64/Packages"
+	[[ $(<"$out/pool/main/l/live-installer/live-installer_58_amd64.udeb") == 'component live-installer' ]]
+	if grep -q live-installer "$out/tare/pool" "$out/dists/forky/main/binary-amd64/Packages"; then return 1; fi
+	[[ $(tail -n 1 "$root/build.err") == "build-debian-iso: $root/out.iso is 3072 MiB, over the 2048 MiB a GitHub release takes: it needs another place to be published." ]]
+	# Its room is a line of the report, and not counted again in the last one, what is left of the image.
+	diff -u <(printf '%s\n' 'The image, of the 2048 MiB a GitHub release takes' "Debian testing's packages" \
+		"Mozilla's and GitHub's packages, with their lists" "The setup's downloads" 'The system, as one file' \
+		"Debian's installer, its components and the firmware") <(sed -n '1,6s/^ *-\{0,1\}[0-9.]* MiB  //p' "$root/out.sizes.txt")
+	grep -Eqx ' +8\.0 MiB  The system, as one file' "$root/out.sizes.txt"
+	awk 'NR == 1 {left = $1} NR > 1 && NR <= 6 {left -= $1} END {exit !(left > -0.4 && left < 0.4)}' "$root/out.sizes.txt"
+	# Within the limit nothing is said of it.
+	MOCK_SIG=good TARE_SYSTEM_IMAGE=1 "${build[@]}" >/dev/null 2>"$root/build.err"
+	if grep -F 'a GitHub release takes' "$root/build.err"; then return 1; fi
+	# Without the switch, that size is a failure, as ever.
+	if output=$(MOCK_SIG=good MOCK_SIZE=3221225472 TARE_SYSTEM_IMAGE='' "${build[@]}" 2>&1) ||
+		[[ $output != *"$root/out.iso is 3221225472 bytes: a GitHub release takes files of 2147483648 bytes at most."* ]]; then
+		return 1
+	fi
+	# No image is written where the system image cannot be made, whose script says why, or where Debian's mirror does
+	# not give live-installer. The switch is 1 or nothing.
+	rm "$root/out.iso"
+	if output=$(MOCK_SIG=good MOCK_NO_SYSTEM=1 TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) ||
+		[[ $(tail -n 1 <<<"$output") != 'build-system-image: the setup failed' ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good MOCK_NO_LIVE=1 TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) ||
+		[[ $output != *'Unable to download live-installer'* ]]; then
+		return 1
+	fi
+	# Nor where the pool would be without what an install takes from it for the computer it finds. A system image that has
+	# it is not one for every computer: the installer's GRUB step fails where the system has parts of the GRUB for the
+	# other kind of firmware.
+	if output=$(MOCK_SIG=good TARE_SYSTEM_IMAGE=1 \
+		MOCK_SYSTEM_HAS=$'grub-pc-bin 1.0-1\ngrub-efi-amd64-bin 1.0-1\ngrub-efi-amd64-signed 1.0-1\nshim-signed 1.0-1\nefibootmgr 1.0-1' \
+		"${build[@]}" 2>&1) ||
+		[[ $output != *'The pool does not have grub-efi-amd64-bin, grub-efi-amd64-signed, shim-signed, efibootmgr, grub-pc-bin, which an install takes from there'* ]]; then
+		return 1
+	fi
+	# The same for one that the pool never had.
+	if output=$(MOCK_SIG=good MOCK_POOL=${MOCK_POOL/ shim-signed/} TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) ||
+		[[ $output != *'The pool does not have shim-signed, which an install takes from there'* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good MOCK_SYSTEM_HAS=$'grub-pc 2.14-5\nxfsprogs 1.0-1' TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) ||
+		[[ $output != *'The pool does not have grub-pc, xfsprogs, which an install takes from there'* ]]; then
+		return 1
+	fi
+	if output=$(MOCK_SIG=good TARE_SYSTEM_IMAGE=yes "${build[@]}" 2>&1) || [[ $output != *'TARE_SYSTEM_IMAGE is 1 or nothing'* ]]; then
+		return 1
+	fi
+	[[ ! -e $root/out.iso ]]
+	unset MOCK_POOL
+	cp "$root/md5sum.txt" "$iso/md5sum.txt"
+	echo 'udeb index' >"$iso/dists/trixie/main/debian-installer/binary-amd64/Packages.gz"
 	# With a folder kept between builds (TARE_CACHE), the first build downloads the netinst image and the
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
@@ -1822,6 +2588,10 @@ EOF
 	done
 	# make iso builds Tare's packages first, and gives the image those. The cache is the Makefile's own folder here,
 	# also under make iso CACHE=DIR, which runs these tests with CACHE in their environment: test takes it out.
+	# SYSTEM_IMAGE is taken out for the same reason, and given it passes the switch on.
+	unset SYSTEM_IMAGE
+	make -n iso SYSTEM_IMAGE=1 |
+		grep -Fqx 'TARE_CACHE=dist/cache TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso'
 	output=$(make -n iso)
 	grep -Fqx "TARE_SOURCES=dist/cache/sources packages/build.sh '0~dev' dist/packages" <<<"$output"
 	grep -Fqx 'TARE_CACHE=dist/cache TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso' <<<"$output"
@@ -1834,6 +2604,228 @@ EOF
 	make -C "$root/clean" -f "$PWD/Makefile" clean >/dev/null
 	[[ $(ls "$root/clean/dist") == $'cache\nother' ]]
 	pass "Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool, Tare's packages, refusals"
+}
+
+# The system as one file: build-system-image.sh makes a root folder with mmdebstrap, installs in it as the installer
+# does, runs the late hook in it and packs it. mmdebstrap is a stand-in that makes a small folder, runs each hook on it
+# and gives it as a tar; what the hooks run in the folder (chroot) writes down its call and does what is checked here.
+test_system_image() {
+	local root="$test_dir/system-image" output name late extra size
+	local -a build
+	mkdir -p "$root/bin" "$root/image" "$root/disc/pool/main/g" "$root/disc/dists/forky" "$root/disc/tare/"{packages,downloads} \
+		"$root/disc/tare/apt/"{lists,archives}
+	cat >"$root/bin/mock" <<'EOF'
+#!/usr/bin/env bash
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >>"$MOCK_LOG"
+case $name in
+mmdebstrap)
+	# None of the caller's settings reach the build.
+	printf 'settings: %s\n' "${APT_CONFIG-}${TARE_DOWNLOADS-}" >>"$MOCK_LOG"
+	folder=$(mktemp -d)
+	mkdir -p "$folder"/{etc/apt/{apt.conf.d,preferences.d,sources.list.d},tmp,var/{tmp,cache/apt/archives,log,lib/{dbus,systemd,apt/lists/partial}}}
+	echo 'Apt::Install-Recommends false;' >"$folder/etc/apt/apt.conf.d/00mmdebstrap"
+	echo 0123456789abcdef >"$folder/etc/machine-id"
+	echo 'nameserver 192.0.2.1' >"$folder/etc/resolv.conf"
+	echo builder >"$folder/etc/hostname"
+	echo 'deb copy://elsewhere forky main' >"$folder/etc/apt/sources.list"
+	touch "$folder/var/lib/dbus/machine-id" "$folder/var/lib/systemd/random-seed" "$folder/var/tmp/left"
+	# Something that takes room, for its size.
+	head -c 4194304 /dev/urandom >"$folder/var/lib/system"
+	# mmdebstrap's own settings for apt, which it still needs once the hooks have run.
+	touch "$folder/tmp/mmdebstrap.apt.conf.abc"
+	# What the package ssl-cert makes as it is installed: a key, its certificate and the link by the certificate's hash.
+	mkdir -p "$folder"/etc/ssl/{private,certs}
+	echo key >"$folder/etc/ssl/private/ssl-cert-snakeoil.key"
+	echo certificate | tee "$folder/etc/ssl/certs/ssl-cert-snakeoil.pem" >"$folder/etc/ssl/certs/other.pem"
+	ln -s ssl-cert-snakeoil.pem "$folder/etc/ssl/certs/0a1b2c3d.0"
+	ln -s other.pem "$folder/etc/ssl/certs/4e5f6a7b.0"
+	# The disc as the namespace's root sees it: only what every user may read.
+	for argument; do
+		[[ $argument != *copy://* ]] || disc=$(sed 's#.*copy://\([^ ]*\) .*#\1#' <<<"$argument")
+	done
+	[[ -z $(find "$disc" ! -perm -o=r) && $(stat -c %a "${disc%/*}") == 755 ]] || echo 'the disc is not readable' >>"$MOCK_LOG"
+	for argument; do
+		case $argument in
+		--customize-hook=download\ *)
+			read -r _ inside outside <<<"$argument"
+			cp "$folder$inside" "$outside" || exit 1
+			;;
+		--customize-hook=*) env -u APT_CONFIG "${argument#*=}" "$folder" || { rm -r "$folder"; exit 1; } ;;
+		esac
+	done
+	(cd "$folder/tmp" && find . -mindepth 1 | sed 's/^/tmp: /') >>"$MOCK_LOG"
+	if [[ ! -e $folder/tmp/mmdebstrap.apt.conf.abc ]]; then
+		echo 'E: Could not open lock file /var/cache/apt/archives/lock' >&2
+		rm -r "$folder"
+		exit 1
+	fi
+	find "$folder/tmp" -mindepth 1 -delete
+	tar -C "$folder" -c .
+	rm -r "$folder"
+	;;
+mmtarfilter) cat ;;
+tar2sqfs)
+	if [[ -n $MOCK_PACK ]]; then
+		head -c 100 >"${!#}"
+		echo "$MOCK_PACK" >&2
+		exit 1
+	fi
+	cat >"${!#}"
+	;;
+unshare)
+	[[ $1 != --net ]] || "${@:2}"
+	;;
+chroot)
+	folder=$1
+	case "$*" in
+	*' sh /tmp/debian-late.sh packages')
+		cmp -s "$folder/tmp/debian-late.sh" "$MOCK_HERE/debian-late.sh" || exit 1
+		[[ -n $MOCK_LIST ]] || exit 1
+		echo "$MOCK_LIST"
+		;;
+	*' sh /tmp/debian-late.sh')
+		# What the late hook finds, and what it leaves.
+		(cd "$folder" && find tmp var/lib/apt/lists var/cache/apt etc/apt -type f | LC_ALL=C sort | sed 's/^/late: /') >>"$MOCK_LOG"
+		sed 's/^/pin: /' "$folder/etc/apt/preferences.d/tare-disc.pref" >>"$MOCK_LOG"
+		cmp "$folder/tmp/tare-install.sh" "$MOCK_HERE/install.sh" || exit 1
+		mkdir -p "$folder/var/log/tare"
+		echo "${MOCK_LATE:-the setup is done}" >"$folder/var/log/tare/system.log"
+		rm "$folder/etc/apt/preferences.d/tare-disc.pref" "$folder/tmp/debian-late.sh"
+		echo 'Types: deb' >"$folder/etc/apt/sources.list.d/debian.sources"
+		[[ -z $MOCK_LATE ]] || exit 1
+		;;
+	*' apt-get '*update*) sed 's/^/sources.list: /' "$folder/etc/apt/sources.list" >>"$MOCK_LOG" ;;
+	*' apt-get '*' install '*)
+		# What mmdebstrap's own setting would leave out.
+		! grep -qs 'Recommends false' "$folder/etc/apt/apt.conf.d/"* || echo 'no recommends' >>"$MOCK_LOG"
+		[[ -z $MOCK_APT || $* != *"$MOCK_APT"* ]] || { echo "E: no $MOCK_APT"; exit 100; }
+		;;
+	*dpkg-query*) printf '%s\n' 'zstd 1.5.7-1' 'apt 3.1.12' $MOCK_EXTRA ;;
+	esac
+	;;
+esac
+EOF
+	chmod +x "$root/bin/mock"
+	for name in mmdebstrap mmtarfilter tar2sqfs newuidmap hostname chroot mount umount unshare apt-get; do
+		ln -s mock "$root/bin/$name"
+	done
+	echo 'Codename: forky' >"$root/disc/dists/forky/Release"
+	echo deb >"$root/disc/pool/main/g/gnome-shell_51_amd64.deb"
+	echo deb >"$root/disc/tare/packages/tare-release.deb"
+	echo key >"$root/disc/tare/downloads/index.txt"
+	echo deb >"$root/disc/tare/apt/archives/firefox_162.0_amd64.deb"
+	for name in packages.mozilla.org_apt_dists_mozilla_InRelease cli.github.com_packages_dists_stable_InRelease other_InRelease; do
+		echo list >"$root/disc/tare/apt/lists/$name"
+	done
+	# The work folder of the image's build is closed to every other user, as mktemp makes it.
+	chmod 700 "$root/disc"
+	# One file is closed too: the build reads it all the same, and leaves the disc's own as it is.
+	chmod 600 "$root/disc/tare/downloads/index.txt"
+	build=(env PATH="$root/bin:$PATH" TMPDIR="$root" MOCK_LOG="$root/log" MOCK_HERE="$PWD/installers" APT_CONFIG=/caller
+		TARE_DOWNLOADS=/caller MOCK_LIST='gnome-shell fonts-noto-color-emoji' MOCK_LATE='' MOCK_APT='' MOCK_EXTRA='' MOCK_PACK=''
+		bash installers/build-system-image.sh "$root/disc" forky "$root/out.squashfs")
+	export MOCK_LOG="$root/log"
+	: >"$MOCK_LOG"
+	"${build[@]}" 2>"$root/err" || {
+		cat "$root/err" >&2
+		return 1
+	}
+	# mmdebstrap's own call: rootless, from the disc alone, and apt's lists kept, which hold Mozilla's and GitHub's.
+	grep -q '^mmdebstrap --mode=unshare --variant=important --format=tar --skip=cleanup/apt/lists .* forky - deb \[trusted=yes\] copy://[^ ]* forky main$' "$MOCK_LOG"
+	grep -Fqx 'settings: ' "$MOCK_LOG"
+	if grep -Eq '^(the disc is not readable|no recommends)$' "$MOCK_LOG"; then return 1; fi
+	grep -q '^mount .*--bind .*/media/cdrom$' "$MOCK_LOG"
+	grep -Fqx 'sources.list: deb [trusted=yes] file:///media/cdrom forky main' "$MOCK_LOG"
+	# The order of apt's runs is the installer's.
+	grep 'apt-get .*install' "$MOCK_LOG" >"$root/runs"
+	[[ $(wc -l <"$root/runs") == 5 ]]
+	sed -n 1p "$root/runs" | grep -q 'locales busybox zstd initramfs-tools linux-image-amd64 pciutils dosfstools keyboard-configuration console-setup laptop-detect tasksel$'
+	sed -n 2p "$root/runs" | grep -q -- '--no-install-recommends.* installation-report$'
+	sed -n 3p "$root/runs" | grep -q 'task-desktop task-gnome-desktop task-english .*?priority(standard)'
+	sed -n 4p "$root/runs" | grep -q 'gnome-shell fonts-noto-color-emoji$'
+	sed -n 5p "$root/runs" | grep -q ' install grub-common grub2-common os-prober eject$'
+	# GNOME's list is asked for after the base and before the task.
+	awk '/chroot .* sh \/tmp\/debian-late.sh packages$/ {asked = NR} / installation-report$/ {base = NR} /task-gnome-desktop/ {task = NR}
+		END {exit !(base && base < asked && asked < task)}' "$MOCK_LOG"
+	# Nothing that depends on the computer is asked for, nor any GRUB package of one kind of firmware, which
+	# would stop the installer's own GRUB step. The standard packages have the microcode among them, which the run
+	# leaves out.
+	if tr -s ' ' '\n' <"$root/runs" | grep -Exq 'grub-efi-amd64(-bin|-signed|-unsigned)?|grub-pc(-bin)?|shim-signed|efibootmgr|mokutil|lvm2|cryptsetup|cryptsetup-initramfs|mdadm|btrfs-progs|xfsprogs|qemu-guest-agent|spice-vdagent|open-vm-tools|open-vm-tools-desktop|(intel|amd64)-microcode'; then
+		return 1
+	fi
+	sed -n 3p "$root/runs" | grep -Fq '?not(?name(-microcode$))'
+	# The late hook runs in the folder without a network, with all that an install from the disc has ready for it.
+	grep -q '^unshare --net .*chroot .* env DEBIAN_FRONTEND=noninteractive sh /tmp/debian-late.sh$' "$MOCK_LOG"
+	late=$(sed -n 's/^late: //p' "$MOCK_LOG")
+	for name in tmp/debian-late.sh tmp/tare-install.sh tmp/tare-packages/tare-release.deb tmp/tare-downloads/index.txt \
+		var/lib/apt/lists/cli.github.com_packages_dists_stable_InRelease var/cache/apt/archives/firefox_162.0_amd64.deb; do
+		grep -Fqx "$name" <<<"$late"
+	done
+	[[ $(sed -n 's/^pin: //p' "$MOCK_LOG") == $'Package: *\nPin: release l=tare-disc\nPin-Priority: 990' ]]
+	# The disc is away before the folder is cleaned and packed.
+	awk '/^umount / {away = NR} /apt-get clean$/ {clean = NR} END {exit !(away && away < clean)}' "$MOCK_LOG"
+	# No package's script records the name of the computer that builds.
+	awk '/^hostname localhost$/ {named = NR} / apt-get / && !first {first = NR} END {exit !(named && named < first)}' "$MOCK_LOG"
+	# Of /tmp, only the build's own files are taken away by it: the rest is mmdebstrap's.
+	# The size is there for mmdebstrap to bring out, which then empties the folder.
+	[[ $(sed -n 's/^tmp: //p' "$MOCK_LOG" | LC_ALL=C sort) == $'./mmdebstrap.apt.conf.abc\n./size' ]]
+	# The image as it is packed. squashfs has no ACLs, and tar2sqfs stops at one.
+	grep -Fqx 'mmtarfilter --pax-exclude=SCHILY.xattr.system.*' "$MOCK_LOG"
+	grep -Eq '^tar2sqfs --quiet --no-skip --force --exportable -c zstd -X level=19 -b 1048576 ' "$MOCK_LOG"
+	tar -xf "$root/out.squashfs" -C "$root/image"
+	[[ -e $root/image/etc/machine-id && ! -s $root/image/etc/machine-id ]]
+	for name in etc/resolv.conf etc/hostname etc/apt/sources.list var/lib/dbus/machine-id var/lib/systemd/random-seed media/cdrom \
+		etc/ssl/private/ssl-cert-snakeoil.key etc/ssl/certs/ssl-cert-snakeoil.pem etc/ssl/certs/0a1b2c3d.0; do
+		[[ ! -e $root/image/$name && ! -L $root/image/$name ]]
+	done
+	[[ -L $root/image/etc/ssl/certs/4e5f6a7b.0 && -s $root/image/etc/ssl/certs/other.pem ]]
+	[[ $(<"$root/image/etc/apt/apt.conf.d/00tare-install") == 'Dir::Etc::SourceParts "/nonexistent";' ]]
+	[[ -s $root/image/etc/apt/sources.list.d/debian.sources ]]
+	[[ -z $(ls -A "$root/image/tmp") && -z $(ls -A "$root/image/var/tmp") ]]
+	[[ $(find "$root/image/var/lib/apt/lists" -type f -printf '%f\n' | LC_ALL=C sort) == $'cli.github.com_packages_dists_stable_InRelease\npackages.mozilla.org_apt_dists_mozilla_InRelease' ]]
+	[[ $(<"$root/out.squashfs.packages") == $'apt 3.1.12\nzstd 1.5.7-1' ]]
+	# The room it takes on a disk, in KiB: one whole number, what du says of the folder that is unpacked, within what a
+	# folder's own size may differ.
+	[[ $(wc -l <"$root/out.squashfs.size") == 1 && $(<"$root/out.squashfs.size") =~ ^[1-9][0-9]*$ ]]
+	size=$(du -sk "$root/image" | cut -f1)
+	(($(<"$root/out.squashfs.size") * 100 >= size * 95 && $(<"$root/out.squashfs.size") * 100 <= size * 105))
+	# Nothing of the build is left behind, and the disc is as it was.
+	[[ -z $(find "$root" -maxdepth 1 -name 'tmp.*') && -s $root/disc/pool/main/g/gnome-shell_51_amd64.deb ]]
+	[[ $(stat -c %a "$root/disc/tare/downloads/index.txt") == 600 && $(stat -c %a "$root/disc") == 700 ]]
+
+	# refused SETTING TEXT: with that setting the build ends with 1, says TEXT, and leaves none of its files, nor one of
+	# an earlier build.
+	refused() {
+		local code=0
+		echo earlier | tee "$root/out.squashfs" "$root/out.squashfs.size" >"$root/out.squashfs.packages"
+		output=$(env "${build[@]:1:$((${#build[@]} - 6))}" "$1" "${build[@]: -5}" 2>&1) || code=$?
+		[[ $code == 1 && $output == *"build-system-image: $2"* ]] || {
+			printf '%s: %s\n' "$code" "$output" >&2
+			return 1
+		}
+		[[ ! -e $root/out.squashfs && ! -e $root/out.squashfs.packages && ! -e $root/out.squashfs.size ]]
+	}
+	refused MOCK_LIST= "GNOME's packages without the apps Tare leaves out could not be worked out."
+	refused MOCK_LATE='FAILED Not finished: Firefox' 'The setup of the desktop ended with an error'
+	[[ $output == *'FAILED Not finished: Firefox'* ]]
+	refused MOCK_APT=task-gnome-desktop 'apt could not install'
+	[[ $output == *'E: no task-gnome-desktop'* ]]
+	refused MOCK_PACK='ERROR: disk full' 'The system could not be made, or not be packed'
+	[[ $output == *'ERROR: disk full'* ]]
+	for extra in grub-pc amd64-microcode grub-efi-amd64-bin grub-efi-amd64-signed grub-efi-amd64-unsigned grub-pc-bin \
+		shim-signed efibootmgr mokutil; do
+		refused MOCK_EXTRA="$extra" "The image has packages that depend on the computer: $extra"
+	done
+	mv "$root/disc/dists/forky/Release" "$root/Release"
+	refused MOCK_LIST=x "$root/disc has no package index for forky"
+	mv "$root/Release" "$root/disc/dists/forky/Release"
+	mv "$root/disc/pool" "$root/pool"
+	refused MOCK_LIST=x "$root/disc has no package pool"
+	mv "$root/pool" "$root/disc/pool"
+	unset -f refused
+	unset MOCK_LOG
+	pass "System image: the installer's order of packages, nothing of one computer, the late hook without a network, a clean image, refusals"
 }
 
 # The boot test of the image: QEMU is a stand-in that draws what the image would show, as the pictures its monitor
@@ -1936,10 +2928,14 @@ EOF
 # the folders of its EFI partition, and MOCK_FROM the start from which the firmware's entry it started from is
 # not Tare's. What was installed is Tare's, but for MOCK_NAME, a name that is another's, MOCK_LOGOS, a folder
 # of logos that is, and MOCK_SAID, a line in the installer's log. MOCK_NO_PLACE is an installer that cannot put
-# the tree's packages in the place of the image's. qemu-img keeps a disk's saved machines in a file beside it, and
-# xorriso reads and writes folders.
+# the tree's packages in the place of the image's. MOCK_UNFINISHED is a system from the image that still has the apt
+# setting of its build, MOCK_SSL a folder with what it has of ssl-cert's files, MOCK_LANG the locale of the new system
+# where it is not the one asked for, MOCK_NO_CAPS one without getcap, MOCK_LISTED one whose lists of packages are empty
+# (none) or break off (part), MOCK_FOLDERS the mode and owner of its /usr/lib, and MOCK_SETUP a file that is the setup's log where the test looks for downloads in it.
+# MOCK_UNSAID is a step whose end the installer's log does not have, and MOCK_CLOCK a file that makes the computer's
+# clock a stand-in, 61 seconds later each time it is read. qemu-img keeps a disk's saved machines in a file beside it, and xorriso reads and writes folders.
 test_debian_trial() {
-	local root="$test_dir/debian-trial" iso output run out base code secure name state asks
+	local root="$test_dir/debian-trial" iso output run out base code secure name state asks copied built several
 	iso="$root/image"
 	mkdir -p "$root/bin" "$iso/install.amd/gtk" "$root/initrd/tare" "$root/initrd/lib/debian-installer-startup.d"
 	cat >"$root/bin/qemu-system-x86_64" <<'EOF'
@@ -1978,7 +2974,7 @@ steps() {
 			code=1
 		fi
 		[[ $step != late || -z ${MOCK_SAID:-} ]] || line "$MOCK_SAID"
-		line "install-test: $step ended $code"
+		[[ $step == "${MOCK_UNSAID:-}" ]] || line "install-test: $step ended $code"
 		# The installer shows an error and waits.
 		((code == 0)) || return 0
 		[[ $step != "${MOCK_CRASH:-}" ]] || break
@@ -2004,6 +3000,26 @@ if [[ -n $boot ]]; then
 				echo "guest $command" >>"$MOCK_LOG"
 				code=0 said=''
 				case $command in
+				# The lists that two installs are compared by: the command itself, with the new system's own programs.
+				'listed=$('*) said=$(PATH="${0%/*}/../new:$PATH" sh -c "$command") || code=$? ;;
+				*'getcap -r /usr '*) [[ -z ${MOCK_NO_CAPS:-} ]] && said='/usr/bin/ping cap_net_raw=ep' || code=127 ;;
+				# The folders' modes and owners, with the new system's own stat.
+				*'stat -c '*' /usr /usr/lib'*) said=$(PATH="${0%/*}/../new:$PATH" sh -c "$command") || code=$? ;;
+				'[ ! -e /etc/apt/apt.conf.d/00tare-install ]') [[ -z ${MOCK_UNFINISHED:-} ]] || code=1 ;;
+				# The command itself, on the log given.
+				*Get:*/var/log/tare/system.log*)
+					[[ -z ${MOCK_SETUP:-} ]] || said=$(sh -c "${command//'/var/log/tare/system.log'/"$MOCK_SETUP"}") || code=$?
+					;;
+				*'ls -l /etc/apt/apt.conf.d'*) said=${MOCK_UNFINISHED:-70debconf} ;;
+				# And here on the folder given.
+				*ssl-cert-snakeoil*)
+					if [[ -n ${MOCK_SSL:-} ]]; then
+						command=${command//'/usr/sbin/'/"$MOCK_SSL/"}
+						said=$(LC_ALL=C sh -c "${command//'/etc/ssl/'/"$MOCK_SSL/"}") || code=$?
+					fi
+					;;
+				*'LANG="?pt_PT'*) [[ -z ${MOCK_LANG:-} ]] || code=1 ;;
+				*'cat /etc/default/locale'*) said=${MOCK_LANG:-LANG=pt_PT.UTF-8} ;;
 				*list-jobs*) said='gdm.service start running' ;;
 				*is-active*) code=${MOCK_ACTIVE:-0} ;;
 				*hostname*) said=${MOCK_HOST:-tare-test} ;;
@@ -2080,19 +3096,43 @@ while (($#)); do
 	case $1 in
 	-indev) [[ -d $2 ]] || exit 1 ;;
 	-extract) cp "$MOCK_ISO$2" "$3" && shift 2 ;;
+	# As the real one: the path in quotes, and an error where the image has none.
+	-find) [[ -e $MOCK_ISO$2 ]] && echo "'$2'" || exit 5 ;;
 	esac
 	shift
 done
 EOF
 	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
 	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
+	# The new system's dpkg-query, apt-mark, dpkg and stat, in a folder of their own: a build of the packages here has the real ones.
+	mkdir "$root/new"
+	cat >"$root/new/dpkg-query" <<'EOF'
+#!/bin/sh
+case ${MOCK_LISTED:-}:${0##*/} in
+none:*) ;;
+part:*) echo bash && exit 2 ;;
+*:dpkg-query) printf '%s\n' 'tare-release 0~dev' 'bash 5.3-1' ;;
+*:dpkg) printf '%s\n' '??5?????? c /etc/second' '??5?????? c /etc/first' ;;
+*) echo tare-release ;;
+esac
+EOF
+	cp "$root/new/dpkg-query" "$root/new/apt-mark"
+	cp "$root/new/dpkg-query" "$root/new/dpkg"
+	# shellcheck disable=SC2016 # the stand-in's own variables
+	printf '%s\n' '#!/bin/sh' 'case $2 in' '"%a %u %g") echo "755 0 0"; echo "${MOCK_FOLDERS:-755 0 0}" ;;' \
+		'*) echo "755 0 0 /usr"; echo "${MOCK_FOLDERS:-755 0 0} /usr/lib" ;;' 'esac' >"$root/new/stat"
+	chmod +x "$root/new/"{dpkg-query,apt-mark,dpkg,stat}
 	# The image is a folder here, so its SHA-256 is a stand-in's word too, or none with MOCK_NO_SUM. What is asked for
 	# without a file's name, as the packages' build asks for an archive's, is the real one's answer.
 	# shellcheck disable=SC2016 # the stand-in's own variables
 	printf '%s\n' '#!/bin/sh' "[ \$# != 0 ] || exec $(command -v sha256sum)" 'echo "sha256sum $*" >>"$MOCK_LOG"' \
 		'[ -z "${MOCK_NO_SUM:-}" ] || exit 1' 'echo "5ca1ab1e0ddba11  $1"' >"$root/bin/sha256sum"
+	# The clock, for the seconds alone and with MOCK_CLOCK alone.
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' "[ -n \"\${MOCK_CLOCK:-}\" ] && [ \"\$*\" = +%s ] || exec $(command -v date) \"\$@\"" \
+		'now=$(($(cat "$MOCK_CLOCK") + 61))' 'echo "$now" | tee "$MOCK_CLOCK"' >"$root/bin/date"
 	chmod +x "$root/bin/qemu-system-x86_64" "$root/bin/qemu-img" "$root/bin/xorriso" "$root/bin/sleep" \
-		"$root/bin/sha256sum"
+		"$root/bin/sha256sum" "$root/bin/date"
 	# The image: its kernel, and a graphical installer with the answers, debian-hooks.sh and the folder of what
 	# it reads as it starts.
 	echo kernel >"$iso/install.amd/vmlinuz"
@@ -2199,7 +3239,7 @@ EOF
 	[[ ! -e $out/bios-grub.log ]]
 	# A run where all is well leaves what it asked and what was answered in a file. It starts with the image, by
 	# the SHA-256 that was taken of it before anything else was done, and with whose scripts and packages they
-	# were. Each of the twenty-four checks has its name, its command and what that ended with, and the command that
+	# were. Each of the thirty checks has its name, its command and what that ended with, and the command that
 	# says what is there, with what it said: the installer's log, which is this computer's, has the one command.
 	# It ends with the test's last three lines.
 	[[ $(head -n 1 "$root/log") == "sha256sum $iso" ]]
@@ -2209,8 +3249,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 29 && $(grep -c '^\$ ' "$out/bios-checks.log") == 57 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 57 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 30 && $(grep -c '^\$ ' "$out/bios-checks.log") == 59 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 59 ]]
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
@@ -2219,6 +3259,21 @@ EOF
 	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"
 	diff -u <(tail -n 3 <<<"$output") <(tail -n 3 "$out/bios-checks.log")
 	[[ -z $(tail -n 4 "$out/bios-checks.log" | head -n 1) ]]
+	# Before those is how long the install took, also for an image without the system on it, as this one. And the
+	# lists that two installs are compared by are there. Nothing is asked that only the other image has to answer.
+	tail -n 5 "$out/bios-checks.log" | head -n 1 | grep -Eqx 'install-test: [0-9]+ seconds from the end of partitioning to the restart'
+	[[ $(<"$out/bios-packages.txt") == $'bash 5.3-1\ntare-release 0~dev' && $(<"$out/bios-manual.txt") == tare-release ]]
+	[[ $(<"$out/bios-caps.txt") == '/usr/bin/ping cap_net_raw=ep' ]]
+	[[ $(<"$out/bios-verify.txt") == $'??5?????? c /etc/first\n??5?????? c /etc/second' ]]
+	# The two folders that a copy in parts has to make itself have their mode and their owner, from any image.
+	grep -A 5 -Fx '== the folders the copy made' "$out/bios-checks.log" | tail -n 2 | diff -u <(printf '%s\n' '755 0 0 /usr' '755 0 0 /usr/lib') -
+	if output=$("${run[@]:0:7}" MOCK_FOLDERS='750 0 0' "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the folders the copy made (found: 755 0 0 /usr 750 0 0 /usr/lib). Its screen"* ]]; then
+		return 1
+	fi
+	# shellcheck disable=SC2016 # dpkg-query's own fields
+	grep -Fq 'dpkg-query -W -f='"'"'${Package} ${Version}\n'"'" "$root/log"
+	if grep -q 'the copy of the system\|00tare-install\|nothing from the network\|the language' "$out/bios-checks.log"; then return 1; fi
 	# An image that cannot be read for its SHA-256 is refused before anything starts.
 	: >"$root/log"
 	if output=$("${run[@]:0:7}" MOCK_NO_SUM=1 "${run[@]:7}" 2>&1) ||
@@ -2232,7 +3287,7 @@ EOF
 	# step it is told to wait before, it waits for the test's disc, and takes the scripts and the next step from it.
 	mkdir -p "$root/guest/install-test" "$root/guest/tare" "$root/guest/disc" "$root/guest/bin"
 	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s# /tare/# $root/guest/tare/#g" \
-		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' \
+		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' -e "s#/target/etc/#$root/guest/target/etc/#g" \
 		"$root/added/tare/debian-hooks.sh" >"$root/guest/steps"
 	# shellcheck disable=SC2016 # the stand-in's own variables
 	printf '%s\n' 'echo "hooks $*" >>"$MOCK_SERIAL"' '[ "$1" != network ]' >"$root/guest/install-test/debian-hooks.sh"
@@ -2272,6 +3327,25 @@ EOF
 		'umount /cdrom/tare/packages') "$root/guest/mounts"
 	"${run[@]}" packages >/dev/null
 	[[ $(wc -l <"$root/guest/mounts") == 2 ]]
+	# The hook's own exit code is the step's, and they are taken away again.
+	printf '%s\n' 'echo the hooks of the tree' 'exit 3' >"$root/guest/install-test/debian-hooks.sh"
+	: >"$root/guest/serial"
+	code=0
+	output=$("${run[@]}" late) || code=$?
+	[[ $code == 3 && $output == 'the hooks of the tree' && $(wc -l <"$root/guest/mounts") == 4 ]]
+	diff -u <(printf 'install-test: %s\n' late 'late ended 3') "$root/guest/serial"
+	# Not on a system from the image, which has its packages already: with a folder over a part of the disc, the hook
+	# could not take the disc away for apt. The step runs all the same, and its exit code is given back.
+	mkdir -p "$root/guest/target/etc/apt/apt.conf.d"
+	: >"$root/guest/target/etc/apt/apt.conf.d/00tare-install"
+	: >"$root/guest/serial"
+	code=0
+	output=$("${run[@]}" late) || code=$?
+	[[ $code == 3 && $output == 'the hooks of the tree' && $(wc -l <"$root/guest/mounts") == 4 ]]
+	diff -u <(printf 'install-test: %s\n' late 'late ended 3') "$root/guest/serial"
+	echo 'echo the hooks of the tree' >"$root/guest/install-test/debian-hooks.sh"
+	[[ $("${run[@]}" late) == 'the hooks of the tree' && $(wc -l <"$root/guest/mounts") == 4 ]]
+	rm -r "$root/guest/target"
 	# Where they cannot be put there, the step is not run, and ends with an error that says so.
 	: >"$root/guest/serial"
 	code=0
@@ -2338,7 +3412,12 @@ EOF
 	if MOCK_ENTRIES="$root/entries" PATH="$root/firmware:$PATH" sh -c "$asks"; then return 1; fi
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 32 ]]
+	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 35 ]]
+	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
+	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
+	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
+	if grep -q history.log "$root/log"; then return 1; fi
 	grep -Fqx "== the firmware's boot entries" "$out/uefi-checks.log"
 	grep -Fqx "guest debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" "$root/log"
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
@@ -2440,7 +3519,7 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 29 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 30 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
@@ -2452,14 +3531,168 @@ EOF
 		'tare-desktop-settings: the settings of this computer could not be made' \
 		"tare-sources: not all of Tare's package sources could be brought up to date" \
 		"debian-late: Tare's packages did not install: tare-release" \
+		'debian-late: grub-name failed, so GRUB keeps the name it had in the firmware.' \
+		"debian-late: the computer's own certificate could not be made" \
+		"The language's packages are not installed: tasksel ended with an error" \
 		'dpkg: error processing package tare-branding (--configure):'; do
 		if output=$("${run[@]:0:7}" MOCK_SAID="Dec 22 20:01:02 tare: $name" "${run[@]:7}" 2>&1) ||
 			[[ $output != *"Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: $name). Its screen"* ]]; then
 			return 1
 		fi
 	done
-	# What apt says of a package as it sets it up is no such line.
+	# What apt says of a package as it sets it up is no such line, tasksel's own package among them.
+	"${run[@]:0:7}" MOCK_SAID='Dec 22 20:01:02 in-target: Setting up tasksel (3.86) ...' "${run[@]:7}" >/dev/null
 	"${run[@]:0:7}" MOCK_SAID='Dec 22 20:01:02 tare: Setting up tare-release (0~dev) ...' "${run[@]:7}" >/dev/null
+	# Nor may a part that the installer runs once the base system is there fail, from any image: 50install-firmware
+	# finds the computer's firmware and microcode. The part for Debian's mirror fails in every install without a
+	# network, which is as it should be.
+	name='Dec 31 12:01:02 base-installer: warning: /usr/lib/post-base-installer.d/50install-firmware returned error code 1'
+	if output=$("${run[@]:0:7}" MOCK_SAID="$name" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the installer's log (found: $name). Its screen"* ]]; then
+		return 1
+	fi
+	"${run[@]:0:7}" MOCK_SAID='Dec 31 12:01:09 apt-setup: warning: /usr/lib/apt-setup/generators/50mirror returned error code 1; discarding output' "${run[@]:7}" >/dev/null
+
+	# An install the old way builds the initramfs twice, with the kernel and at the end, and is not asked about it.
+	built='Dec 31 13:06:11 in-target: update-initramfs: Generating /boot/initrd.img-7.3.11+deb14-amd64'
+	"${run[@]:0:7}" MOCK_SAID="$built"$'\r\n'"$built" "${run[@]:7}" >/dev/null
+
+	# An image with the system on it, as one file. The installer's log has to say that it was copied, and no word of
+	# the base system made from packages; the new system has to have an ID and a name of its own, and no longer the apt
+	# setting of the image's build. The two times are 61 seconds apart by the stand-in clock.
+	mkdir "$iso/live"
+	echo system >"$iso/live/filesystem.squashfs"
+	echo 1000 >"$root/clock"
+	several='Dec 31 08:22:00 tare: The system is copied by several tar at once'
+	copied="$several"$'\r\nDec 31 08:22:01 base-installer: info: Using squashfs support for /cdrom/live/filesystem.squashfs'
+	# It has to have built the initramfs once, at its end: twice is time lost, and never is an old one.
+	if output=$("${run[@]:0:7}" MOCK_SAID="$copied"$'\r\n'"$built"$'\r\n'"$built" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the initramfs built once (found: 2 such lines in $out/bios-install.log: $built $built). Its screen"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the initramfs built once (found: no such line in $out/bios-install.log). Its screen"* ]]; then
+		return 1
+	fi
+	copied+=$'\r\n'$built
+	# With the tree's files, the packages are the image's all the same: they are on the system already.
+	"${run[@]:0:7}" TARE_TEST_FILES=tree TARE_PACKAGES="$test_dir/packages" MOCK_SAID="$copied" "${run[@]:7}" >/dev/null
+	grep -Fqx "# Its answers and scripts were the tree's, and its packages the image's." "$out/bios-checks.log"
+	: >"$root/log"
+	output=$("${run[@]:0:7}" MOCK_CLOCK="$root/clock" MOCK_SAID="$copied" "${run[@]:7}")
+	grep -Fqx 'install-test: bios: the image has the system on it, as one file' <<<"$output"
+	grep -Fqx "xorriso -indev $iso -find /live/filesystem.squashfs" "$root/log"
+	grep -Fqx 'install-test: 61 seconds from the end of partitioning to the restart' "$out/bios-checks.log"
+	diff -u <(printf '== %s\n' 'the copy of the system' 'the copy by several at once' 'no package run for the base system' 'the initramfs built once' "the image's apt setting" \
+		"the computer's own ID" "the computer's own name" "the computer's own certificate") \
+		<(grep '^== ' "$out/bios-checks.log" | tail -n 8)
+	grep -Fqx 'guest [ ! -x /usr/sbin/make-ssl-cert ] || { [ -s /etc/ssl/private/ssl-cert-snakeoil.key ] && [ -s /etc/ssl/certs/ssl-cert-snakeoil.pem ]; }' "$root/log"
+	grep -Fqx 'guest [ ! -e /etc/apt/apt.conf.d/00tare-install ]' "$root/log"
+	grep -Fqx "guest grep -Eqx '[0-9a-f]{32}' /etc/machine-id" "$root/log"
+	# shellcheck disable=SC2016 # the new system's own variables
+	grep -Fqx 'guest [ "$(hostname)" = tare-test ]' "$root/log"
+	# The certificate, by the command itself on a folder: a system without ssl-cert needs none, and one with it has to
+	# have both the key and the certificate. Either alone fails, and the one that is missing is said.
+	mkdir -p "$root/ssl/private" "$root/ssl/certs"
+	"${run[@]:0:7}" MOCK_SSL="$root/ssl" MOCK_SAID="$copied" "${run[@]:7}" >/dev/null
+	printf '#!/bin/sh\n' >"$root/ssl/make-ssl-cert"
+	chmod +x "$root/ssl/make-ssl-cert"
+	for name in certs/ssl-cert-snakeoil.pem private/ssl-cert-snakeoil.key; do
+		echo made >"$root/ssl/private/ssl-cert-snakeoil.key"
+		echo made >"$root/ssl/certs/ssl-cert-snakeoil.pem"
+		"${run[@]:0:7}" MOCK_SSL="$root/ssl" MOCK_SAID="$copied" "${run[@]:7}" >/dev/null
+		rm "$root/ssl/$name"
+		if output=$("${run[@]:0:7}" MOCK_SSL="$root/ssl" MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
+			[[ $output != *"Not as it should be: the computer's own certificate (found: "*"$root/ssl/$name"*"No such file or directory"*"). Its screen"* ]]; then
+			return 1
+		fi
+	done
+	# A whole run whose log never had the end of the step network fails, and still asks for the copy.
+	if output=$("${run[@]:0:7}" MOCK_UNSAID=network MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the time the install took (found: the end of debian-hooks.sh's step network was not seen in $out/bios-install.log). Its screen"* ]]; then
+		return 1
+	fi
+	grep -Fqx '== the copy of the system' "$out/bios-checks.log"
+	# It fails where the installer did not copy it, where it made the base system from packages all the same, and
+	# where the apt setting is still there.
+	if output=$("${run[@]:0:7}" MOCK_SAID="$several"$'\r\n'"$built" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the copy of the system (found: no such line in $out/bios-install.log). Its screen"* ]]; then
+		return 1
+	fi
+	# So does a copy with live-installer's own pipeline, whose line the log then has, and a log with no word of how.
+	name='Dec 31 08:22:00 tare: live-installer is not the one Tare knows: it copies the system its own way'
+	if output=$("${run[@]:0:7}" MOCK_SAID="${copied/"$several"/"$name"}" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the copy by several at once (found: $name). Its screen"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_SAID="${copied#"$several"$'\r\n'}" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the copy by several at once (found: no such line in $out/bios-install.log). Its screen"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" MOCK_UNFINISHED=00tare-install \
+		MOCK_SAID="$copied"$'\r\nDec 31 08:22:09 debootstrap: Unpacking bash' "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: no package run for the base system (found: Dec 31 08:22:09 debootstrap: Unpacking bash); the image's apt setting (found: 00tare-install). Its screen"* ]]; then
+		return 1
+	fi
+	# A download from the network, by apt in the installer's log. One from the disc is none, whatever its name.
+	if output=$("${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SAID="$copied"$'\r\nDec 31 08:23:09 in-target: Get:1 http://deb.debian.org/debian testing InRelease' "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: nothing from the network, in the installer's log (found: Dec 31 08:23:09 in-target: Get:1 http://deb.debian.org/debian testing InRelease). Its screen"* ]]; then
+		return 1
+	fi
+	"${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SAID="$copied"$'\r\nDec 31 08:23:09 in-target: Get:1 cdrom://[Tare] testing/main amd64 libnghttp2-14' "${run[@]:7}" >/dev/null
+	# The installer's own last refresh of apt's lists is under its tag finish-install, and is no fault. It is the tag
+	# that counts: a line under another one that has the word further on is a download as any other.
+	"${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SAID="$copied"$'\r\nDec 31 13:01:33 finish-install: Get:1 http://deb.debian.org/debian forky InRelease [151 kB]\r\nDec 31 13:01:33 finish-install: Hit:2 https://cli.github.com/packages stable InRelease\r\nDec 31 13:01:33 finish-install: Get:3 http://security.debian.org/debian-security forky-security InRelease [48.0 kB]' "${run[@]:7}" >/dev/null
+	name='Dec 31 13:01:30 tare: Get:1 http://deb.debian.org/debian forky InRelease, said before Dec 31 13:01:33 finish-install: Get:1'
+	if output=$("${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SAID="$copied"$'\r\n'"$name" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: nothing from the network, in the installer's log (found: $name). Its screen"* ]]; then
+		return 1
+	fi
+	# The same in the setup's log, where its own runs of apt are: a download with http or https, and none but the disc's.
+	for name in http https; do
+		printf '%s\n' 'Get:1 cdrom://[Tare] testing/main amd64 git' "Get:2 $name://packages.mozilla.org/apt mozilla/main amd64 firefox" >"$root/setup.log"
+		if output=$("${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SETUP="$root/setup.log" MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
+			[[ $output != *"Not as it should be: nothing from the network, in the setup's log (found: Get:2 $name://packages.mozilla.org/apt mozilla/main amd64 firefox"*"). Its screen"* ]]; then
+			return 1
+		fi
+	done
+	printf '%s\n' 'Get:1 cdrom://[Tare] testing/main amd64 git' 'Get:2 cdrom://[Tare] testing/main amd64 libnghttp2-14' >"$root/setup.log"
+	"${run[@]:0:7}" TARE_TEST_NIC=1 MOCK_SETUP="$root/setup.log" MOCK_SAID="$copied" "${run[@]:7}" >/dev/null
+	grep -A 2 "^== nothing from the network, in the setup's log\$" "$out/bios-checks.log" | grep -Fqx '(ended 0)'
+	# A machine saved after the copy has neither the copy nor the end of partitioning in its log: nothing is said of
+	# them, and the rest is checked.
+	"${run[@]:0:7}" TARE_TEST_SAVE=late MOCK_PAUSE=late "${run[@]:7}" >/dev/null
+	"${run[@]:0:7}" TARE_TEST_FROM=late "${run[@]:7}" >/dev/null
+	if grep -q 'the copy of the system\|the copy by several\|the base system\|the initramfs built once\|seconds from the end of partitioning' "$out/bios-checks.log"; then return 1; fi
+	grep -Fqx "== the image's apt setting" "$out/bios-checks.log"
+	rm -r "$iso/live"
+	# In Portuguese: the installer is answered so, and the new system has to have the locale and the language's packages.
+	: >"$root/log"
+	"${run[@]:0:7}" TARE_TEST_LANGUAGE=pt "${run[@]:7}" >/dev/null
+	added
+	grep -Fqx 'd-i debian-installer/language string pt' "$root/added/preseed.cfg"
+	grep -Fqx 'd-i debian-installer/locale string pt_PT.UTF-8' "$root/added/preseed.cfg"
+	[[ $(grep -c 'debian-installer/l' "$root/added/preseed.cfg") == 2 ]]
+	diff -u <(printf '== %s\n' 'the language' "the language's packages") <(grep '^== ' "$out/bios-checks.log" | tail -n 2)
+	if output=$("${run[@]:0:7}" TARE_TEST_LANGUAGE=pt MOCK_LANG=LANG=en_US.UTF-8 "${run[@]:7}" 2>&1) ||
+		[[ $output != *'Not as it should be: the language (found: LANG=en_US.UTF-8). Its screen'* ]]; then
+		return 1
+	fi
+	# A list that the new system cannot give is said and not written, and the install is not at fault.
+	output=$("${run[@]:0:7}" MOCK_NO_CAPS=1 "${run[@]:7}")
+	grep -Fqx "install-test: bios: the new system did not give its list for $out/bios-caps.txt: the command ended with 127" <<<"$output"
+	[[ ! -e $out/bios-caps.txt && -s $out/bios-packages.txt ]]
+	# So is a list of packages that is empty, or that breaks off with an error: sorted, either would pass for a whole one.
+	for name in none:1 part:2; do
+		output=$("${run[@]:0:7}" MOCK_LISTED="${name%:*}" "${run[@]:7}")
+		for asks in packages manual; do
+			grep -Fqx "install-test: bios: the new system did not give its list for $out/bios-$asks.txt: the command ended with ${name#*:}" <<<"$output"
+			[[ ! -e $out/bios-$asks.txt ]]
+		done
+		# What dpkg finds changed may be nothing, which is a list as any other. One that breaks off is none.
+		[[ $name == none:1 && -e $out/bios-verify.txt && ! -s $out/bios-verify.txt ]] ||
+			[[ $name == part:2 && ! -e $out/bios-verify.txt ]]
+	done
 
 	# Saved before a step: the installer is told which, the machine is saved once the installer waits there,
 	# and the test ends without starting the new system.
@@ -2546,6 +3779,10 @@ EOF
 	grep -Fq 'No firmware named nonsense: uefi, secureboot or bios.' "$root/err"
 	if TARE_OVMF_CODE="$root/none.fd" PATH="$root/bin:$PATH" installers/install-test.sh "$root/image.iso" "$root/out" secureboot 2>"$root/err"; then return 1; fi
 	grep -Fq "OVMF's Secure Boot firmware is required" "$root/err"
+	if output=$("${run[@]:0:7}" TARE_TEST_LANGUAGE=fr "${run[@]:7}" 2>&1) ||
+		[[ $output != 'install-test: TARE_TEST_LANGUAGE is pt, or empty for English.' ]]; then
+		return 1
+	fi
 	if output=$("${run[@]:0:7}" TARE_TEST_SAVE=early "${run[@]:7}" 2>&1) ||
 		[[ $output != *'No step named early to save the machine before: connect, network, packages, late.'* ]]; then
 		return 1

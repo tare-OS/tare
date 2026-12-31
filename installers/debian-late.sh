@@ -9,6 +9,9 @@ set -eu
 pin=${TARE_INSTALLER_PIN:-/etc/apt/preferences.d/tare-installer.pref}
 # From the installer image, the pin that puts the disc's packages before every other source (debian-hooks.sh).
 disc_pin=/etc/apt/preferences.d/tare-disc.pref
+# Only on a system copied from the ready-made system image, which has everything installed already: it hides the
+# sources in sources.list.d from apt while the installer works, so that no run of apt reaches for the network.
+install_conf=/etc/apt/apt.conf.d/00tare-install
 # From the installer image, debian-hooks.sh put the image's downloads here: the keys below and the setup take
 # what they have of them in place of the network (fetch_url).
 if [ -d /tmp/tare-downloads ]; then
@@ -78,6 +81,16 @@ if [ "${1:-}" = packages ]; then
 	exit 0
 fi
 rm -f "$pin"
+
+# The file is also how this script knows such a system. It goes here, so that apt sees every source from now on, and
+# not above, for the list: the installer still installs its software after asking for that. The setup is then told
+# to use apt's lists as they are.
+from_image=
+if [ -e "$install_conf" ]; then
+	from_image=1
+	export TARE_NO_UPDATE=1
+	rm -f "$install_conf"
+fi
 
 # Installed whole, the apps come with gnome-core, which apt removes along with them. Everything else gnome-core
 # brings is marked as installed on purpose first, so that apt's autoremove keeps GNOME. So are the two above.
@@ -679,7 +692,16 @@ packages_failed=
 # tare-release's system name file, and the system's is read before that file takes its place: an install from
 # Debian's own image takes whatever its testing is that day, and the packages would call a later one by this
 # one's name. packages_failed is then what went wrong, in a line, and stays empty otherwise.
+# A system from the system image has them already: there they are only checked, and none is installed.
 install_packages() {
+	if [ -n "$from_image" ]; then
+		missing=
+		for package; do
+			installed "$package" || missing="$missing $package"
+		done
+		[ -z "$missing" ] || packages_failed="Tare's packages are missing from the system image:$missing"
+		return 0
+	fi
 	files=
 	for package; do
 		file=$packages/$package.deb
@@ -719,6 +741,23 @@ mkdir -p /var/log/tare
 code=0
 HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null || code=$?
 rm -f /tmp/tare-install.sh
+
+# The package tare-release gives GRUB's folder on the EFI partition Tare's name when it is first installed. In the
+# system image that was on another computer, before the installer put GRUB on this one, so it is done here.
+if [ -n "$from_image" ] && [ -d /sys/firmware/efi ] && [ -d /boot/efi/EFI/debian ]; then
+	/usr/libexec/tare/grub-name move ||
+		echo 'debian-late: grub-name failed, so GRUB keeps the name it had in the firmware' >&2
+fi
+
+# The package ssl-cert, which the printing service brings, makes a private key and its certificate when it is
+# installed. From the system image they would be the same on every computer, so the image has neither, and this
+# computer's own are made here. The command asks debconf, and the installer's shell, which runs this script, passes
+# down variables that say its own debconf is there to answer. Without them, the command starts the new system's.
+if [ -n "$from_image" ] && [ -x /usr/sbin/make-ssl-cert ] && [ ! -e /etc/ssl/private/ssl-cert-snakeoil.key ]; then
+	env -u DEBIAN_HAS_FRONTEND -u DEBCONF_REDIR -u DEBCONF_USE_CDEBCONF \
+		/usr/sbin/make-ssl-cert generate-default-snakeoil </dev/null ||
+		echo "debian-late: the computer's own certificate could not be made (make-ssl-cert)" >&2
+fi
 
 # Firefox, which the setup installed from Mozilla's repository, gets a catalogue as VS Code has: that repository
 # has none either, so the store would show Firefox only while it is installed, and not again once it is removed.
