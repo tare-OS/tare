@@ -676,14 +676,15 @@ EOF
 offer_claude ||
 	echo 'debian-late: Claude is not offered in Tare Store: its key, source or catalogue could not be written' >&2
 
-# Tare's own packages (packages/build.sh, packages/icons.sh, packages/tare-sources.sh and packages/store.sh), which
-# debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from the installer image or from beside the answers:
-# Tare's apt source, the system's name, its logos, boot screen and wallpaper, the icon service, Tare Store, and the
-# desktop's settings: GNOME's defaults, NumLock and power among them, also at the login screen, the shell's, GRUB's
-# hidden menu, and the script that makes the settings which depend on what is installed. apt installs them from the
-# files, before the setup, and takes what they depend on from the sources the installer left: from the image that is
-# the disc, with a network and without one. No list is updated for it. Whatever goes wrong, the install goes on, with
-# Debian's name and look, and this script ends with an error that says what it was.
+# Tare's own packages (packages/build.sh, packages/icons.sh, packages/tare-sources.sh, packages/store.sh and
+# packages/git-accounts.sh), which debian-hooks.sh put in /tmp/tare-packages, each as NAME.deb, from the installer
+# image or from beside the answers: Tare's apt source, the system's name, its logos, boot screen and wallpaper, the
+# icon service, Tare Store, Git Accounts, and the desktop's settings: GNOME's defaults, NumLock and power among them,
+# also at the login screen, the shell's, GRUB's hidden menu, and the script that makes the settings which depend on
+# what is installed. apt installs them from the files, before the setup, and takes what they depend on from the
+# sources the installer left: from the image that is the disc, with a network and without one. No list is updated for
+# it. Whatever goes wrong, the install goes on, with Debian's name and look, and this script ends with an error that
+# says what it was.
 packages=/tmp/tare-packages
 packages_failed=
 
@@ -731,7 +732,7 @@ install_packages() {
 		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
 	fi
 }
-install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts
 
 # The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
 # depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,

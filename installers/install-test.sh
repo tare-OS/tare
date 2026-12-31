@@ -58,7 +58,7 @@
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
 #   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
-#   packages/icons.sh, packages/tare-sources.sh and packages/store.sh write them, and without it they are built here,
+#   packages/icons.sh, packages/tare-sources.sh, packages/store.sh and packages/git-accounts.sh write them, and without it they are built here,
 #   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does. An image with the system on it has them
 #   installed there already: the packages are then the image's, and only the answers and the scripts are the tree's.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
@@ -78,7 +78,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -246,6 +246,7 @@ tree_packages() {
 		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/git-accounts.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 	fi
 	mkdir -p "$1"
 	for name in "${tare_packages[@]}"; do

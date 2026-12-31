@@ -4,10 +4,11 @@
 : "${test_dir:?run these with: bash test}"
 
 # Stand-ins for the releases that the packages are made from: the dock, the top bar, Tiling Assistant and Coverflow
-# Alt-Tab, each a zip as its release has it, Tare Theme, and the source of Tare Store. They are made once for a run, in $test_dir/sources, which
+# Alt-Tab, each a zip as its release has it, Tare Theme, and the sources of Tare Store and Git Accounts. They are made once for a run, in $test_dir/sources, which
 # is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
 # the store or the icon service. These are their versions.
 readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 theme_stand_in=9.3.0 store_stand_in=9.5.0
+readonly accounts_stand_in=9.6.0
 # Tiling Assistant and Coverflow Alt-Tab, which are other projects': their names to GNOME, and where a new account's home
 # is copied from.
 readonly tiling='tiling-assistant@leleat-on-github' coverflow='CoverflowAltTab@palatis.blogspot.com'
@@ -148,6 +149,30 @@ store_archive() {
 	rm -r "$dir"
 }
 
+# accounts_archive FILE VERSION: the same of Git Accounts, for packages/git-accounts.sh. Its package, tare-git-accounts,
+# depends on two others, and its changelog has no epoch, as the real one has none.
+accounts_archive() {
+	local file=$1 version=$2 dir source
+	dir=$(mktemp -d -p "$test_dir")
+	source=$dir/tare-git-accounts-$version
+	mkdir -p "$source/build-aux/debian/source"
+	printf '%s\n' "project('tare-git-accounts', 'c'," "  version : '$version'," ')' >"$source/meson.build"
+	echo 'the app' >"$source/tare-git-accounts"
+	# shellcheck disable=SC2016 # debhelper fills these in, not the shell
+	printf '%s\n' 'Source: tare-git-accounts' 'Section: gnome' 'Priority: optional' 'Maintainer: Nobody <nobody@tare.test>' \
+		'Build-Depends: debhelper-compat (= 13)' 'Standards-Version: 4.7.2' 'Rules-Requires-Root: no' '' \
+		'Package: tare-git-accounts' 'Architecture: any' 'Depends: gh, git, ${misc:Depends}' \
+		'Description: stand-in for Git Accounts' ' It has one file.' >"$source/build-aux/debian/control"
+	printf '%s\n' '#!/usr/bin/make -f' '%:' $'\tdh $@ --buildsystem=none' >"$source/build-aux/debian/rules"
+	chmod +x "$source/build-aux/debian/rules"
+	echo 'tare-git-accounts usr/bin' >"$source/build-aux/debian/install"
+	echo '3.0 (quilt)' >"$source/build-aux/debian/source/format"
+	printf '%s\n' "tare-git-accounts ($version-1) unstable; urgency=medium" '' '  * Git Accounts, as its release has it.' '' \
+		' -- Nobody <nobody@tare.test>  Thu, 01 Jan 2026 00:00:00 +0000' >"$source/build-aux/debian/changelog"
+	tar -C "$dir" --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$file" "${source##*/}"
+	rm -r "$dir"
+}
+
 # pins DIR: a sources.conf that pins the stand-ins as they are in DIR.
 pins() {
 	printf '%s\n' "dock_version=$dock_stand_in" "dock_sha256=$(checksum "$1/tare-dock-$dock_stand_in.zip")" \
@@ -156,7 +181,9 @@ pins() {
 		shell_version=51 "coverflow_version=$coverflow_stand_in" \
 		"coverflow_sha256=$(checksum "$1/coverflow-alt-tab-$coverflow_stand_in.zip")" \
 		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")" \
-		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")"
+		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")" \
+		"git_accounts_version=$accounts_stand_in" \
+		"git_accounts_sha256=$(checksum "$1/tare-git-accounts-$accounts_stand_in.tar.xz")"
 }
 
 # source_keys: in $test_dir/source-keys, the signing keys that stand in for those of the sources that tare-sources
@@ -190,6 +217,7 @@ stand_in_sources() {
 	extension_zip "$dir/coverflow-alt-tab-$coverflow_stand_in.zip" coverflow-alt-tab "$coverflow" "$coverflow_stand_in" '["51"]'
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
+	accounts_archive "$dir/tare-git-accounts-$accounts_stand_in.tar.xz" "$accounts_stand_in"
 	source_keys
 	pins "$dir" >"$dir.conf"
 }
@@ -227,6 +255,7 @@ build_packages() {
 	packages_tree "$test_dir/tree"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/git-accounts.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR=$test_dir/tree \
 		packages/tare-sources.sh 0.1.0~test "$test_dir/packages" >/dev/null
@@ -246,6 +275,7 @@ packages_for_shells() {
 	pins "$dir/sources" >"$dir/tree/sources.conf"
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2" >/dev/null
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/git-accounts.sh 0.1.0 "$2" >/dev/null
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2" >/dev/null
 	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR="$dir/tree" packages/tare-sources.sh 0.1.0 "$2" >/dev/null
 }
@@ -261,11 +291,12 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The ten, and nothing else: five with Tare's version, five with their own before it. tare-sources, the icon
-	# service's and the store's are for the architecture that built them.
+	# The eleven, and nothing else: five with Tare's version, six with their own before it. tare-sources, the icon
+	# service's, the store's and that of Git Accounts are for the architecture that built them.
 	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
+		"tare-git-accounts_$accounts_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		tare-release_0.1.0~test_all.deb "tare-sources_0.1.0~test_$(dpkg --print-architecture).deb" "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
@@ -1195,9 +1226,10 @@ test_packages_extensions() {
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
 	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 tiling_version \
-		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256) \
+		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256 \
+		git_accounts_version git_accounts_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
-	if grep -Evx '#.*|[a-z]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
+	if grep -Evx '#.*|[a-z_]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
 	# field NAME FIELD: that field of the built package.
 	field() { dpkg-deb -f "$test_dir/packages/gnome-shell-extension-tare-$1"_*.deb "$2"; }
 	[[ $(field dock Version) == "$dock_stand_in+tare0.1.0~test" && $(field topbar Version) == "$topbar_stand_in+tare0.1.0~test" ]]
@@ -1329,7 +1361,8 @@ EOF
 	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-topbar."
 	rm "$root/web/tare-topbar@tare-os.zip"
 	stops "Unable to download $file."
-	diff -u <(printf '%s\n' "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" "tare-store-$store_stand_in.tar.xz" \
+	diff -u <(printf '%s\n' "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" \
+		"tare-git-accounts-$accounts_stand_in.tar.xz" "tare-store-$store_stand_in.tar.xz" \
 		"tare-theme-$theme_stand_in.tar.gz" "tiling-assistant-$tiling_stand_in.zip") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
 	file=$sources/tare-dock-$dock_stand_in.zip
@@ -2242,7 +2275,7 @@ EOF
 	# What the build needs is the packaging's to say: a package of it that is not installed is named, also at a
 	# terminal, where dpkg colours what it says.
 	STORE_NEEDS=tare-no-such-package archive
-	DPKG_COLORS=always stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The build of Tare Store needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	archive
 	grep -v '^store_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
@@ -2266,6 +2299,41 @@ EOF
 		grep -Fqx '    uses: ./.github/workflows/store.yml' ".github/workflows/$file.yml"
 	done
 	pass "Tare Store: one package from its release's source, with its version and Tare's, and bad archives refused"
+}
+
+# Git Accounts as a package: built by packages/git-accounts.sh, which is packages/store.sh for another project, from the
+# source archive of its release, under its version and then Tare's, with no epoch, since its changelog has none. What
+# stops such a build is checked with the store's. The archive is a stand-in with nothing to compile.
+test_packages_git_accounts() {
+	local root="$test_dir/packages-git-accounts" architecture deb line version="$accounts_stand_in+tare0.1.0~test"
+	architecture=$(dpkg --print-architecture)
+	mkdir -p "$root"
+	build_packages
+	deb=$test_dir/packages/tare-git-accounts_${version}_$architecture.deb
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-git-accounts Version: $version Architecture: $architecture" ]]
+	[[ $(dpkg-deb -f "$deb" Depends) == 'gh, git' ]]
+	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-git-accounts/changelog.gz | gzip -dc | sed -n 1p)
+	[[ $line == "tare-git-accounts ($version) forky; urgency=medium" ]]
+	# make packages builds it from the same folder of archives, and the real file pins a release of it.
+	# Read to its end: make fails where grep -q leaves before its last line.
+	make -n packages | grep -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages" >/dev/null
+	grep -Eqx 'git_accounts_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
+	grep -Eqx 'git_accounts_sha256=[0-9a-f]{64}' packages/sources.conf
+	# It says what stops it under its own name, here a file without its pin, and the store's script builds no third project.
+	packages_tree "$root/tree"
+	grep -v '^git_accounts_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
+	if TARE_PACKAGES_DIR=$root/tree packages/git-accounts.sh 0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo 'git-accounts: packages/sources.conf does not pin tare-git-accounts.') "$root/err"
+	if TARE_PROJECT=another TARE_PACKAGES_DIR=$root/tree packages/store.sh 0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "store: TARE_PROJECT names no project that this builds: 'another'.") "$root/err"
+	[[ ! -e $root/bad ]]
+	# The workflow that compiles the store compiles this one too, with what apt reads in its packaging.
+	for line in "packages/git-accounts.sh unpack \"\$RUNNER_TEMP/git-accounts\"" \
+		"apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/git-accounts\"" \
+		"packages/git-accounts.sh \"\$VERSION\" dist/packages"; do
+		grep -Fq "$line" .github/workflows/store.yml
+	done
+	pass "Git Accounts: one package from its release's source, built as the store's is, with its version and Tare's"
 }
 
 # The icon service as a package: built by packages/icons.sh from the folder service of Tare Theme's release, with the
@@ -2581,8 +2649,8 @@ EOF
 	pass "tare-sources: one package with Tare's version, its sources with their keys, and bad keys refused"
 }
 
-# The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme and
-# the store, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
+# The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme,
+# the store and Git Accounts, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
 # extensions.gnome.org alone, with that of the zip, the one archive it downloads, and only for a newer pin. Its check,
 # which a release's pull request has to pass, downloads none and stops at an older pin. A release that either cannot
 # take leaves the file as it was. GitHub is a curl of the test's, which answers for each project with the file of its
@@ -2647,8 +2715,9 @@ EOF
 	coverflow_release 51 97
 	echo 'the zip of 97' >"$root/web/coverflow.zip"
 	new_coverflow=$(checksum "$root/web/coverflow.zip")
-	# The store is its latest release too, in every case below.
+	# The store is its latest release too, and so is Git Accounts, in every case below.
 	release tare-store "v$store_stand_in" "tare-store-$store_stand_in.tar.xz" "$store_sha256"
+	release tare-git-accounts "v$accounts_stand_in" "tare-git-accounts-$accounts_stand_in.tar.xz" "$git_accounts_sha256"
 	before=$(<"$conf")
 	# The check says which, and writes nothing.
 	if run check >"$root/out" 2>"$root/err"; then return 1; fi
@@ -2662,7 +2731,7 @@ EOF
 	diff -u <(
 		printf "$api/%s/releases/latest\n" tare-OS/tare-dock tare-OS/tare-topbar ubuntu/Tiling-Assistant
 		echo "$info"
-		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store
+		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store tare-OS/tare-git-accounts
 	) <(sed 's/.* //' "$root/asked")
 	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
 	# Without check it writes the four, says so, and leaves the rest of the file. It downloads the one zip, once.
@@ -2675,7 +2744,8 @@ EOF
 	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
 		topbar_version=9.2.1 "topbar_sha256=$new_topbar" tiling_version=95 "tiling_sha256=$new_tiling" \
 		shell_version=51 coverflow_version=97 "coverflow_sha256=$new_coverflow" theme_version=9.4.0 "theme_sha256=$new_theme" \
-		"store_version=$store_stand_in" "store_sha256=$store_sha256") "$conf"
+		"store_version=$store_stand_in" "store_sha256=$store_sha256" \
+		"git_accounts_version=$accounts_stand_in" "git_accounts_sha256=$git_accounts_sha256") "$conf"
 	[[ $(sed 's/.* //' "$root/asked" | grep -Fcx "$zip") == 1 && $(grep -Fc 'format=zip' "$root/asked") == 1 ]]
 	# Then the check passes, and a second run has nothing to write.
 	run check >"$root/out" 2>"$root/err"
@@ -2691,7 +2761,7 @@ EOF
 	run check
 	token=''
 	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
-	[[ $(grep -Fc -- '-H @-' "$root/asked") == 5 ]]
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 6 ]]
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
 	if grep -F extensions.gnome.org "$root/asked" | grep -Fq -- '@-'; then return 1; fi
 

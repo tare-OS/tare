@@ -44,7 +44,7 @@ test: ## Run every test
 
 # What make test, make packages, make iso, make boot-test and make install-test need, from apt: xorriso and the tools
 # the image is built with, those that build and check Tare's packages, and QEMU with OVMF's firmware (UEFI), netpbm (the pictures as PNG) and qemu-img (a disk that keeps the
-# machine's saved states) to start it. What the builds of Tare Store, the icon service and tare-sources need is no list
+# machine's saved states) to start it. What the builds of Tare Store, Git Accounts, the icon service and tare-sources need is no list
 # here: the packaging of each names it, and apt reads it there. Debian testing alone has all of it. mmdebstrap,
 # squashfs-tools-ng (tar2sqfs) and uidmap (newuidmap) make the system as one file (installers/build-system-image.sh).
 SETUP_PACKAGES := xorriso cpio jq curl gnupg gpgv apt-utils debian-archive-keyring qemu-system-x86 qemu-utils ovmf netpbm \
@@ -68,6 +68,12 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 	else \
 		echo ' What the build of the icon service needs is not installed: make packages builds it on Debian testing alone.' >&2; \
 	fi; \
+	if $(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/git-accounts.sh unpack "$$dir/git-accounts" && \
+		sudo apt-get build-dep -y --no-install-recommends "$$dir/git-accounts"; then \
+		echo ' $(ok) setup: what the build of Git Accounts needs'; \
+	else \
+		echo ' What the build of Git Accounts needs is not installed: make packages builds it on Debian testing alone.' >&2; \
+	fi; \
 	if packages/tare-sources.sh unpack "$$dir/sources" && \
 		sudo apt-get build-dep -y --no-install-recommends "$$dir/sources"; then \
 		echo ' $(ok) setup: what the build of tare-sources needs'; \
@@ -81,21 +87,22 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 TARE_VERSION ?= 0~dev
 
 # The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
-# top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the store that the packages are made from; make iso CACHE= has none.
+# top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store and Git Accounts that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
 packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/store.sh '$(TARE_VERSION)' dist/packages
+	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/git-accounts.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/icons.sh '$(TARE_VERSION)' dist/packages
 	@packages/tare-sources.sh '$(TARE_VERSION)' dist/packages
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
-# A release takes the latest of the six: the Check workflow stops its pull request at an older pin. Needs a network.
-pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store in packages/sources.conf
+# A release takes the latest of the seven: the Check workflow stops its pull request at an older pin. Needs a network.
+pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme, store and Git Accounts in packages/sources.conf
 	@packages/pins.sh
-	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme and store'
+	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme, store and Git Accounts'
 
 # SYSTEM_IMAGE=1 also puts the system on the image as one file, which an install copies to the disk.
 SYSTEM_IMAGE ?=

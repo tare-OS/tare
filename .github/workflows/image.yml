@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The packages of Tare Store, the icon service and tare-sources, which only Debian testing compiles: the image's job
+  # The packages of Tare Store, Git Accounts, the icon service and tare-sources, which only Debian testing compiles: the image's job
   # takes them from this run.
   store:
     name: Tare Store

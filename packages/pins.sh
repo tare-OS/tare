@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the
-# store, which Tare's packages are made from, or check that they are the pinned ones.
+# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store
+# and Git Accounts, which Tare's packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the six, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the seven, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the six that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the seven that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
 # the archive, so no archive is downloaded: packages/build.sh, packages/icons.sh and packages/store.sh download it, and
 # stop unless it has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a
@@ -111,6 +111,7 @@ pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-exten
 pin_gnome coverflow CoverflowAltTab@palatis.blogspot.com
 pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
 pin store tare-OS/tare-store tare-store-VERSION.tar.xz
+pin git_accounts tare-OS/tare-git-accounts tare-git-accounts-VERSION.tar.xz
 
 if [[ $mode == check ]]; then
 	((${#behind[@]})) || exit 0

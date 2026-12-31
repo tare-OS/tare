@@ -14,15 +14,15 @@
 # The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
 # /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
-# desktop's settings, the dock, the top bar, the theme and Tare Store, which debian-late.sh installs.
+# desktop's settings, the dock, the top bar, the theme, Tare Store and Git Accounts, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
 #               the output
 # TARE_PACKAGES=DIR takes Tare's packages from that folder, as packages/build.sh, packages/icons.sh,
-# packages/tare-sources.sh and packages/store.sh write them. Without it they are built here, first of all, with the
-# version TARE_VERSION, or 0~dev: that needs what the four scripts need, and Debian testing for the icon service,
-# tare-sources and the store.
+# packages/tare-sources.sh, packages/store.sh and packages/git-accounts.sh write them. Without it they are built here,
+# first of all, with the version TARE_VERSION, or 0~dev: that needs what the five scripts need, and Debian testing for
+# the icon service, tare-sources, the store and Git Accounts.
 # TARE_NETINST=FILE takes that netinst image in place of downloading it; it must still match Debian's
 # signed checksums. TARE_CACHE=DIR keeps the two large downloads in that folder from one build to the
 # next: the netinst image, and the packages in DIR/packages. A build takes from there what still matches
@@ -101,7 +101,7 @@ readonly always_in_pool=(grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed
 	intel-microcode amd64-microcode lvm2 cryptsetup cryptsetup-initramfs mdadm btrfs-progs xfsprogs qemu-guest-agent
 	spice-vdagent open-vm-tools gnome gnome-core)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
 # What GitHub takes as one file of a release.
 readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
@@ -173,6 +173,7 @@ else
 	"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 	"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 	"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
+	"$here/../packages/git-accounts.sh" "${TARE_VERSION:-0~dev}" "$packages" >&2 || exit 1
 fi
 mkdir -p "$work/disc/tare/packages"
 for name in "${tare_packages[@]}"; do
@@ -181,12 +182,12 @@ for name in "${tare_packages[@]}"; do
 		fail "$packages does not have one package $name: make packages builds them, in dist/packages."
 	cp -- "${built[0]}" "$work/disc/tare/packages/$name.deb"
 done
-# What the three packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare
-# Store, gpg and pkexec among others for tare-sources, and for them and the icon service the libraries each was compiled
+# What the four packages that are compiled depend on, for the package pool: PackageKit, Flatpak and fwupd for Tare
+# Store, gh and git for Git Accounts, gpg and pkexec among others for tare-sources, and for them and the icon service the libraries each was compiled
 # against, which its build writes in the package and no list here could follow. Of a choice, the first; whether testing
 # has each in the version asked for is apt's to say, when it works out the pool.
 needed=
-for name in tare-icons tare-sources tare-store; do
+for name in tare-icons tare-sources tare-store tare-git-accounts; do
 	needs=$(dpkg-deb -f "$work/disc/tare/packages/$name.deb" Depends) && [[ -n $needs ]] ||
 		fail "$name.deb does not say what it depends on."
 	needed+="$needs,"
