@@ -5,5 +5,14 @@ button-layout='appmenu:minimize,maximize,close'
 [org/gnome/desktop/wm/keybindings]
 show-desktop=['<Super>d']
 
+[org/gnome/settings-daemon/plugins/media-keys]
+home=['<Super>e']
+custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal/']
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal]
+name='Terminal'
+command='xdg-terminal-exec'
+binding='<Super>r'
+
 [org/gnome/desktop/interface]
 accent-color='yellow'

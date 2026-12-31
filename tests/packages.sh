@@ -1580,7 +1580,7 @@ test_packages_settings_files() {
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
 	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the top
-	# bar solid, in the colour of what is behind it; the window buttons, Super+D and the yellow accent.
+	# bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E, Super+R and the yellow accent.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
@@ -1598,6 +1598,15 @@ button-layout='appmenu:minimize,maximize,close'
 
 [org/gnome/desktop/wm/keybindings]
 show-desktop=['<Super>d']
+
+[org/gnome/settings-daemon/plugins/media-keys]
+home=['<Super>e']
+custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal/']
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal]
+name='Terminal'
+command='xdg-terminal-exec'
+binding='<Super>r'
 
 [org/gnome/desktop/interface]
 accent-color='yellow'

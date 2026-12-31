@@ -49,7 +49,7 @@ An account made before Tare had them does not get them from an update of Tare. R
 
 | | |
 |---|---|
-| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the top bar's background, the window buttons, Super+D for the desktop and the yellow accent |
+| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the top bar's background, the window buttons, Super+D for the desktop, Super+E for the default file manager, Super+R for the default terminal and the yellow accent |
 | Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
