@@ -11,7 +11,7 @@
 | `make boot-test` | Starts the image and checks its first screens | `make setup`, an image |
 | `make install-test` | Installs the image and starts the new system | `make setup`, an image |
 
-`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, and QEMU, and then what the builds of [Tare Store](#tare-store), [the icon service](icon-service.md) and [`tare-sources`](#tare-sources) need, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
+`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, QEMU, and `mmdebstrap`, `squashfs-tools-ng` and `uidmap` for [the system image](installer.md#the-system-as-one-file), and then what the builds of [Tare Store](#tare-store), [the icon service](icon-service.md) and [`tare-sources`](#tare-sources) need, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
 
 To run one test, name it: `bash test test_debian_iso`.
 
@@ -149,10 +149,13 @@ The netinst image and the packages are kept in `dist/cache` for the next build. 
 
 | | |
 |---|---|
+| `make iso SYSTEM_IMAGE=1` | Also puts [the system on the image as one file](installer.md#the-system-as-one-file) |
 | `make iso CACHE=` | Downloads everything again |
 | `TARE_NETINST=FILE make iso` | Uses a netinst image you already have. It must still match Debian's signed checksums |
 | `TARE_DEBIAN_KEYRING=FILE make iso` | Uses another Debian archive keyring than the one from `debian-archive-keyring` |
 | `TARE_CACHE=DIR` | Names the cache when you run `installers/build-debian-iso.sh` on its own. A release's build has no cache |
+
+The system image takes longer to build, since a whole system is installed and compressed. It is made without root, by `mmdebstrap` in a user namespace, so your user needs a range of IDs in `/etc/subuid`. Its root folder takes several GiB in `TMPDIR`, or in `/var/tmp` without one. A `TMPDIR` of your own has to be open to every user, as `/tmp` is.
 
 `make clean` removes the image, the packages and the files of the two tests below, with any machine state `make install-test` saved. It keeps `dist/cache`. To remove the downloads too, delete that folder.
 
@@ -166,7 +169,7 @@ The pictures of the four screens go to `dist/boot-test`. With `/dev/kvm` it take
 
 `make install-test` ([`install-test.sh`](../installers/install-test.sh)) installs the image in a virtual machine with nobody at it, starts the system it made, and checks that it is Tare's. With `/dev/kvm` it takes some five and a half minutes: about two and a half for Debian's packages, and under one for Tare's packages and the desktop setup.
 
-Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures. `bios-checks.log` (or `uefi-` or `secureboot-`) starts with the image's SHA-256 and has every command the test asked of the new system with its answer, and the test's last lines. With UEFI there is also a log of where the test found GRUB.
+Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures. `bios-checks.log` (or `uefi-` or `secureboot-`) starts with the image's SHA-256 and has every command the test asked of the new system with its answer, how long the install took from the end of partitioning to the restart, and the test's last lines. Three more files, `bios-packages.txt`, `bios-manual.txt` and `bios-caps.txt`, list the new system's packages, those marked as installed by hand and the programs with capabilities, so that two installs can be compared. With UEFI there is also a log of where the test found GRUB. The test also fails when the logs say that a script of Tare's packages, or a part of the installer's `/usr/lib/post-base-installer.d`, failed.
 
 ### Options
 
@@ -177,9 +180,12 @@ Its files go to `dist/install-test`: the disk, the installer's log, the desktop 
 | `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages built from this tree, instead of the image's |
 | `SAVE=STEP` | Stops just before a step of `debian-hooks.sh`, saves the machine and ends. The steps are `connect`, `network`, `packages` and `late` |
 | `FROM=STEP` | Starts from the machine saved before that step, in seconds, and goes on to the end |
-| `TARE_TEST_NIC=1` | Gives the machine a network card. It has none otherwise, as the image needs none |
+| `TEST_LANGUAGE=pt` | Installs in Portuguese instead of English, and checks the new system's locale and the language's packages. The script's own name for it is `TARE_TEST_LANGUAGE`; make's is not `LANGUAGE`, which most desktops have in the environment |
+| `TARE_TEST_NIC=1` | Gives the machine a network card, and checks that neither the setup's log nor the installer's shows apt downloading from the network. The installer's own last refresh of apt's lists is not counted. It has no card otherwise, as the image needs none |
 
-With `FILES=tree` you can try a change to those four files or to Tare's packages without building the image again. `make iso` is then only for a change to the rest of the image, such as Debian's packages.
+An image with [the system on it](installer.md#the-system-as-one-file) has more to answer for. The installer's log has to show that it copied the system and built the initramfs exactly once, and the new system has to have an ID, a name and a certificate of its own, with `00tare-install` gone. Its install has no `packages` step, so `SAVE=packages` does not apply to it.
+
+With `FILES=tree` you can try a change to those four files or to Tare's packages without building the image again. `make iso` is then only for a change to the rest of the image, such as Debian's packages. An image with the system on it needs `make iso` for more: its install does not install Tare's packages, and `debian-late.sh` and `install.sh` run over the system as the image was built.
 
 To try a change to `debian-late.sh` or `install.sh` without waiting for the packages each time, save the machine once and start from there:
 
@@ -188,13 +194,13 @@ make install-test SAVE=late
 make install-test FROM=late FILES=tree
 ```
 
-A saved machine keeps the answers it was saved with, because the installer has read them by then.
+A saved machine keeps the answers it was saved with, because the installer has read them by then. Give `FROM` the same `FIRMWARE` and `TEST_LANGUAGE` as the run that saved. A machine saved after partitioning gives no time for the install.
 
 ### How it works
 
 The machine starts the image's own kernel and graphical installer, with a few files added for the test alone:
 
-- Answers to what the installer still asks: English in Portugal, a user `tare` with that password, and the whole disk.
+- Answers to what the installer still asks: English in Portugal (Portuguese with `TEST_LANGUAGE=pt`), a user `tare` with that password, and the whole disk.
 - The installer's log on the machine's serial port, which names each step of `debian-hooks.sh` as it starts and ends.
 
 The test follows that log instead of waiting on the clock. It names each stage as it starts, and ends when the installer restarts the machine. It stops early, with a picture of the screen, when a step fails, or when the log and the screen have had nothing new for five minutes. That means the installer asked something the answers do not have.
@@ -233,7 +239,7 @@ QEMU starts the installer's kernel itself, and not through Debian's signed loade
 
 ## Test on GitHub
 
-The **Image** workflow builds the image of a branch, with the store, the icon service and `tare-sources` compiled in a job of their own, and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab. It keeps the pictures, the report and the image as the run's artifacts.
+The **Image** workflow builds the image of a branch, with the store, the icon service and `tare-sources` compiled in a job of their own, and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab, and set `system_image` to build the image with [the system on it](installer.md#the-system-as-one-file), which releases do not. It keeps the pictures, the report and the image as the run's artifacts.
 
 ## Releases
 
