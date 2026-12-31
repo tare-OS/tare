@@ -51,6 +51,15 @@ EOF
 	pass 'lint tools: another file than the pinned one refused, nothing installed, and no other tool run'
 }
 
+# Every download is tried again when a server drops the connection, which is not among what curl's --retry is for: each
+# that has it has --retry-all-errors too.
+test_downloads() {
+	local found
+	found=$(grep -rnE -- '--retry [0-9]' installers packages tests/install-lint-tools.sh .github/workflows)
+	if grep -vF -- ' --retry-all-errors ' <<<"$found" >&2; then return 1; fi
+	pass 'Downloads: each is tried again when its connection drops'
+}
+
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
 # stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
@@ -1652,7 +1661,7 @@ EOF
 	# GitHub is asked without a token where the build has none, as above, where GH_TOKEN was empty, and with GH_TOKEN
 	# where it has: on curl's input, since an argument is for every user of the computer to read. The download of the
 	# file itself gets none.
-	diff -u <(printf 'curl -fsS --proto =https --retry 3 -H Accept: application/vnd.github+json -o %s https://api.github.com/repos/%s/releases/latest\n' \
+	diff -u <(printf 'curl -fsS --proto =https --retry 3 --retry-all-errors -H Accept: application/vnd.github+json -o %s https://api.github.com/repos/%s/releases/latest\n' \
 		RELEASE mvdan/sh RELEASE starship/starship) <(grep '^curl ' "$root/log" | sed 's# -o [^ ]* # -o RELEASE #')
 	: >"$root/log"
 	MOCK_SIG=good MOCK_GONE=shfmt GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1

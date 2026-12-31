@@ -2503,6 +2503,29 @@ test_packages_sources() {
 	if KEYS_DIR=$root/keys "$sources/make-definitions.sh" "$root/missing" 2>"$root/err"; then return 1; fi
 	diff -u <(echo "make-definitions: vscode: $root/keys/vscode, for the key $fingerprint, is not there.") "$root/err"
 	[[ ! -e $root/missing ]]
+	# It downloads each key from the address in data/keys, and a server that drops the connection once does not stop it.
+	# curl is a stand-in, whose every first try is dropped: as the real one does, it tries again only with
+	# --retry-all-errors, as --retry alone is for a timeout and some answers of a server.
+	mkdir "$root/bin"
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+for address; do :; done
+echo "$address" >>"$MOCK/asked"
+case " $* " in
+*' --retry-all-errors '*) ;;
+*)
+	echo 'curl: (56) Recv failure: Connection reset by peer' >&2
+	exit 56
+	;;
+esac
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/${address##*/}" "$2"
+EOF
+	chmod +x "$root/bin/curl"
+	cp -R "$keys" "$root/web"
+	MOCK=$root PATH=$root/bin:$PATH "$sources/make-definitions.sh" "$root/downloaded"
+	diff -u <(awk '{print $3}' "$list") "$root/asked"
+	diff -r "$root/made" "$root/downloaded"
 
 	# run ARGUMENT...: the script for a tree of this test's.
 	run() {
@@ -2554,7 +2577,8 @@ test_packages_sources() {
 # extensions.gnome.org alone, with that of the zip, the one archive it downloads, and only for a newer pin. Its check,
 # which a release's pull request has to pass, downloads none and stops at an older pin. A release that either cannot
 # take leaves the file as it was. GitHub is a curl of the test's, which answers for each project with the file of its
-# name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there.
+# name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there. It answers in a file alone,
+# with -o: of an answer taken from its output, a connection that drops would leave the first part before the next try.
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
 	local new_dock new_topbar new_tiling new_coverflow new_theme other
@@ -2567,15 +2591,15 @@ for address; do
 	[ "$address" != @- ] || cat >"$MOCK/header"
 done
 case $address in
-https://extensions.gnome.org/extension-info/*) name=coverflow ;;
-https://extensions.gnome.org/*'?format=zip')
-	while [ "$1" != -o ]; do shift; done
-	cp "$MOCK/web/coverflow.zip" "$2" 2>/dev/null
-	exit
+https://extensions.gnome.org/extension-info/*) file=coverflow.json ;;
+https://extensions.gnome.org/*'?format=zip') file=coverflow.zip ;;
+*)
+	file=${address%/releases/latest}
+	file=${file##*/}.json
 	;;
-*) name=${address%/releases/latest} ;;
 esac
-cat "$MOCK/web/${name##*/}.json" 2>/dev/null
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/$file" "$2" 2>/dev/null
 EOF
 	chmod +x "$root/bin/curl"
 	packages_tree "$root/tree"

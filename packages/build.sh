@@ -82,7 +82,7 @@ take() {
 	if [[ ! -e $file ]]; then
 		command -v curl >/dev/null || fail "curl is required to download $3: make setup"
 		stage "Downloading $3"
-		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$file.part" "$3" ||
+		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o "$file.part" "$3" ||
 			fail "Unable to download $3."
 		[[ $(sha256sum <"$file.part") == "$4  -" ]] || {
 			rm -f -- "$file.part"

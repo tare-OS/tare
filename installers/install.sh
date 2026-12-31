@@ -71,7 +71,7 @@ fetch_url() {
 		cp -- "$saved" "$2"
 		return
 	fi
-	curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --speed-limit 1 --speed-time 60 -o "$2" "$1"
+	curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors --speed-limit 1 --speed-time 60 -o "$2" "$1"
 }
 
 # ---------- Packages ----------

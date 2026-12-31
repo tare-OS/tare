@@ -180,7 +180,8 @@ download() {
 	if [[ -n $live && $1 == *.iso ]]; then
 		show=--progress-bar
 	fi
-	curl -fSL "$show" --proto '=https' --retry 3 -o "$2" "$netinst_url/$1" || fail "Unable to download $netinst_url/$1."
+	curl -fSL "$show" --proto '=https' --retry 3 --retry-all-errors -o "$2" "$netinst_url/$1" ||
+		fail "Unable to download $netinst_url/$1."
 }
 
 # Debian's checksums, with a good signature by its stable images' key: VALIDSIG ends with the fingerprint of
@@ -351,7 +352,7 @@ mkdir "$work/downloads"
 save() {
 	local name
 	name=$(printf '%s' "$1" | sha256sum)
-	curl -fsSL --proto '=https' --retry 3 -o "$work/downloads/${name%% *}" "$1" || return 1
+	curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o "$work/downloads/${name%% *}" "$1" || return 1
 	printf '%s  %s\n' "${name%% *}" "$1" >>"$work/downloads/index.txt"
 }
 # The keys of the package repositories of Mozilla, GitHub, Microsoft (VS Code), Anthropic (Claude), NVIDIA (CUDA and
@@ -523,7 +524,7 @@ stage "Downloading the packages of Debian testing for the image, about 1.2 GB"
 # left. A release that cannot be taken stops the build: an image without the tool is not written by mistake.
 maker_package() {
 	local line package project pattern program depends tag version found file address digest folder root
-	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	local arguments=(-fsS --proto '=https' --retry 3 --retry-all-errors -H 'Accept: application/vnd.github+json')
 	for line in "${maker_releases[@]}"; do
 		read -r package project pattern program depends <<<"$line"
 		[[ $package != "$1" ]] || break
@@ -552,7 +553,8 @@ maker_package() {
 	[[ $file =~ ^[A-Za-z0-9._+-]+$ && $address == "https://github.com/$project/releases/download/"* ]] ||
 		fail "The release $version of $project does not have one file for Linux on amd64, which $package is made from."
 	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "GitHub gives no SHA-256 for $file of $project."
-	curl -fsSL --proto '=https' --retry 3 -o "$folder/$file" "$address" || fail "Unable to download $address."
+	curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o "$folder/$file" "$address" ||
+		fail "Unable to download $address."
 	[[ $(sha256sum <"$folder/$file") == "${digest#sha256:}  -" ]] ||
 		fail "$file of $project does not have the SHA-256 that GitHub gives for it."
 	# The program: the file itself, or the one program of that name in the archive.

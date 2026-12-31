@@ -47,15 +47,17 @@ trap 'rm -rf -- "$work"' EXIT
 cp -- "$conf" "$work/sources.conf"
 
 # latest OWNER/NAME: what GitHub says of the latest release of that project, as JSON. No redirect is followed: the
-# token is for GitHub's API alone.
+# token is for GitHub's API alone. The answer goes through a file, which curl empties before it tries again: taken from
+# curl's output, it would have the part that came before a connection dropped too.
 latest() {
-	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	local arguments=(-fsS --proto '=https' --retry 3 --retry-all-errors -H 'Accept: application/vnd.github+json'
+		-o "$work/answer")
 	if [[ -n $token ]]; then
 		printf 'Authorization: Bearer %s\n' "$token" |
 			curl "${arguments[@]}" -H @- "https://api.github.com/repos/$1/releases/latest"
 	else
 		curl "${arguments[@]}" "https://api.github.com/repos/$1/releases/latest"
-	fi
+	fi && cat -- "$work/answer"
 }
 
 # pin KEY OWNER/NAME ARCHIVE: the latest release of that project, for the two lines of sources.conf that start with KEY.
@@ -88,7 +90,8 @@ pin_gnome() {
 	local pinned_sha=$1_sha256
 	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} && -n ${shell_version:-} ]] ||
 		fail "packages/sources.conf does not pin $name."
-	info=$(curl -fsS --proto '=https' --retry 3 "$site/extension-info/?uuid=$2") ||
+	info=$(curl -fsS --proto '=https' --retry 3 --retry-all-errors -o "$work/answer" "$site/extension-info/?uuid=$2" &&
+		cat -- "$work/answer") ||
 		fail "Unable to read the latest release of $name."
 	version=$(jq -r --arg shell "$shell_version" '.shell_version_map[$shell].version // ""' <<<"$info" 2>/dev/null) ||
 		fail "Unable to read the latest release of $name."
@@ -97,7 +100,7 @@ pin_gnome() {
 	[[ $version != "${!pinned_version}" ]] || return 0
 	behind+=("$name ${!pinned_version} $version")
 	[[ $mode != check ]] || return 0
-	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$work/$name.zip" \
+	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o "$work/$name.zip" \
 		"$site/api/v1/extensions/$2/versions/$version/?format=zip" || fail "Unable to download $name $version."
 	sha=$(sha256sum <"$work/$name.zip")
 	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${sha%% *}/" "$work/sources.conf"

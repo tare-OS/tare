@@ -85,9 +85,10 @@ while read -r name fingerprint address rest || [[ -n $name ]]; do
 		[[ -f $file && -r $file ]] || fail "$name: $file, for the key $fingerprint, is not there."
 	else
 		file=$work/download
-		# A server that stalls or never ends must not hold the build.
-		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 120 \
-			--max-filesize 1048576 -o "$file" "$address" ||
+		# A server that stalls or never ends must not hold the build, and one that drops the connection must not stop
+		# it: --retry alone does not try again for that.
+		curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors --connect-timeout 20 \
+			--max-time 120 --max-filesize 1048576 -o "$file" "$address" ||
 			fail "$name: unable to download $address, for the key $fingerprint."
 	fi
 	take_key "$name" "$fingerprint" "$file"

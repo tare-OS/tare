@@ -63,7 +63,7 @@ address=https://github.com/tare-OS/tare-store/releases/download/v$store_version/
 if [[ ! -e $archive ]]; then
 	command -v curl >/dev/null || fail "curl is required to download $address: make setup"
 	stage "Downloading $address"
-	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$archive.part" "$address" ||
+	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o "$archive.part" "$address" ||
 		fail "Unable to download $address."
 	[[ $(sha256sum <"$archive.part") == "$store_sha256  -" ]] || {
 		rm -f -- "$archive.part"

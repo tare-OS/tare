@@ -25,7 +25,7 @@ trap 'rm -rf -- "$work"' EXIT
 # download REPO VERSION FILE SHA256: that file of the release, checked.
 download() {
 	local url=https://github.com/$1/releases/download/$2/$3
-	curl -fsSL --proto '=https' --retry 3 -o "$work/$3" "$url" || fail "Unable to download $url."
+	curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o "$work/$3" "$url" || fail "Unable to download $url."
 	[[ $(sha256sum <"$work/$3") == "$4  -" ]] || fail "$3 does not match its SHA-256."
 }
 
