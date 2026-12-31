@@ -1,0 +1,6 @@
+X-Tare-Name: Firefox
+Types: deb
+URIs: https://packages.mozilla.org/apt
+Suites: mozilla
+Components: main
+Architectures: amd64

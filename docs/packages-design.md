@@ -24,7 +24,7 @@ Tare's name and look are copied onto a computer once, by the install scripts, an
 
 - Rebuilding or replacing any Debian package. Debian's packages keep coming from Debian's mirror.
 - Making the programs dependencies of a package. `install.sh` goes on installing them, the extensions and the Flatpak remotes (see the approaches).
-- The repositories of Mozilla and GitHub with their keys, VS Code's source and catalogue, and Firefox's catalogue. They are downloaded and checked during the install, and stay in the scripts.
+- The repositories of Mozilla and GitHub with their keys, VS Code's and Claude's sources and catalogues, and Firefox's catalogue. They are downloaded and checked during the install, and stay in the scripts.
 - Moving a computer that the scripts alone set up. There is none: no release is out.
 - A website, a second architecture or a testing channel.
 - A boot loader signed by Tare, dropped by the owner. Debian's signed loader stays. One of Tare's own needs either Microsoft's review of Tare as a registered organization, and Tare signing every kernel update, or a password screen at the first restart of every computer.
@@ -132,7 +132,7 @@ GRUB uses one setting, `GRUB_DISTRIBUTOR`, for two things: the text of its menu,
   Every name has a file from the start, made from what `logos/` has: the mark for the `logo` names; `tare-boot.png` for `logo-text-version-64.png`; the mark alone for the other names with text, until the logo with the name exists as an SVG; and for the emblems the mark as it is, and in one colour and in white, drawn from `tare-logo.svg`. None of them points to Debian's.
 - **`tare-logo`**, the icon that `LOGO` names, in the `hicolor` icon theme.
 - **The boot theme.** The package depends on `plymouth` and `plymouth-themes`, which `install.sh` installs today. The code of `debian-late.sh` lines 392-478 moves into a script of the package, run by `postinst`. It still builds the theme `tare` on the computer from Plymouth's own spinner pictures, because it depends on whether the firmware has a logo. It chooses the theme on a first install only, so a theme the user picked later stays. An update rebuilds the initramfs only when the theme is in use and has changed. Removing the package removes the theme and goes back to Debian's default.
-- **The wallpaper**, light and dark, in `/usr/share/backgrounds/tare`, made the default by a GSettings override that sorts after `10_desktop-base`. It sets the desktop's light and dark pictures and the lock screen's. A wallpaper the user chose stays. It has to fit in the image's 57 MiB. Since this was written the dark wallpaper has come, `logos/tare-wallpaper-dark.svg` (10 kB): until there is a light one, all three pictures are the dark one. `tare.xml` in `/usr/share/gnome-background-properties` lists the wallpaper among the backgrounds in GNOME's settings, so a person who chose another can go back to it there.
+- **The wallpaper**, light and dark, in `/usr/share/backgrounds/tare`, made the default by a GSettings override that sorts after `10_desktop-base`. It sets the desktop's light and dark pictures and the lock screen's. A wallpaper the user chose stays. It has to fit in the image's 57 MiB. Since this was written both have come, `logos/tare-wallpaper-dark.svg` and `logos/tare-wallpaper.svg` (10 kB each): the light one is the picture of the desktop's light style, and the lock screen has the dark one. The pictures GNOME shows are PNGs that `build.sh` draws from the SVGs, about 5 MiB each: GNOME draws an SVG again at every login and waits for it before it shows the desktop, which took the dark one about 3 seconds of a 5-second login on the laptop it was measured on (2026-12-30). The dark SVG stays in the package beside it, for whoever chose it in GNOME's settings while it was the picture. `tare.xml` in `/usr/share/gnome-background-properties` lists the wallpaper among the backgrounds in GNOME's settings, so a person who chose another can go back to it there.
 
 ### `tare-desktop-settings`
 
@@ -280,7 +280,7 @@ Settled after a second reviewer read the settings package: its files are in `/us
 Open, and not in the way of steps 1 to 3:
 
 - **The logos' licence.** The MIT licence covers them today, so anyone may use Tare's mark. Fedora keeps its logos under a licence of their own. Decide before the first release.
-- **The artwork:** the light wallpaper, and the logo with the name as an SVG (today only a 194x64 PNG, `logos/tare-boot.png`). The owner approves how both look.
+- **The artwork:** the logo with the name as an SVG (today only a 194x64 PNG, `logos/tare-boot.png`). The owner approves how it looks.
 
 ## Left to the builder
 

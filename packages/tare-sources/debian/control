@@ -1,0 +1,27 @@
+Source: tare-sources
+Section: admin
+Priority: optional
+Maintainer: Miguel Mariz <mordilloSan@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+ apt-utils,
+ gpg,
+ gpg-agent,
+ gpgconf,
+ libglib2.0-dev (>= 2.76),
+ libjson-glib-dev,
+ meson,
+ pkgconf,
+ procps
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/tare-OS/tare
+
+Package: tare-sources
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, apt, debconf, gpg, gpgconf, pkexec
+Description: turn package sources on and off
+ Tare is a GNOME desktop built on Debian testing. This package has the program
+ tare-sources, which lists the computer's sources of packages for apt, turns
+ them on and off, and adds and removes them. It comes with the definitions and
+ signing keys of some well known sources, which are not on until somebody turns
+ them on.

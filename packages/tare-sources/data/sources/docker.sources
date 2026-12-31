@@ -1,0 +1,6 @@
+X-Tare-Name: Docker
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: trixie
+Components: stable
+Architectures: amd64

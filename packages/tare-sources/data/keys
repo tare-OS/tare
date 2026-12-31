@@ -1,0 +1,12 @@
+# The signing key of each source in the folder sources: NAME FINGERPRINT ADDRESS.
+# The address is that of the file in which the maker publishes the key. make-definitions.sh downloads it when the
+# package is built, and takes from it only the key with this fingerprint.
+# tests/test-list.c has the fingerprints too, on purpose: a change here alone fails there.
+
+# The file has two keys. The other, 2C6106201985B60E6C7AC87323F3D4EA75716059, has expired.
+github-cli 7F38BBB59D064DBCB3D84D725612B36462313325 https://cli.github.com/packages/githubcli-archive-keyring.gpg
+mozilla 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 https://packages.mozilla.org/apt/repo-signing-key.gpg
+nvidia 02182E60104FCDC26EAE1B8597A5D4CB8793F200 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
+docker 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 https://download.docker.com/linux/debian/gpg
+vscode BC528686B50D79E339D3721CEB3E94ADBE1229CF https://packages.microsoft.com/keys/microsoft.asc
+claude-desktop 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE https://downloads.claude.ai/claude-desktop/key.asc

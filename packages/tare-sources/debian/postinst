@@ -1,0 +1,16 @@
+#!/bin/sh
+# tare-sources, set up: Tare's sources that are on this computer become those of this version. Without one of them the
+# package is as good, so this never stops it from being installed.
+set -e
+
+case $1 in
+configure)
+	# With DPKG_ROOT this is another system's folder, and the program works on the one that runs.
+	if [ -z "${DPKG_ROOT:-}" ]; then
+		tare-sources refresh ||
+			echo "tare-sources: not all of Tare's package sources could be brought up to date" >&2
+	fi
+	;;
+esac
+
+#DEBHELPER#

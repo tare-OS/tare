@@ -159,6 +159,24 @@ pins() {
 		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")"
 }
 
+# source_keys: in $test_dir/source-keys, the signing keys that stand in for those of the sources that tare-sources
+# predefines, so that its build downloads none. It is one key made here, in keys/NAME for each source, and list is
+# data/keys with its fingerprint.
+source_keys() {
+	local dir=$test_dir/source-keys name fingerprint
+	mkdir -p "$dir/keys"
+	mkdir -m 700 "$dir/gnupg"
+	gpg --homedir "$dir/gnupg" --batch --quiet --trust-model always --passphrase '' --quick-gen-key 'A stand-in <key@tare.test>' \
+		ed25519 sign never 2>/dev/null
+	fingerprint=$(gpg --homedir "$dir/gnupg" --batch --trust-model always --with-colons --list-keys | awk -F: '$1 == "fpr" {print $10; exit}')
+	while read -r name _; do
+		[[ -n $name && $name != '#'* ]] || continue
+		gpg --homedir "$dir/gnupg" --batch --trust-model always --armor --export "$fingerprint" >"$dir/keys/$name"
+		echo "$name $fingerprint https://tare.test/$name" >>"$dir/list"
+	done <packages/tare-sources/data/keys
+	stop_gpg "$dir/gnupg"
+}
+
 # stand_in_sources: all of them, where the run has not made them yet, and beside their folder the sources.conf that pins
 # them. The dock is for GNOME Shell 45 and later, the top bar for 46 and later, Tiling Assistant for 50 and
 # 51, Coverflow Alt-Tab for 51 alone.
@@ -172,19 +190,34 @@ stand_in_sources() {
 	extension_zip "$dir/coverflow-alt-tab-$coverflow_stand_in.zip" coverflow-alt-tab "$coverflow" "$coverflow_stand_in" '["51"]'
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
+	source_keys
 	pins "$dir" >"$dir.conf"
 }
 
 # packages_tree DIR: a copy of packages/ in DIR that pins the stand-ins in place of the releases. The icon service's
 # packaging is Tare's own, and stays as it is but for two lines of its control file: the stand-in's build needs
 # debhelper alone, with the package ICONS_NEEDS where that is set, and it is linked to no library, so what the package
-# depends on is written there.
+# depends on is written there. tare-sources is Tare's own too: in place of its program there is a Makefile that
+# compiles nothing and installs the definitions that packages/tare-sources.sh made, its data/keys names the stand-in
+# keys, and its build needs debhelper alone, with the package SOURCES_NEEDS where that is set.
 packages_tree() {
 	stand_in_sources
 	cp -R packages "$1"
 	cp "$test_dir/sources.conf" "$1/sources.conf"
 	sed -i "/^Build-Depends:/,/^[^ ]*:/ { /^ /d; s/^Build-Depends:.*/Build-Depends: debhelper-compat (= 13)${ICONS_NEEDS:+, $ICONS_NEEDS}/ }
 		s/\\\${shlibs:Depends}/libcairo2 (>= 1.18.0), librsvg2-2/" "$1/tare-icons/debian/control"
+	sed -i "/^Build-Depends:/,/^[^ ]*:/ { /^ /d; s/^Build-Depends:.*/Build-Depends: debhelper-compat (= 13)${SOURCES_NEEDS:+, $SOURCES_NEEDS}/ }" \
+		"$1/tare-sources/debian/control"
+	cp "$test_dir/source-keys/list" "$1/tare-sources/data/keys"
+	rm -rf "$1/tare-sources/"{src,tests,meson.build,meson_options.txt}
+	echo 'the program' >"$1/tare-sources/tare-sources"
+	echo 'the policy' >"$1/tare-sources/dev.tareos.sources.policy"
+	printf '%s\n' 'all:' 'install:' \
+		$'\tinstall -D -m 755 tare-sources $(DESTDIR)/usr/bin/tare-sources' \
+		$'\tinstall -D -m 644 -t $(DESTDIR)/usr/share/polkit-1/actions dev.tareos.sources.policy' \
+		$'\tinstall -D -m 644 -t $(DESTDIR)/usr/share/man/man1 doc/tare-sources.1' \
+		$'\tcd definitions && find . -type f -exec install -D -m 644 {} $(DESTDIR)/usr/share/tare/sources/{} \\;' \
+		>"$1/tare-sources/Makefile"
 }
 
 # The packages, built once for all the tests of a run, in $test_dir/packages, from such a copy.
@@ -192,9 +225,11 @@ build_packages() {
 	[[ ! -d $test_dir/packages ]] || return 0
 	[[ ! -d $test_dir/tree ]] || rm -r "$test_dir/tree"
 	packages_tree "$test_dir/tree"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages"
-	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages"
+	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR=$test_dir/tree \
+		packages/tare-sources.sh 0.1.0~test "$test_dir/packages" >/dev/null
 }
 
 # packages_for_shells SHELLS OUT [TILING_SHELLS]: Tare's packages in the folder OUT, as build_packages makes them but
@@ -209,9 +244,10 @@ packages_for_shells() {
 		"$tiling_stand_in" "$3"
 	packages_tree "$dir/tree"
 	pins "$dir/sources" >"$dir/tree/sources.conf"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2"
-	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2"
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2" >/dev/null
+	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR="$dir/tree" packages/tare-sources.sh 0.1.0 "$2" >/dev/null
 }
 
 # package_files NAME: the files and links in that built package, sorted, as ./usr/share/...
@@ -225,13 +261,13 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The nine, and nothing else: four with Tare's version, five with their own before it. The icon service's and the
-	# store's are for the architecture that built them.
+	# The ten, and nothing else: five with Tare's version, five with their own before it. tare-sources, the icon
+	# service's and the store's are for the architecture that built them.
 	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
 		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
-		tare-release_0.1.0~test_all.deb "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
+		tare-release_0.1.0~test_all.deb "tare-sources_0.1.0~test_$(dpkg --print-architecture).deb" "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
@@ -251,13 +287,13 @@ test_packages_keyring() {
 	packages_tree "$root/tree"
 	sed -i 's/^address=.*/address=apt.example.org/' "$root/tree/repository.conf"
 	cp installers/debian-cd-key.asc "$root/tree/keyring/tare-archive-keyring.asc"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/key"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/key" >/dev/null
 	dpkg-deb -x "$root/key/tare-archive-keyring_0.1.0_all.deb" "$root/key/fs"
 	grep -Fqx 'Enabled: no' "$root/key/fs/$source"
 	[[ ! -e $root/key/fs$key ]]
 	# With an address too, the source is on and the key is there.
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both" >/dev/null
 	dpkg-deb -x "$root/both/tare-archive-keyring_0.1.0_all.deb" "$root/both/fs"
 	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: forky' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
@@ -293,7 +329,7 @@ test_packages_keyring() {
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
 	# An address alone does not turn it on either.
 	rm "$root/tree/keyring/tare-archive-keyring.asc"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/address"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/address" >/dev/null
 	dpkg-deb -x "$root/address/tare-archive-keyring_0.1.0_all.deb" "$root/address/fs"
 	grep -Fqx 'Enabled: no' "$root/address/fs/$source"
 	[[ ! -e $root/address/fs$key ]]
@@ -809,14 +845,14 @@ if [ "$(cat "$state/fail")" = theme ]; then
 fi
 case $* in
 --reset) : >"$state/theme" ;;
-'-R '*)
-	[ -e "$(theme_file "$2")" ] || exit 1
-	echo "$2" >"$state/theme"
-	echo 'update-initramfs: Generating /boot/initrd.img'
-	;;
-*)
+# With -R the real one builds the initramfs itself, there and then: Tare's scripts leave that to update-initramfs.
+-* | *' '*)
 	echo "plymouth-set-default-theme: not a call the tests know: $*" >&2
 	exit 64
+	;;
+*)
+	[ -e "$(theme_file "$1")" ] || exit 1
+	echo "$1" >"$state/theme"
 	;;
 esac
 EOF
@@ -833,7 +869,7 @@ EOF
 # and the wallpaper. What the person chose in their place stays.
 test_packages_branding() {
 	local root="$test_dir/packages-branding" fs tools state branding files themes flat kind size file schemas
-	local args=() choose='plymouth-set-default-theme -R tare' rebuild='update-initramfs -u'
+	local args=() choose=$'plymouth-set-default-theme tare\tupdate-initramfs -u' rebuild='update-initramfs -u'
 	fs=$root/fs tools=$root/tools state=$root/tools.state files=$root/files themes=$root/fs/usr/share/plymouth/themes
 	mkdir -p "$root"
 	build_packages
@@ -872,6 +908,12 @@ test_packages_branding() {
 	cmp "$files/usr/share/tare/emblems/emblem-vendor.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/icons/hicolor/scalable/apps/tare-logo.svg" logos/tare-logo.svg
 	cmp "$files/usr/share/backgrounds/tare/tare-wallpaper-dark.svg" logos/tare-wallpaper-dark.svg
+	# The wallpapers GNOME shows are PNGs of the SVGs, at the size they are drawn for: an SVG is drawn again at every
+	# login. Nobody could choose the light SVG, so it is not in the package.
+	for file in tare-wallpaper-dark tare-wallpaper; do
+		[[ $(png_size "$files/usr/share/backgrounds/tare/$file.png") == '3840 2160' ]]
+	done
+	[[ ! -e $files/usr/share/backgrounds/tare/tare-wallpaper.svg ]]
 	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
 	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
 	while IFS= read -r file; do
@@ -998,7 +1040,8 @@ test_packages_branding() {
 	}
 	vendor Debian
 
-	# With Plymouth, a first install makes the boot screen and chooses it.
+	# With Plymouth, a first install makes the boot screen and chooses it, and asks for the initramfs as an update
+	# does: update-initramfs builds it once, when the whole run of dpkg is done.
 	plymouth_themes "$themes"
 	dpkg_in --force-depends -i "$branding"
 	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
@@ -1039,8 +1082,15 @@ test_packages_branding() {
 	# What goes wrong with the boot screen is said in a line, and the package is set up, updated and removed.
 	echo theme >"$state/fail"
 	dpkg_in --force-depends -i "$branding"
-	[[ $(calls) == "$choose" ]]
+	[[ $(calls) == 'plymouth-set-default-theme tare' && -z $(<"$state/theme") ]]
 	grep -Fqx "tare-branding: Tare's boot screen could not be set" "$fs.err"
+	# A first install whose initramfs cannot be built has chosen the boot screen, for the next one that is built.
+	dpkg_in -r tare-branding
+	[[ -z $(calls) ]]
+	echo initramfs >"$state/fail"
+	dpkg_in --force-depends -i "$branding"
+	[[ $(calls) == "$choose" && $(<"$state/theme") == tare ]]
+	grep -Fqx 'tare-branding: update-initramfs failed, so the computer starts with the boot screen it had.' "$fs.err"
 	echo tare >"$state/theme"
 	echo initramfs >"$state/fail"
 	echo throbber >"$themes/spinner/throbber-0001.png"
@@ -1061,7 +1111,7 @@ test_packages_branding() {
 	# The wallpaper: the default of the desktop, light and dark, and of the lock screen, over desktop-base's. GNOME's
 	# schemas are stood in for by the keys the settings are for.
 	schemas=$fs/usr/share/glib-2.0/schemas
-	local dark=file:///usr/share/backgrounds/tare/tare-wallpaper-dark.svg light=file:///usr/share/backgrounds/tare/tare-wallpaper.svg
+	local dark=file:///usr/share/backgrounds/tare/tare-wallpaper-dark.png light=file:///usr/share/backgrounds/tare/tare-wallpaper.png
 	mkdir -p "$schemas" "$root/config/glib-2.0/settings"
 	cat >"$schemas/desktop.gschema.xml" <<'EOF'
 <schemalist>
@@ -1099,25 +1149,24 @@ EOF
 	: >"$state/fail"
 	rmdir "$themes/spinner/folder.png"
 	dpkg_in --force-depends -i "$branding"
-	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
-	diff -u <(printf '%s\n' "$dark" "$dark") <(listed)
+	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
 	# A wallpaper the person chose stays through an update, and so does what they did not choose.
 	printf '%s\n' '[org/gnome/desktop/background]' "picture-uri='file:///home/me/mine.jpg'" >"$root/config/glib-2.0/settings/keyfile"
 	dpkg_in --force-depends -i "$branding"
 	diff -u <(printf "'%s'\n" file:///home/me/mine.jpg "$dark" "$dark") <(wallpapers)
 
-	# Once logos/ has a light wallpaper, that is the light picture alone.
+	# Without a light wallpaper in logos/, the dark one is the light picture too.
 	mkdir -p "$root/repo/installers"
 	cp -R logos "$root/repo/"
 	packages_tree "$root/repo/packages"
 	cp installers/install.sh "$root/repo/installers/"
-	echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$root/repo/logos/tare-wallpaper.svg"
-	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/light"
+	rm "$root/repo/logos/tare-wallpaper.svg"
+	SOURCE_DATE_EPOCH=0 "$root/repo/packages/build.sh" 0.1.0 "$root/dark" >/dev/null
 	rm "$root/config/glib-2.0/settings/keyfile"
-	dpkg_in --force-depends -i "$root/light/tare-branding_0.1.0_all.deb"
-	diff -u <(printf "'%s'\n" "$light" "$dark" "$dark") <(wallpapers)
-	diff -u <(printf '%s\n' "$light" "$dark") <(listed)
-	cmp "$fs/usr/share/backgrounds/tare/tare-wallpaper.svg" "$root/repo/logos/tare-wallpaper.svg"
+	dpkg_in --force-depends -i "$root/dark/tare-branding_0.1.0_all.deb"
+	diff -u <(printf "'%s'\n" "$dark" "$dark" "$dark") <(wallpapers)
+	diff -u <(printf '%s\n' "$dark" "$dark") <(listed)
 	pass "Tare's look: logos, emblems and wallpaper over Debian's, a boot screen where Plymouth is, and what was chosen kept"
 }
 
@@ -1213,14 +1262,20 @@ EOF
 		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$1"
 	}
 	sources=$root/kept
-	build "$root/next"
+	# It says each step as it starts, a download among them, and each package it has written.
+	build "$root/next" >"$root/said"
+	diff -u <(sed -e 's/^/build: Downloading /' -e 's/$/.../' "$root/asked" &&
+		printf 'build: %s...\n' 'Drawing the wallpapers' "Building Tare's packages, version 0.1.1" &&
+		printf 'build: Made %s\n' "$root/next"/*.deb) "$root/said"
 	diff -u <(printf '%s\n' "$address/tare-dock/releases/download/v$dock_stand_in/tare-dock@tare-os.zip" \
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_stand_in/$tiling.shell-extension.zip" \
 		"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_stand_in/?format=zip" \
 		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
 	diff -u <(cd "$test_dir/sources" && sha256sum -- coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
-	build "$root/again"
+	# With every archive there already, no download is said.
+	build "$root/again" >"$root/said"
+	if grep -q Downloading "$root/said"; then return 1; fi
 	[[ $(wc -l <"$root/asked") == 5 ]]
 	for file in "$root/next"/*.deb; do
 		cmp "$file" "$root/again/${file##*/}"
@@ -1466,8 +1521,9 @@ EOF
 # The desktop's settings that are the same on every computer: where each file is, that programs which read /etc find
 # it there, and what an update does to a file or a service the person took away.
 test_packages_settings_files() {
-	local root="$test_dir/packages-settings" fs tools settings link name uuid skel_files=() plain service=usr/lib/systemd/user/gtk3-theme-auto.service
-	local wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service
+	local root="$test_dir/packages-settings" fs tools settings link name uuid skel_files=() plain service=usr/lib/systemd/user/tare-gtk3-theme.service
+	local wanted=etc/systemd/user/graphical-session.target.wants/tare-gtk3-theme.service
+	local old_wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service state=var/lib/systemd/deb-systemd-user-helper-enabled
 	fs=$root/files tools=$root/tools
 	mkdir -p "$root"
 	build_packages
@@ -1523,8 +1579,8 @@ test_packages_settings_files() {
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
-	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the window
-	# buttons, Super+D and the yellow accent.
+	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the top
+	# bar solid, in the colour of what is behind it; the window buttons, Super+D and the yellow accent.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
@@ -1533,7 +1589,8 @@ test_packages_settings_files() {
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
 		<(tail -n +2 "$fs/usr/share/gdm/dconf/95-tare")
 	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow']" '' \
-		'[org/gnome/shell/extensions/coverflowalttab]' "switcher-looping-method='Carousel'") \
+		'[org/gnome/shell/extensions/coverflowalttab]' "switcher-looping-method='Carousel'" '' \
+		'[org/gnome/shell/extensions/tare-topbar]' 'background-opacity=100' 'match-background=true') \
 		<(tail -n +2 "$fs/usr/share/tare/dconf/30-extensions")
 	diff -u - <(tail -n +2 "$fs/usr/share/tare/dconf/40-look") <<'EOF'
 [org/gnome/desktop/wm/preferences]
@@ -1586,6 +1643,26 @@ EOF
 	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*' -o -name '*tiling*' -o -name 'Coverflow*') ]]
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
+	# An update from the service's name of before, gtk3-theme-auto.service: its link and what the helper knows of it
+	# go, and the service of the new name is on. Where the old one was switched off for every user, the new one is off.
+	was_named() {
+		mkdir -p "$fs/$state/graphical-session.target.wants" "$fs/${wanted%/*}"
+		echo "/$old_wanted" >"$fs/$state/gtk3-theme-auto.service.dsh-also"
+		: >"$fs/$state/graphical-session.target.wants/gtk3-theme-auto.service"
+	}
+	was_named
+	ln -s /usr/lib/systemd/user/gtk3-theme-auto.service "$fs/$old_wanted"
+	dpkg_in --force-depends -i "$settings"
+	[[ $(readlink "$fs/$wanted") == "/$service" && ! -L $fs/$old_wanted ]]
+	[[ -z $(find "$fs/etc" "$fs/var/lib/systemd" -name 'gtk3-theme-auto*') ]]
+	dpkg_in -P tare-desktop-settings
+	was_named
+	dpkg_in --force-depends -i "$settings"
+	[[ ! -L $fs/$wanted && -f $fs/usr/lib/systemd/user/tare-gtk3-theme.service ]]
+	[[ -z $(find "$fs/etc" "$fs/var/lib/systemd" -name 'gtk3-theme-auto*') ]]
+	dpkg_in -P tare-desktop-settings
+	dpkg_in --audit
+	[[ -z $(find "$fs" -name '*tare*' -o -name 'gtk*') && ! -s $fs.log && ! -s $fs.err ]]
 	pass "The desktop's settings: each file in its place, links in /etc that resolve, and what was taken away left so"
 }
 
@@ -1983,8 +2060,9 @@ test_packages_settings_theme() {
 	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark' "$root/log"
 	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 1 ]]
 	: >"$root/log"
-	MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface accent-color$' "$root/log") == 2 ]]
+	MOCK_ACCENT=purple MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	# A change is taken from the monitor's own line: each setting is asked for once, at the start.
+	[[ $(grep -c '^gsettings get ' "$root/log") == 4 && $(grep -c '^gsettings get .* accent-color$' "$root/log") == 1 ]]
 	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
 	diff -u <(printf '%s\n' '@import url("tare-accent.css");' '/* mine */') "$root/user/.config/gtk-3.0/gtk.css"
 	# Another GTK 3 theme is the user's own choice: it is not changed, in either style, and Tare's rules, which are
@@ -2000,8 +2078,14 @@ test_packages_settings_theme() {
 	grep -Fqx 'gsettings set org.gnome.desktop.interface gtk-theme Adwaita' "$root/log"
 	grep -Fqx '@define-color tare_accent #ed5b00;' "$root/user/.config/gtk-3.0/tare-accent.css"
 	: >"$root/log"
-	MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
-	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 2 ]]
+	MOCK_ACCENT=orange MOCK_CHANGES="gtk-theme: 'Arc'" "${theme[@]}"
+	[[ $(grep -c '^gsettings get org.gnome.desktop.interface gtk-theme$' "$root/log") == 1 ]]
+	[[ $(wc -l <"$root/user/.config/gtk-3.0/tare-accent.css") == 1 ]]
+	# A change of the style is taken the same way, and the theme the service sets itself is not set a second time.
+	: >"$root/log"
+	MOCK_ACCENT=orange MOCK_CHANGES="color-scheme: 'prefer-dark'" "${theme[@]}"
+	grep -Fqx "@import url(\"$accent/gtk3-accent-dark.css\");" "$root/user/.config/gtk-3.0/tare-accent.css"
+	[[ $(grep -c '^gsettings set .* gtk-theme ' "$root/log") == 1 && $(grep -c '^gsettings get ' "$root/log") == 4 ]]
 	# And nothing is written for a user who never had the colour.
 	mv "$root/user" "$root/user.before"
 	MOCK_GTK=Arc MOCK_ACCENT=orange "${theme[@]}"
@@ -2018,8 +2102,10 @@ test_packages_settings_theme() {
 		[[ $(grep '^gsettings set .* icon-theme ' "$root/log") == "gsettings set org.gnome.desktop.interface icon-theme Tare-$output" ]]
 	done
 	: >"$root/log"
-	MOCK_ICONS=Tare-yellow MOCK_ACCENT=blue MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
-	[[ $(grep -c '^gsettings set org.gnome.desktop.interface icon-theme Tare-blue$' "$root/log") == 2 ]]
+	MOCK_ICONS=Tare-yellow MOCK_ACCENT=red MOCK_CHANGES="accent-color: 'blue'" "${theme[@]}"
+	diff -u <(printf 'gsettings set org.gnome.desktop.interface icon-theme Tare-%s\n' red blue) \
+		<(grep '^gsettings set .* icon-theme ' "$root/log")
+	[[ $(grep -c '^gsettings get ' "$root/log") == 4 ]]
 	# Nothing is set where the icons are right already, where they are the user's own choice (Adwaita, or a theme
 	# with a name like Tare's), or where the accent has no theme of Tare's here.
 	: >"$root/log"
@@ -2125,7 +2211,10 @@ EOF
 	chmod +x "$root/bin/curl"
 	archive
 	mv "$file" "$root/web/"
-	run 0.1.1 "$root/downloaded"
+	run 0.1.1 "$root/downloaded" >"$root/said"
+	# Each step is said as it starts, and the package once it is written.
+	diff -u <(printf 'store: %s\n' "Downloading $(<"$root/asked")..." "Building Tare Store $store_stand_in..." \
+		"Made $(echo "$root/downloaded"/tare-store_*.deb)") "$root/said"
 	diff -u <(echo "https://github.com/tare-OS/tare-store/releases/download/v$store_stand_in/tare-store-$store_stand_in.tar.xz") \
 		"$root/asked"
 	cmp -s "$file" "$root/web/tare-store-$store_stand_in.tar.xz"
@@ -2141,9 +2230,10 @@ EOF
 	stops "$file is not version $store_stand_in of Tare Store: its meson.build says another."
 	STORE_PACKAGE=gnome-software archive
 	stops "Tare Store $store_stand_in does not make the one package tare-store: its packaging makes gnome-software."
-	# What the build needs is the packaging's to say: a package of it that is not installed is named.
+	# What the build needs is the packaging's to say: a package of it that is not installed is named, also at a
+	# terminal, where dpkg colours what it says.
 	STORE_NEEDS=tare-no-such-package archive
-	stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	archive
 	grep -v '^store_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
@@ -2263,7 +2353,11 @@ EOF
 	chmod +x "$root/bin/curl"
 	archive
 	mv "$file" "$root/web/"
-	run 0.1.1 "$root/downloaded"
+	run 0.1.1 "$root/downloaded" >"$root/said"
+	# Each step is said as it starts, and the package once it is written.
+	diff -u <(printf 'icons: %s\n' "Downloading $(<"$root/asked")..." \
+		"Building the icon service of Tare Theme $theme_stand_in..." \
+		"Made $(echo "$root/downloaded"/tare-icons_*.deb)") "$root/said"
 	line=https://github.com/tare-OS/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz
 	diff -u <(echo "$line") "$root/asked"
 	cmp -s "$file" "$root/web/${file##*/}"
@@ -2272,12 +2366,12 @@ EOF
 	echo 'another archive' >"$root/web/${file##*/}"
 	stops "$line does not have the SHA-256 checksum that packages/sources.conf pins for tare-theme."
 	[[ ! -e $file && ! -e $file.part ]]
-	# A package that the build needs and that is not installed is named.
+	# A package that the build needs and that is not installed is named, also at a terminal, where dpkg colours what it says.
 	mv "$root/${file##*/}" "$file"
 	mv "$root/tree" "$root/first-tree"
 	ICONS_NEEDS=tare-no-such-package packages_tree "$root/tree"
 	pins "$sources" >"$root/tree/sources.conf"
-	stops "The icon service's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The icon service's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	grep -v '^theme_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
 	stops 'packages/sources.conf does not pin tare-theme.'
@@ -2299,6 +2393,160 @@ EOF
 	done
 	grep -Fqx '          path: dist/packages/*.deb' .github/workflows/store.yml
 	pass "The icon service: one package from Tare Theme's release, its units on for every user, and bad archives refused"
+}
+
+# tare-sources as a package: built by packages/tare-sources.sh from the folder of that name beside it, with Tare's
+# version, and with the definitions that make-definitions.sh makes there, which have the keys that the repository has
+# not; and what stops the build, each with lines that say why. The program is a stand-in with nothing to compile, and
+# the keys are stand-ins too.
+test_packages_sources() {
+	local root="$test_dir/packages-tare-sources" architecture deb line name fingerprint sources fs tools version=0.1.0~test
+	local control=packages/tare-sources/debian/control list=$test_dir/source-keys/list keys=$test_dir/source-keys/keys
+	local names=(claude-desktop docker github-cli mozilla nvidia vscode)
+	architecture=$(dpkg --print-architecture)
+	mkdir -p "$root"
+	build_packages
+	# One package, for the architecture that built it, and no package of debugging symbols beside it.
+	deb=$test_dir/packages/tare-sources_${version}_$architecture.deb
+	[[ $(find "$test_dir/packages" -name 'tare-sources*') == "$deb" ]]
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-sources Version: $version Architecture: $architecture" ]]
+	[[ $(dpkg-deb -f "$deb" Depends) == 'apt, debconf, gpg, gpgconf, pkexec' ]]
+	diff -u <(printf '%s\n' ./usr/bin/tare-sources ./usr/share/doc/tare-sources/changelog.gz \
+		./usr/share/doc/tare-sources/copyright ./usr/share/man/man1/tare-sources.1.gz \
+		./usr/share/polkit-1/actions/dev.tareos.sources.policy \
+		./usr/share/tare/sources/{claude-desktop,docker,github-cli,mozilla,nvidia,vscode}.sources \
+		./usr/share/tare/sources/{docker,mozilla,nvidia}.pref \
+		./usr/share/tare/sources/claude-desktop.catalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png \
+		./usr/share/tare/sources/claude-desktop.catalog/xml/downloads.claude.ai.xml \
+		./usr/share/tare/sources/mozilla.catalog/icons/packages.mozilla.org/128x128/firefox.png \
+		./usr/share/tare/sources/mozilla.catalog/xml/packages.mozilla.org.xml \
+		./usr/share/tare/sources/vscode.catalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png \
+		./usr/share/tare/sources/vscode.catalog/xml/packages.microsoft.com.xml | LC_ALL=C sort) \
+		<(package_files tare-sources)
+	diff -u <(printf '%s\n' ./postinst ./postrm) \
+		<(dpkg-deb --ctrl-tarfile "$deb" | tar -t | grep -E '/(preinst|postinst|prerm|postrm)$' | LC_ALL=C sort)
+	dpkg-deb --fsys-tarfile "$deb" | tar -tv >"$root/list"
+	grep -q '^-rwxr-xr-x root/root .* \./usr/bin/tare-sources$' "$root/list"
+	grep ' \./usr/share/tare/sources/' "$root/list" >"$root/definitions"
+	if grep -Ev '^(-rw-r--r--|drwxr-xr-x) root/root ' "$root/definitions"; then return 1; fi
+	# Each installed source has its key; the repository has none.
+	dpkg-deb -x "$deb" "$root/fs"
+	for name in "${names[@]}"; do
+		grep -Fqx 'Signed-By:' "$root/fs/usr/share/tare/sources/$name.sources"
+		grep -Fqx ' -----BEGIN PGP PUBLIC KEY BLOCK-----' "$root/fs/usr/share/tare/sources/$name.sources"
+	done
+	if grep -rliE '^Signed-By[[:space:]]*:|BEGIN PGP' packages/tare-sources/data; then return 1; fi
+
+	# Its two scripts, run by dpkg in another system's folder: there the program is not run, which this computer's
+	# sources would feel, and nothing is said. Only a purge deletes what the program kept.
+	fs=$root/dpkg tools=$root/tools
+	dpkg_tools "$tools"
+	mkdir -p "$fs/var/lib/dpkg"
+	: >"$fs/var/lib/dpkg/status"
+	stand_in_package "$root" depends 1 "Provides: $(dpkg-deb -f "$deb" Depends)"
+	dpkg_in -i "$root/depends_1.deb"
+	dpkg_in -i "$deb"
+	[[ ! -s $fs.err ]]
+	mkdir -p "$fs/var/lib/tare-sources/off"
+	dpkg_in -r tare-sources
+	[[ ! -s $fs.err && -d $fs/var/lib/tare-sources/off ]]
+	dpkg_in -P tare-sources
+	[[ ! -s $fs.err && -d $fs/var/lib && ! -e $fs/var/lib/tare-sources ]]
+
+	# The real packaging is compiled with all of hardening, takes the definitions, and names what it depends on and
+	# what its build and tests need.
+	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}, apt, debconf, gpg, gpgconf, pkexec" "$control"
+	grep -Fqx 'Architecture: any' "$control"
+	for line in libglib2.0-dev libjson-glib-dev meson pkgconf apt-utils gpg gpg-agent gpgconf procps; do
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+	done
+	grep -Fqx 'export DEB_BUILD_MAINT_OPTIONS = hardening=+all' packages/tare-sources/debian/rules
+	grep -Fqx $'\tdh_auto_configure -- -Ddefinitions=$(CURDIR)/definitions' packages/tare-sources/debian/rules
+	# The C tests run in the package's build.
+	if grep -E 'override_dh_auto_test|nocheck' packages/tare-sources/debian/rules; then return 1; fi
+	# What the real meson.build installs, which the stand-in's Makefile cannot show: every file of data/sources and no
+	# other, and the policy, all for everybody to read.
+	local build=packages/tare-sources/meson.build
+	diff -u <(find packages/tare-sources/data/sources -type f -printf '%P\n' | LC_ALL=C sort) \
+		<(sed -n "/^definition_files = \[\$/,/^\]\$/ s/^  '\(.*\)',\$/\1/p" "$build" | LC_ALL=C sort)
+	diff -u <(printf '%s\n' '  install_data(path,' \
+		"    install_dir: get_option('datadir') / 'tare' / 'sources' / fs.parent(name)," \
+		"    install_mode: 'rw-r--r--')") <(sed -n '/^  install_data(path,$/,/)$/p' "$build")
+	[[ -f packages/tare-sources/data/dev.tareos.sources.policy ]]
+	diff -u <(printf '%s\n' "install_data('data/dev.tareos.sources.policy'," \
+		"  install_dir: get_option('datadir') / 'polkit-1' / 'actions'," \
+		"  install_mode: 'rw-r--r--')") <(sed -n "/^install_data('data\/dev\.tareos\.sources\.policy',\$/,/)\$/p" "$build")
+	grep -Fqx "install_man('doc/tare-sources.1')" "$build"
+	# make packages builds it too, and make setup installs what that needs.
+	make -n packages | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
+	line=$(make -n setup)
+	grep -Fq "packages/tare-sources.sh unpack \"\$dir/sources\"" <<<"$line"
+	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/sources\"" <<<"$line"
+
+	# make-definitions.sh itself, on a copy of the source with its own data/keys: the definitions with their keys,
+	# and no folder at all where a key is not in its file, or the file is not there.
+	packages_tree "$root/tree"
+	sources=$root/tree/tare-sources
+	KEYS_DIR=$keys "$sources/make-definitions.sh" "$root/made"
+	for name in "${names[@]}"; do
+		grep -Fqx 'Signed-By:' "$root/made/$name.sources"
+	done
+	fingerprint=$(awk '$1 == "docker" {print $2}' "$list")
+	sed -i "/^docker /s/$fingerprint/0000000000000000000000000000000000000000/" "$sources/data/keys"
+	if KEYS_DIR=$keys "$sources/make-definitions.sh" "$root/wrong" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "make-definitions: docker: the key 0000000000000000000000000000000000000000 is not in its maker's file.") \
+		"$root/err"
+	[[ ! -e $root/wrong ]]
+	cp "$list" "$sources/data/keys"
+	cp -R "$keys" "$root/keys"
+	rm "$root/keys/vscode"
+	if KEYS_DIR=$root/keys "$sources/make-definitions.sh" "$root/missing" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "make-definitions: vscode: $root/keys/vscode, for the key $fingerprint, is not there.") "$root/err"
+	[[ ! -e $root/missing ]]
+
+	# run ARGUMENT...: the script for a tree of this test's.
+	run() {
+		KEYS_DIR=${KEYS_DIR:-$keys} TARE_PACKAGES_DIR=$root/tree packages/tare-sources.sh "$@"
+	}
+	# stops MESSAGE...: a build stops with those lines alone, and writes no package.
+	stops() {
+		if run 0.1.1 "$root/bad" >"$root/out" 2>"$root/err"; then return 1; fi
+		diff -u <(printf '%s\n' "$@") "$root/err"
+		[[ ! -e $root/bad ]]
+	}
+	# Each step is said as it starts, and the package once it is written.
+	run 0.1.1 "$root/built" >"$root/said"
+	diff -u <(printf 'tare-sources: %s\n' 'Making the definitions of the sources...' 'Building tare-sources...' \
+		"Made $root/built/tare-sources_0.1.1_$architecture.deb") "$root/said"
+	# A key that cannot be had stops the build, and the source is named.
+	KEYS_DIR=$root/keys stops "make-definitions: vscode: $root/keys/vscode, for the key $fingerprint, is not there." \
+		'tare-sources: The definitions of the sources could not be made: tare-sources is not built.'
+	# A package that the build needs and that is not installed is named, also at a terminal, where dpkg colours what it
+	# says.
+	mv "$root/tree" "$root/first-tree"
+	SOURCES_NEEDS=tare-no-such-package packages_tree "$root/tree"
+	DPKG_COLORS=always stops "tare-sources: The build of tare-sources needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	if run v0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "tare-sources: Not a version for a package: 'v0.1.1'.") "$root/err"
+
+	# unpack leaves the source as apt reads what the build needs, and builds and downloads nothing. It makes the folder
+	# itself, and takes no folder that is there.
+	run unpack "$root/unpacked/sources"
+	[[ -x $root/unpacked/sources/debian/rules && -x $root/unpacked/sources/make-definitions.sh ]]
+	[[ ! -e $root/unpacked/sources/definitions ]]
+	cmp "$root/tree/tare-sources/debian/control" "$root/unpacked/sources/debian/control"
+	if run unpack "$root/unpacked/sources" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "tare-sources: $root/unpacked/sources is there already: unpack makes the folder itself.") "$root/err"
+	# The workflow that compiles the store compiles this one too, and runs its tests with the memory checks.
+	for line in "packages/tare-sources.sh unpack \"\$RUNNER_TEMP/sources\"" \
+		"packages/tare-sources.sh \"\$VERSION\" dist/packages" \
+		"apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/sources\"" \
+		"packages/tare-sources/make-definitions.sh \"\$RUNNER_TEMP/definitions\"" \
+		"-Db_sanitize=address,undefined -Ddefinitions=\"\$RUNNER_TEMP/definitions\"" \
+		"meson test -C \"\$RUNNER_TEMP/sources-asan\""; do
+		grep -Fq -e "$line" .github/workflows/store.yml
+	done
+	pass "tare-sources: one package with Tare's version, its sources with their keys, and bad keys refused"
 }
 
 # The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme and
@@ -2578,7 +2826,7 @@ test_packages_repository() {
 	gpg --armor --export "$good" >"$root/tree/keyring/tare-archive-keyring.asc"
 	gpg --export "$good" >"$root/key.gpg"
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
-	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.1 "$debs"
+	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.1 "$debs" >/dev/null
 
 	# With no packages: a signed index that apt takes.
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$root/none" "$root/site" >"$root/out" 2>&1
@@ -2626,7 +2874,7 @@ test_packages_repository() {
 	[[ $(wc -l <<<"$hashes") == 2 ]]
 	cmp <(gzip -dc "$root/site/dists/forky/main/binary-amd64/Packages.gz") "$root/site/dists/forky/main/binary-amd64/Packages"
 	# apt, on the system that has 0.1.0~test, sees 0.1.1 in the repository as an update, from that key alone: of all
-	# nine, five of them with their own version before Tare's: the two that are compiled are not among these.
+	# ten, five of them with their own version before Tare's: the three that are compiled are not among these.
 	apt_in "$root/apt" update >/dev/null
 	apt_in "$root/apt" list --upgradable >"$root/upgradable"
 	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 4 ]]

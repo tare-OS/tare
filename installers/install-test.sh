@@ -20,8 +20,8 @@
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
-# screen and the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
-# in apt's current format, VS Code's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, and no word of a package's
+# screen, also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
+# in apt's current format, VS Code's, Claude's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, and no word of a package's
 # script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
 # with what was found in its place.
 # With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
@@ -39,7 +39,8 @@
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
 #   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
-#   packages/icons.sh and packages/store.sh write them, and without it they are built here, with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   packages/icons.sh, packages/tare-sources.sh and packages/store.sh write them, and without it they are built here,
+#   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
@@ -57,7 +58,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -211,10 +212,11 @@ tree_packages() {
 	if [[ -z $built_packages ]]; then
 		say "building Tare's packages from this tree..."
 		built_packages=$work/packages
-		# Each says itself what is wrong.
-		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
-		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
-		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" || exit 1
+		# Each says itself what is wrong. Their steps are not said here: the line above is this one's.
+		"$here/../packages/build.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 	fi
 	mkdir -p "$1"
 	for name in "${tare_packages[@]}"; do
@@ -671,7 +673,7 @@ kept() {
 # A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
 # were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
 # there is to see.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -696,6 +698,17 @@ installed_checks() {
 	check "GRUB's menu" "grep -q \"^menuentry 'Tare GNU/Linux'\" /boot/grub/grub.cfg" "grep '^menuentry ' /boot/grub/grub.cfg"
 	# shellcheck disable=SC2016
 	check 'the boot screen' '[ "$(plymouth-set-default-theme)" = tare ]' plymouth-set-default-theme
+	# The install builds the initramfs once, at its end (debian-hooks.sh initramfs): that one has Tare's boot screen,
+	# which no earlier one could have. And the switch that kept the install from building it each time is on again,
+	# in a file that is as its package has it: left off, no change would reach the initramfs of this system again.
+	# shellcheck disable=SC2016
+	check 'the boot screen in the initramfs' \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth' \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep plymouth/themes/; ls -l /boot'
+	# shellcheck disable=SC2016
+	check "the initramfs's switch" \
+		'grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]' \
+		"grep '^update_initramfs' /etc/initramfs-tools/update-initramfs.conf; dpkg --verify initramfs-tools"
 	# shellcheck disable=SC2016
 	check 'the package tare-desktop-settings' \
 		'[ "$(dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings)" = '\''install ok installed'\'' ]' \
@@ -735,12 +748,12 @@ installed_checks() {
 	check "Debian's sources" \
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
-	# The catalogues that list VS Code and Firefox in Tare Store (debian-late.sh), each with its icon, among the
+	# The catalogues that list VS Code, Claude and Firefox in Tare Store (debian-late.sh), each with its icon, among the
 	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
-	# the two apps is shown with them.
+	# the three apps is shown with them.
 	check "the apps' catalogues" \
-		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
-		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop'
+		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
+		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop; appstreamcli get com.anthropic.Claude.desktop'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
 	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.
@@ -767,11 +780,14 @@ installed_checks() {
 		'ls -l /var/lib/tare'
 	check "LibreOffice's launcher" "grep -Fqx Icon=tare-libreoffice $launcher" "grep '^Icon=' $launcher"
 	# shellcheck disable=SC2016
-	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled gtk3-theme-auto.service)" = enabled ]' \
-		'systemctl --global is-enabled gtk3-theme-auto.service'
+	check 'the GTK 3 theme service' '[ "$(systemctl --global is-enabled tare-gtk3-theme.service)" = enabled ]' \
+		'systemctl --global is-enabled tare-gtk3-theme.service'
 	# shellcheck disable=SC2016
 	check 'the icon service' '[ "$(systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service | grep -cx enabled)" = 2 ]' \
 		'systemctl --global is-enabled tare-icons-sync.path tare-icons-sync.service'
+	# shellcheck disable=SC2016
+	check 'the sources' 'said=$(tare-sources list --json) && echo "$said" | grep -Eq '\''"title" *: *"Debian"'\''' \
+		'tare-sources list --json'
 	[[ $firmware != bios ]] || return 0
 	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
 	# that keeps its copy in the path for removable disks, which the move goes by.

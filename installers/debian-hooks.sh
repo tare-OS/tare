@@ -2,21 +2,23 @@
 # Tare: what debian-preseed.cfg runs inside the Debian installer itself, in its small shell (BusyBox),
 # with debian-late.sh and install.sh beside it in /tare: from the installer image, or downloaded there
 # by the answers.
-#   early     as the installer starts (preseed/early_command): has the installer run "packages" and "sources"
-#             below, and "connect" in front of its network step, and gives it the texts that show under its
-#             progress bars meanwhile and at the end
+#   early     as the installer starts (preseed/early_command): has the installer run "packages", "sources" and
+#             "initramfs" below, and "connect" in front of its network step, and gives it the texts that show
+#             under its progress bars meanwhile and at the end
 #   connect   in front of the installer's network step, from the image, where no cable has a link: asks
 #             whether to set up a network, which that install does not need
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
 #             disc, Debian's mirror is not used. The texts are given again
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
-#             leaves out
+#             leaves out, and no initramfs built again until "initramfs"
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
 #             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
 #             progress bar
 #   sources   after that, once the installer has changed the new system's sources.list for the last time (a
 #             finish-install.d part): that file goes, with Debian's sources in debian.sources, in apt's
 #             current format, where debian-late.sh wrote them
+#   initramfs after that (a finish-install.d part): the initramfs is built, once, with all that the install put
+#             in it
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/tare
@@ -33,12 +35,24 @@ finish_part=07preseed
 # sources.list (it turns the disc's line off), and before the part that unmounts the new system. The stage lists
 # its parts as it starts, so "early" puts ours there. Its name reads well after "Running", as the hook's above.
 sources_part=11apt-sources
+# The initramfs is what the computer starts the system from, and each run of apt that has something for it builds
+# it anew: firmware, Plymouth, the device mapper, Tare's boot screen, the processor's microcode. That is a quarter
+# of a minute each time, some five times in an install, and only the last one is used. The new system has a switch
+# for it, in this file: "packages" turns it off and notes here that it did, and "initramfs" turns it on again and
+# builds the one initramfs, with all of it. The one the installer built with the kernel is there meanwhile, and
+# stays should the last one fail.
+initramfs_switch=/target/etc/initramfs-tools/update-initramfs.conf
+initramfs_held=/tmp/tare.initramfs
+# Ours that runs "initramfs" comes after the installer's last parts with something for the initramfs: 08hw-detect,
+# which installs the microcode and a virtual machine's tools, and 10update-initramfs, which builds it for an
+# encrypted disk's keyboard and a virtual machine's screen, and with the switch off builds nothing.
+initramfs_part=12initramfs
 disc=/cdrom
 downloads=$disc/tare/downloads
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
 # NAME.deb, and under the same names beside the answers, as files of a release.
 packages=$disc/tare/packages
-tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-store'
+tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
@@ -57,9 +71,9 @@ log() {
 	logger -t tare "$1"
 }
 
-# The texts under the installer's progress bars, of our own: one for the hook above and one for our part of its
-# last stage, each of which the installer looks for under the file's name, and one for the setup, with a part to
-# fill in. The installer that is running has to be given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes
+# The texts under the installer's progress bars, of our own: one for the hook above and one for each of our parts
+# of its last stage, each of which the installer looks for under the file's name, and one for the setup, with a
+# part to fill in. The installer that is running has to be given them (X_LOADTEMPLATEFILE): debconf-loadtemplate writes
 # them to a database it does not read again. Only from inside the installer, with its way to talk to it already
 # set up: without one, its library would start an installer of its own, or wait for an answer that never comes.
 load_texts() {
@@ -70,6 +84,8 @@ load_texts() {
 		"Description: Preparing to install the desktop..." '' \
 		"Template: finish-install/progress/${sources_part#[0-9][0-9]}" 'Type: text' \
 		"Description: Removing the installer's sources.list..." '' \
+		"Template: finish-install/progress/${initramfs_part#[0-9][0-9]}" 'Type: text' \
+		'Description: Building the files the system starts with...' '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
@@ -83,6 +99,8 @@ early() {
 	mkdir -p "$finish_parts"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh sources" >"$finish_parts/$sources_part"
 	chmod 755 "$finish_parts/$sources_part"
+	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh initramfs" >"$finish_parts/$initramfs_part"
+	chmod 755 "$finish_parts/$initramfs_part"
 	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
 	# arguments, and "connect" leaves those alone.
 	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
@@ -182,6 +200,13 @@ packages() {
 		log "GNOME without the apps left out: $(printf '%s\n' "$list" | wc -w) packages"
 	else
 		log 'No package list: all of GNOME is installed, and the apps left out are removed at the end'
+	fi
+	# Only a switch that is on as initramfs-tools has it: "initramfs" then puts the file back as it was. With another
+	# setting, or with no such file, the new system builds its initramfs as ever.
+	if grep -qx 'update_initramfs=yes' "$initramfs_switch" 2>/dev/null &&
+		sed -i 's/^update_initramfs=yes$/update_initramfs=no/' "$initramfs_switch"; then
+		: >"$initramfs_held"
+		log 'The initramfs is not built again until the end of the install, once and with all of it'
 	fi
 }
 
@@ -349,14 +374,35 @@ sources() {
 	log "The installer's sources.list names no source any more: removed"
 }
 
+# The one initramfs, at the end: the switch that "packages" turned off is on again first, whatever happens to the
+# build, so that the new system builds its own from then on. in-target is how the installer's own part builds it.
+# One that cannot be built fails this part, which the installer notes in its log and goes on from: the new system
+# then starts from the initramfs that the installer built with the kernel.
+initramfs() {
+	[ -e "$initramfs_held" ] || return 0
+	sed -i 's/^update_initramfs=no$/update_initramfs=yes/' "$initramfs_switch" || true
+	rm -f "$initramfs_held"
+	# Still off, the build below would build nothing and say that all went well.
+	if ! grep -qx 'update_initramfs=yes' "$initramfs_switch"; then
+		log 'The initramfs is not built: its switch could not be turned on again, update_initramfs in /etc/initramfs-tools/update-initramfs.conf of the new system'
+		exit 1
+	fi
+	if in-target update-initramfs -u -k all; then
+		log 'The initramfs is built, once for the whole install'
+	else
+		log 'The initramfs could not be built: the system starts from the one the installer built with the kernel'
+		exit 1
+	fi
+}
+
 case ${1:-} in
-early | network | packages | late | sources) "$1" ;;
+early | network | packages | late | sources | initramfs) "$1" ;;
 connect)
 	shift
 	connect "$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|packages|late|sources" >&2
+	echo "usage: $0 early|connect|network|packages|late|sources|initramfs" >&2
 	exit 2
 	;;
 esac

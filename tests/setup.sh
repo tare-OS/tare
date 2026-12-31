@@ -274,7 +274,16 @@ EOF
 	[[ $(<"$root/fs/etc/apt/keyrings/github-cli.gpg") == 'key 7F38BBB59D064DBCB3D84D725612B36462313325' ]]
 	diff -u <(printf '%s\n' 'Package: *' 'Pin: origin packages.mozilla.org' 'Pin-Priority: 1000') \
 		"$root/fs/etc/apt/preferences.d/mozilla.pref"
-	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
+	# Two runs of apt install all of it: what adding a repository takes, and then, with the repositories there,
+	# what every step installs, at once. Each run reads apt's lists and ends with the triggers of what it installed,
+	# so one for each step and kind of package would be six. Mozilla's Firefox is in it, to take the place of
+	# Debian's, and the tools the system works without, which apt has here.
+	[[ $(grep -c '^apt-get .* install ' "$root/log") == 2 ]]
+	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '1s/^.* install //p') == '-y ca-certificates curl gnupg' ]]
+	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2s/^.* install //p') == "-y --allow-downgrades git gh make \
+gnome-shell-extension-manager libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome tare-store \
+flatpak libjxl-tools jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan libreoffice-l10n-pt \
+firefox firefox-l10n-pt-pt" ]]
 	grep -q '^apt-get .* purge -y firefox-esr$' "$root/log"
 
 	[[ ! -e $root/fs/usr/local/share/gnome-shell && $(ls "$root/fs/usr/share/icons") == Adwaita ]]
@@ -395,11 +404,19 @@ test_setup_failures() {
 	if grep -Eq 'NOTICE|except' <<<"$output"; then return 1; fi
 	grep -Fqx starship "$root/packages"
 	grep -Fqx simple-scan "$root/packages"
-	# A package that apt cannot install fails its own step alone.
+	# A package that apt cannot install fails its own step alone. The one run for all the steps names it, so apt
+	# installs nothing of that run, and the setup says so: each step then installs its own, and all but that
+	# package is there.
 	rm -r "$root"
 	setup_system "$root"
 	if output=$(MOCK_NO_PACKAGE=simple-scan "${run[@]}" 2>&1); then return 1; fi
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: LibreOffice' ]]
+	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] apt could not install them in one run: each step installs its own' ]]
+	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
+		gnome-shell-extension-manager gnupg jq \
+		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
+		ripgrep rustup shellcheck shfmt starship tare-store) <(LC_ALL=C sort "$root/packages")
+	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
 	# A part of the desktop's settings that the package's script could not make fails the last step: the script names
 	# the part, and the setup the step.
 	if output=$(MOCK_SETTINGS_FAIL=1 "${run[@]}" 2>&1); then return 1; fi

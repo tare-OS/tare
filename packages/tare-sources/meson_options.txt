@@ -1,0 +1,2 @@
+option('definitions', type: 'string', value: '',
+  description: 'The full path of the folder that make-definitions.sh made. It is required')

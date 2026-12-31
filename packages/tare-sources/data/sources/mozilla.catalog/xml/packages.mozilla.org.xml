@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="packages.mozilla.org">
+  <component type="desktop-application">
+    <id>firefox.desktop</id>
+    <pkgname>firefox</pkgname>
+    <name>Firefox</name>
+    <summary>Fast and private browser</summary>
+    <description>
+      <p>Mozilla Firefox is a fast and private web browser.</p>
+    </description>
+    <developer id="org.mozilla"><name>Mozilla</name></developer>
+    <project_license>MPL-2.0</project_license>
+    <url type="homepage">https://www.mozilla.org/firefox/</url>
+    <launchable type="desktop-id">firefox.desktop</launchable>
+    <icon type="cached" width="128" height="128">firefox.png</icon>
+    <categories>
+      <category>Network</category>
+      <category>WebBrowser</category>
+    </categories>
+    <keywords>
+      <keyword>Internet</keyword>
+      <keyword>WWW</keyword>
+      <keyword>Browser</keyword>
+      <keyword>Web</keyword>
+    </keywords>
+  </component>
+</components>

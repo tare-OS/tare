@@ -57,18 +57,18 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 ### Tare's packages
 
-`debian-late.sh` installs [Tare's nine packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
+`debian-late.sh` installs [Tare's ten packages](development.md#tares-packages) with apt, and then runs [the desktop setup](desktop-setup.md). The packages give the system its name, its logos, boot screen and wallpaper, the desktop's settings, the dock, the top bar, Tare Theme and Tare Store.
 
-The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the nine from beside the answers.
+The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the ten from beside the answers.
 
-All nine are installed, or none. They are left out when:
+All ten are installed, or none. They are left out when:
 
-- One of the nine is missing, or is damaged and cannot be read to its end.
+- One of the ten is missing, or is damaged and cannot be read to its end.
 - The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
 
 The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme and Tare Store. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
 
-To add them later, download the nine `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the ten `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
 
 ### VS Code
 
@@ -82,9 +82,27 @@ For this, `debian-late.sh` adds three things before the desktop setup runs:
 
 The catalogue's origin is the repository's address, which the store shows as the app's source. Its texts come from the package's description and AppStream file, and its icon, in `/usr/share/swcatalog/icons/packages.microsoft.com/128x128`, is the package's too. Reviews come from GNOME's review server (ODRS), by app ID, as for any app.
 
+The package and VS Code's Flatpaks have different IDs. Tare Store knows that they are one app and shows them as one, with several sources: the list is the store's own, `tare-store-same-apps.xml`.
+
 The catalogue is in `/usr/share/swcatalog`, among the system's own, and not in `/var/lib/swcatalog`: AppStream empties that folder's icons whenever apt brings a newer catalogue.
 
 Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, the store shows Firefox only while it is installed, and not again once it is removed.
+
+### Claude
+
+Anthropic's desktop app for Claude is offered in the same way: it is in Tare Store and not installed. Install it from there, or with `sudo apt install claude-desktop`.
+
+`debian-late.sh` adds Anthropic's signing key, checked against its fingerprint, Anthropic's apt source (`/etc/apt/sources.list.d/claude-desktop.sources`) and an app catalogue (`/usr/share/swcatalog/xml/downloads.claude.ai.xml`, with the package's icon). When the key cannot be downloaded, Claude is left out and the install goes on. FlatPark has a Flatpak of the app, made by its community from Anthropic's package. Tare Store shows the two as one app with two sources.
+
+## The initramfs is built once
+
+The initramfs is the small system that the computer starts Tare from. Whenever a package with something for it is installed, it is built anew: firmware, Plymouth, Tare's boot screen, the processor's microcode. An install had seven such builds, the later ones about 13 seconds each on the computer they were measured on: over a minute of an install of five, for an initramfs of which only the last was used.
+
+So the install builds it twice: once with the kernel, as Debian's installer does, and once at the end, with all of it. In between, [`debian-hooks.sh`](../installers/debian-hooks.sh) has the new system's own switch for it turned off (`update_initramfs` in `/etc/initramfs-tools/update-initramfs.conf`), from the moment the installer starts to install the software. The last build comes after the installer's own last change to it, the microcode, and the switch is on again before it: the file is then as its package has it, and the system builds its initramfs as any Debian does.
+
+Should the last build fail, the install goes on, and the installer's log has a line with `tare` that says so. The system then starts from the initramfs that was built with the kernel, without Tare's boot screen and the microcode until `sudo update-initramfs -u` builds it.
+
+Tare's own package for the boot screen, `tare-branding`, has the same care wherever it is installed: it chooses the boot screen and leaves the build to the end of apt's run, where Plymouth's own way to choose a theme builds at once and apt's run then builds again.
 
 ## What is on the image
 
@@ -92,9 +110,9 @@ The image is the netinst image of Debian's stable release, checked against Debia
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
 - **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
-- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
+- **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, Anthropic's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
-- **Tare's packages**, in `/tare/packages`: the nine that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
+- **Tare's packages**, in `/tare/packages`: the ten that are [installed before the desktop setup](#tares-packages). The dock and the top bar are two of them, and the image is not built while the GNOME Shell of Debian testing is one that either does not list as its own. Tiling Assistant and Coverflow Alt-Tab, in `tare-desktop-settings`, do not stop the build: the build says when one of them does not list that GNOME Shell, and GNOME leaves it off until it finds an update of it.
 
 The image is kept under the 2 GiB a GitHub release takes. For that, it leaves out GNOME's own wallpapers, the extra weights of the Noto fonts, LibreOffice's help in languages other than English (its Help menu opens the help on the web), and GIMP's manual, which one language's packages recommend.
 

@@ -45,13 +45,13 @@ The service also sets two of GNOME's settings, `icon-theme` and `gtk-theme`, bot
 See whether it is running:
 
 ```sh
-systemctl --user status gtk3-theme-auto.service
+systemctl --user status tare-gtk3-theme.service
 ```
 
 Turn it off for your account. Your icons and GTK 3 apps then stay as they are:
 
 ```sh
-systemctl --user mask --now gtk3-theme-auto.service
+systemctl --user mask --now tare-gtk3-theme.service
 ```
 
 Take away what it wrote, once it is off. GTK 3 apps are then light, with Adwaita's blue:
@@ -65,21 +65,23 @@ gsettings reset org.gnome.desktop.interface gtk-theme
 Turn it on again:
 
 ```sh
-systemctl --user unmask gtk3-theme-auto.service
-systemctl --user start gtk3-theme-auto.service
+systemctl --user unmask tare-gtk3-theme.service
+systemctl --user start tare-gtk3-theme.service
 ```
 
 To turn it off for every user of the computer, from their next login. It stays off when Tare's packages are updated:
 
 ```sh
-sudo systemctl --global disable gtk3-theme-auto.service
+sudo systemctl --global disable tare-gtk3-theme.service
 ```
 
 And to turn it on again for every user:
 
 ```sh
-sudo systemctl --global enable gtk3-theme-auto.service
+sudo systemctl --global enable tare-gtk3-theme.service
 ```
+
+Before Tare 0.2.1 the service was named `gtk3-theme-auto.service`. An update carries over a service that was turned off for every user. If you turned it off for your own account alone, turn the one of the new name off again.
 
 ## For developers
 
@@ -90,7 +92,7 @@ The program and the service are files of the package `tare-desktop-settings`, in
 | In this repository | On the computer |
 |---|---|
 | `packages/settings/gtk3-theme-auto` | `/usr/libexec/tare/gtk3-theme-auto`, the program: a POSIX shell script |
-| `packages/settings/gtk3-theme-auto.service` | `/usr/lib/systemd/user/gtk3-theme-auto.service`, enabled for every user but the login screen's when the package is installed |
+| `packages/settings/tare-gtk3-theme.service` | `/usr/lib/systemd/user/tare-gtk3-theme.service`, enabled for every user but the login screen's when the package is installed |
 | `do_accent` in `packages/settings/desktop-settings`, with `accent-rules.awk` | `/var/lib/tare/gtk3-accent.css` and `gtk3-accent-dark.css`, the rules |
 | The package `tare-theme`, built by `packages/build.sh` | `/usr/share/icons/Tare-*`, the icon themes |
 

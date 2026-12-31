@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Tare</vendor>
+
+  <!-- Each action is for one command, which is the first argument of tare-sources. One password is good for the
+       first three for a few minutes. -->
+  <action id="dev.tareos.sources.enable">
+    <description>Turn on a software repository</description>
+    <message>Authentication is required to turn on a software repository</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tare-sources</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">enable</annotate>
+    <annotate key="org.freedesktop.policykit.imply">dev.tareos.sources.disable dev.tareos.sources.remove</annotate>
+  </action>
+
+  <action id="dev.tareos.sources.disable">
+    <description>Turn off a software repository</description>
+    <message>Authentication is required to turn off a software repository</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tare-sources</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">disable</annotate>
+    <annotate key="org.freedesktop.policykit.imply">dev.tareos.sources.enable dev.tareos.sources.remove</annotate>
+  </action>
+
+  <action id="dev.tareos.sources.remove">
+    <description>Remove a software repository</description>
+    <message>Authentication is required to remove a software repository</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tare-sources</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+    <annotate key="org.freedesktop.policykit.imply">dev.tareos.sources.enable dev.tareos.sources.disable</annotate>
+  </action>
+
+  <!-- Its maker can put any program on this computer, so it asks for the password every time. No other action
+       may imply it. -->
+  <action id="dev.tareos.sources.add">
+    <description>Add a software repository from an address</description>
+    <message>Authentication is required to add a software repository from an address you gave</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tare-sources</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">add</annotate>
+  </action>
+</policyconfig>

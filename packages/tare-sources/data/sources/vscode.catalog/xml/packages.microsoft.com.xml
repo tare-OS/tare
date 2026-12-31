@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="packages.microsoft.com">
+  <component type="desktop-application">
+    <id>com.microsoft.VSCode.desktop</id>
+    <pkgname>code</pkgname>
+    <name>Visual Studio Code</name>
+    <summary>Code editing. Redefined.</summary>
+    <description>
+      <p>Visual Studio Code is a new choice of tool that combines the simplicity of a code editor with what developers need for the core edit-build-debug cycle.</p>
+    </description>
+    <developer id="com.microsoft"><name>Microsoft</name></developer>
+    <project_license>LicenseRef-proprietary</project_license>
+    <url type="homepage">https://code.visualstudio.com</url>
+    <launchable type="desktop-id">com.microsoft.VSCode.desktop</launchable>
+    <icon type="cached" width="128" height="128">com.microsoft.VSCode.png</icon>
+    <categories>
+      <category>TextEditor</category>
+      <category>Development</category>
+      <category>IDE</category>
+    </categories>
+    <keywords>
+      <keyword>vscode</keyword>
+    </keywords>
+  </component>
+</components>

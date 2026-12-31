@@ -1,0 +1,12 @@
+#!/bin/sh
+# tare-sources, after its files are gone. A purge deletes what it kept about the sources. The sources themselves stay:
+# apps get their updates from them.
+set -e
+
+case $1 in
+purge)
+	rm -rf "${DPKG_ROOT:-}/var/lib/tare-sources"
+	;;
+esac
+
+#DEBHELPER#

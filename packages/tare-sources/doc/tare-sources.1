@@ -1,0 +1,379 @@
+.TH TARE-SOURCES 1 2026-12-30 "Tare" "User Commands"
+.SH NAME
+tare\-sources \- list and change the sources of packages that apt uses
+.SH SYNOPSIS
+.B tare\-sources list
+.RB [ \-\-json ]
+.br
+.B tare\-sources check
+.RB [ \-\-json ]
+.RB [ \-\-key
+.IR FILE ]
+.RB [ \-\-title
+.IR TITLE ]
+.RB [ \-\-suite
+.IR SUITE ]
+.RB [ \-\-component
+.IR COMPONENT ]...
+.br
+.B tare\-sources enable
+.IR NAME ...| \fB\-\-all\fR
+.RB [ \-\-no\-update ]
+.RB [ \-\-json ]
+.br
+.B tare\-sources disable
+.IR NAME ...| \fB\-\-all\fR
+.RB [ \-\-json ]
+.br
+.B tare\-sources add
+.I NAME
+.RB [ \-\-json ]
+.br
+.B tare\-sources remove
+.I NAME
+.RB [ \-\-json ]
+.br
+.B tare\-sources refresh
+.br
+.B tare\-sources \-\-help
+.SH DESCRIPTION
+.B tare\-sources
+lists the computer's sources of packages for apt, turns them on and off, and adds and removes them.
+Tare predefines some sources, with their makers' keys:
+.BR claude\-desktop ,
+.BR docker ,
+.BR github\-cli ,
+.BR mozilla ,
+.B nvidia
+and
+.BR vscode .
+.PP
+The command is the first argument.
+A source's
+.I NAME
+is the one that
+.B list
+shows, usually its file's name without the ending.
+A name that more than one source has is refused.
+When one of several names is refused, none of the sources is changed.
+.PP
+.BR list ,
+.B check
+and
+.B \-\-help
+need no special rights.
+The other commands need an administrator: run them with
+.BR sudo (8)
+or
+.BR pkexec (1).
+Only one of them changes the sources at a time.
+Another one waits up to five minutes, and then fails.
+.PP
+With
+.BR pkexec ,
+in a session at the computer, one password is remembered for a few minutes for
+.BR enable ,
+.B disable
+and
+.BR remove .
+.B add
+asks for it every time.
+.PP
+If apt can no longer read its sources after a change, and could before, the change is undone.
+If it could not read them before either, the change stays and apt's reason is shown.
+.SH COMMANDS
+.TP
+.B list
+Show the sources on the computer, and then Tare's sources that are not on it.
+Each line has the name, the state, the host of the address and the title.
+The state is
+.BR on ,
+.B off
+or
+.BR "not added" .
+A source is on when at least one of its entries of type
+.B deb
+is on.
+A file that cannot be read is named on standard error and listed as on.
+.I /etc/apt/sources.list
+is listed only when something in it is on.
+.TP
+.B check
+Read what a maker tells you to add, from standard input, and print it in the form that
+.B add
+takes.
+It changes nothing and downloads nothing.
+The text is one line that starts with
+.BR deb ,
+one block of a
+.I .sources
+file, or an address alone.
+The text and the key file can each have at most 256 KiB.
+.RS
+.PP
+Without
+.BR \-\-json ,
+the source goes to standard output, and the fingerprint and owner of each key go to standard error.
+Anyone can write any name in a key: compare the fingerprint with the one the maker publishes.
+.TP
+.BI \-\-key " FILE"
+The maker's public key, as text or binary.
+Without it, the key must be inside the text.
+A key file that a line names is not used.
+Expired and revoked keys are left out.
+.TP
+.BI \-\-title " TITLE"
+The name to show, at most 64 characters.
+.TP
+.BI \-\-suite " SUITE"
+The version, such as
+.BR stable .
+Used with an address alone, which needs it.
+.TP
+.BI \-\-component " COMPONENT"
+A section, such as
+.BR main .
+Used with an address alone; it can be given more than once.
+An address needs at least one, unless the version ends in
+.BR / ,
+which takes none.
+.PP
+Refused, among others: more than one source; a source that is turned off; a type other than
+.B deb
+(in a block with
+.BR "Types: deb deb\-src" ,
+the deb\-src is dropped; a separate deb\-src line counts as a second source,
+unless it is commented out); an address that does not start with
+.B http://
+or
+.BR https:// ,
+or has an
+.B @
+in it; an option or field that
+.B add
+does not take; curly quotes and characters that cannot be seen; a private key.
+.B $(dpkg \-\-print\-architecture)
+and the usual commands for the release's code name are replaced by this computer's values.
+Nothing is run, and any other command in the text is refused.
+.RE
+.TP
+.BR enable " \fINAME\fR...|" \-\-all
+Turn sources on.
+One of Tare's that is not on the computer is added first.
+.B \-\-all
+means all of Tare's.
+Then the package lists are updated.
+.RS
+.TP
+.B \-\-no\-update
+Do not update the package lists.
+.PP
+A source that was turned off with
+.B disable
+and not changed since gets back exactly what it was.
+Otherwise every source of type
+.B deb
+in its file is turned on.
+With one that it adds come its priorities and its entries for the software store.
+Priorities that you changed stay.
+A source that is on already keeps what is off inside it.
+When one of Tare's sources is also in another file, that copy is taken out.
+A copy stays when it is off and holds more than Tare's definition, and so do all copies when Tare's own file was
+changed to another address or version.
+For
+.BR vscode " and " claude\-desktop ,
+their packages are also told not to add a source of their own.
+.PP
+Refused:
+.IR /etc/apt/sources.list ;
+a file that cannot be read; a file with no source of type
+.BR deb ;
+and one of Tare's sources when another file has it on together with other suites, components, addresses or types.
+.RE
+.TP
+.BR disable " \fINAME\fR...|" \-\-all
+Turn sources off and keep their files.
+.B \-\-all
+means those of Tare's that are on the computer, never Debian's or Tare's own.
+The package lists are not updated.
+Refused:
+.I /etc/apt/sources.list
+and a file that cannot be read.
+.TP
+.BI add " NAME"
+Add a source, read from standard input in the form that
+.B check
+prints.
+apt first downloads the lists of this source alone.
+The source is added only if that works, and then the package lists are updated.
+.RS
+.PP
+.I NAME
+has small letters, digits and hyphens, does not start with a hyphen, and has at most 64 characters.
+Refused: the names
+.B debian
+and
+.BR tare ;
+a name that is taken, which includes those of Tare's sources; an address and version that are on the computer already,
+on or off; anything but one
+.B deb
+source with one address, one version and the key inside it, with the fields Types, URIs, Suites, Components,
+Architectures, Signed\-By and X\-Tare\-Name, each at most once; and a source that apt cannot download or whose
+signature does not match the key.
+.RE
+.TP
+.BI remove " NAME"
+Delete a source's file, and the key files in
+.I /etc/apt/keyrings
+that it names and no other source uses.
+For one of Tare's, also delete what
+.B enable
+put beside it: the priorities, unless you changed them, and the entries for the software store.
+A source whose file cannot be read can be removed too.
+Installed packages stay.
+The package lists are not updated.
+Refused:
+.BR debian ,
+.BR tare ,
+.I /etc/apt/sources.list
+and a source that is not on the computer.
+.TP
+.B refresh
+Bring Tare's sources that are on the computer up to date with the package, which runs this when it is installed or
+updated.
+They stay on or off.
+A source whose fields were changed by hand is left as it is.
+It takes no options.
+.SH OPTIONS
+.TP
+.B \-\-json
+For
+.BR list ", " check ", " enable ", " disable ", " add " and " remove :
+print the result as one line of JSON on standard output.
+.RS
+.PP
+.B list
+gives an array of objects with
+.BR name ", " title ", " address ", " present ", " enabled ", " predefined ", " can_switch " and " can_remove .
+.B check
+gives
+.B name
+(a free name for the source),
+.B source
+and
+.BR keys ,
+each with
+.B owner
+and
+.BR fingerprint .
+The commands that change give
+.B still_broken
+and
+.BR update_failed ,
+each a reason or null;
+.B add
+also gives
+.BR describes_apps ,
+whether the source has data about apps.
+.PP
+A failure gives an object
+.B error
+with
+.B code
+and
+.BR message .
+The line on standard error is printed too.
+The codes are
+.BR usage ", " not\-root ", " unknown\-name ", " protected ", " exists ", " invalid ", " no\-suite ", " no\-key ,
+.BR bad\-key ", " download ", " apt\-unreadable ", " busy " and " failed .
+.RE
+.SH EXIT STATUS
+.TP
+.B 0
+Done.
+This is also the status when the sources were changed but the package lists could not be updated, or apt still cannot
+read its sources, as before.
+Standard error says so, or the result with
+.BR \-\-json .
+.TP
+.B 1
+It failed.
+.TP
+.B 2
+The command line was wrong.
+.SH FILES
+.TP
+.I /etc/apt/sources.list
+Read.
+.B enable
+can take a copy of one of Tare's sources out of it.
+.TP
+.I /etc/apt/sources.list.d
+The sources.
+.TP
+.I /etc/apt/keyrings
+Key files, which
+.B remove
+and
+.B refresh
+delete when no source uses them any more.
+A source added here has its key inside it.
+.TP
+.I /etc/apt/preferences.d
+The priorities that come with some of Tare's sources.
+.TP
+.I /etc/default/claude\-desktop
+Where
+.B enable
+and
+.B refresh
+tell Claude's package not to add its own source, unless the file already says what to do.
+.TP
+.I /usr/share/tare/sources
+The definitions of Tare's sources.
+.TP
+.I /usr/share/swcatalog
+The entries for the software store of some of Tare's sources.
+.TP
+.I /var/lib/tare\-sources
+Copies of what was written, what is needed to turn a source back on, and the lock.
+.SH EXAMPLES
+List the sources:
+.PP
+.nf
+.RS
+tare\-sources list
+.RE
+.fi
+.PP
+Turn Docker's source off, and on again:
+.PP
+.nf
+.RS
+sudo tare\-sources disable docker
+sudo tare\-sources enable docker
+.RE
+.fi
+.PP
+Remove it, and bring it back from Tare's definition:
+.PP
+.nf
+.RS
+sudo tare\-sources remove docker
+sudo tare\-sources enable docker
+.RE
+.fi
+.PP
+Check a line and a key from a maker, and then add the source:
+.PP
+.nf
+.RS
+echo \(aqdeb https://example.com/apt stable main\(aq |
+    tare\-sources check \-\-key example.asc >example.sources
+sudo tare\-sources add example <example.sources
+.RE
+.fi
+.SH SEE ALSO
+.BR sources.list (5),
+.BR apt\-get (8),
+.BR pkexec (1)

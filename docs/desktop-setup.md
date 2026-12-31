@@ -16,6 +16,8 @@ It has five steps:
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
 | Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons, Tiling Assistant and Coverflow Alt-Tab for the accounts that are there |
 
+What the first four steps install comes in one run of apt, in the first of them, once every repository is there. One run for each step took several times as long: each reads apt's lists anew and ends with its own round of what follows an install, such as the index of the manual. When apt cannot make that run, because of one package, it installs nothing of it, and each step installs its own: the step with that package then fails, and the others do not.
+
 The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eight, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Tare's image has them either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. rustup alone can still be missing from an image, when Debian has it nowhere.
 
 ## The dock, the top bar and the theme
@@ -29,7 +31,7 @@ Each is a package of its own, made from a release of its project. The theme's re
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme): Tare's icons and pointer, with folders in each accent's colour |
 | `tare-icons` | [The icon service](icon-service.md) of Tare Theme, which gives the icons of other apps Tare's colours |
 
-Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` recommends the four, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
+Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` adds two for the top bar: its background is solid (Opacity at 100%) and takes the main colour of the window or wallpaper behind it (Match What Is Behind). What you choose in the top bar's settings wins. The package recommends the four, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`.
 
 ## Tiling Assistant and Coverflow Alt-Tab
 
@@ -47,7 +49,7 @@ An account made before Tare had them does not get them from an update of Tare. R
 
 | | |
 |---|---|
-| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the window buttons, Super+D for the desktop and the yellow accent |
+| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the top bar's background, the window buttons, Super+D for the desktop and the yellow accent |
 | Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
@@ -84,7 +86,7 @@ sudo apt install docker-ce         # Docker's own engine, with its command-line 
 - **rustup** is Debian's package. The Rust it downloads is Rust's own current release, and `rustup update` keeps it current. It needs a network the first time: it comes with no Rust. It cannot be installed beside Debian's `rustc` and `cargo`.
 - **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
 
-To do without the repository, remove `/etc/apt/sources.list.d/docker.sources`. Running the setup again puts it back.
+To do without the repository, run `sudo tare-sources remove docker`. It removes the source, its key and `docker.pref`. Running the setup again puts them back.
 
 ## CUDA and NVIDIA's driver
 
@@ -101,7 +103,7 @@ sudo apt install nvidia-container-toolkit            # NVIDIA cards in container
 - **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. Nobody has tried the driver on Tare with an NVIDIA card.
 - **Debian's `dkms` stays** the one apt installs, though NVIDIA's repository has a newer one (`/etc/apt/preferences.d/nvidia.pref`). `firmware-nvidia-gsp`, where Debian's is installed, is updated to NVIDIA's: the driver asks for its own version of it.
 
-To do without the repository, remove `/etc/apt/sources.list.d/nvidia.sources`. Running the setup again puts it back.
+To do without the repository, run `sudo tare-sources remove nvidia`. It removes the source, its key and `nvidia.pref`. Running the setup again puts them back.
 
 For AMD cards nothing is added: Debian testing has ROCm's parts as packages of its own, `hipcc`, `libamdhip64-dev`, `librocblas-dev` and `rocminfo` among them.
 
