@@ -401,7 +401,10 @@ dpkg_in() {
 	fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
 		--force-not-root "$@" >"$fs.log" 2>"$fs.err" || code=$?
 	# Where needrestart is installed, as on GitHub's machines, dpkg also runs its hook, which misses touch in $tools.
-	sed -i -e '/^libfakeroot internal error: /d' \
+	# That hook may still be at work when dpkg, and fakeroot with it, has ended: fakeroot then says so in three more
+	# lines of its own, now and then, which change nothing either.
+	sed -i -e '/^libfakeroot internal error: /d' -e '/^libfakeroot, when sending message: /d' \
+		-e '/^fakeroot internal error #[0-9]*: /d' -e '/^semop([0-9]*): encountered an error: /d' \
 		-e '/^\/usr\/lib\/needrestart\/dpkg-status: [0-9]*: touch: not found$/d' "$fs.err"
 	if ((code != 0)); then
 		cat "$fs.log" "$fs.err" >&2
@@ -1536,6 +1539,20 @@ test_packages_theme() {
 	pass "Tare Theme: the themes, folders made from Adwaita and gone with the package, and the default only while installed"
 }
 
+# units_in_a_root: whether a package built here switches its user units on in the tests' throwaway root. Ubuntu's
+# debhelper, from 13.31, has a package do that only where dpkg works on the running system (an empty DPKG_ROOT), so
+# there the tests cannot see what they ask of the units, and say so once. Debian's debhelper has no such condition, and
+# the packages that go on the image are built with that one, also on such a computer (packages/debian-testing.sh).
+# shortcut: those checks are not run on such a computer at all; run the two tests in the Debian testing folder too
+# when the units' packaging is changed on one.
+units_in_a_root() {
+	! grep -qs DPKG_ROOT /usr/share/debhelper/autoscripts/postinst-systemd-user-enable && return 0
+	[[ -e $test_dir/units-said ]] ||
+		echo " This computer's debhelper keeps user units off in a throwaway root: what the tests ask of them is not run here." >&2
+	: >"$test_dir/units-said"
+	return 1
+}
+
 # systemd_stand_in DIR: deb-systemd-helper for PATH, in DIR: Debian's own, which makes the links of a service that is
 # switched on, in the folder DPKG_ROOT alone. With no DPKG_ROOT, which would be this computer, it does nothing and
 # fails. deb-systemd-invoke, which talks to the users' running systemd, is not there at all.
@@ -1665,6 +1682,8 @@ EOF
 	mkdir -p "$fs/var/lib/dpkg"
 	dpkg_in --force-depends -i "$settings"
 	if grep -F 'not found' "$fs.err"; then return 1; fi
+	# The rest is of the service as the package switches it on, which cannot be seen here.
+	units_in_a_root || return 0
 	[[ $(readlink "$fs/$wanted") == "/$service" ]]
 	# A deleted tare-boot.cfg stays deleted through an update, a gtk.css for new accounts that was changed stays as it
 	# is, without a question, which nobody is there to answer, and the service stays off for who switched it off.
@@ -2209,7 +2228,7 @@ test_packages_store() {
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-store/changelog.gz | gzip -dc | sed -n 1p)
 	[[ $line == "tare-store ($version) forky; urgency=medium" ]]
 	# make packages builds it after the others, from the same folder of archives.
-	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
 	# The real file pins a release of the store.
 	grep -Eqx 'store_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
 	grep -Eqx 'store_sha256=[0-9a-f]{64}' packages/sources.conf
@@ -2316,7 +2335,7 @@ test_packages_git_accounts() {
 	[[ $line == "tare-git-accounts ($version) forky; urgency=medium" ]]
 	# make packages builds it from the same folder of archives, and the real file pins a release of it.
 	# Read to its end: make fails where grep -q leaves before its last line.
-	make -n packages | grep -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages" >/dev/null
+	make -n packages DEBIAN_FOLDER= | grep -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages" >/dev/null
 	grep -Eqx 'git_accounts_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
 	grep -Eqx 'git_accounts_sha256=[0-9a-f]{64}' packages/sources.conf
 	# It says what stops it under its own name, here a file without its pin, and the store's script builds no third project.
@@ -2366,30 +2385,32 @@ test_packages_icons() {
 		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
 	done
 	# make packages builds it too, from the same folder of archives, and make setup installs what that needs.
-	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "TARE_SOURCES=dist/cache/sources packages/icons.sh unpack \"\$dir/icons\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/icons\"" <<<"$line"
 
 	# Installed, both units are on for every user, and one that was switched off stays off; purged, nothing is left.
-	fs=$root/dpkg tools=$root/tools
-	export MOCK=$root
-	dpkg_tools "$tools"
-	systemd_stand_in "$tools"
-	mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$root/depends_1/usr/share"
-	: >"$fs/var/lib/dpkg/status"
-	echo 'its own' >"$root/depends_1/usr/share/depends"
-	stand_in_package "$root" depends 1 'Provides: libcairo2 (= 1.18.0), librsvg2-2'
-	dpkg_in -i "$root/depends_1.deb"
-	dpkg_in -i "$deb"
-	for unit in path service; do
-		[[ $(readlink "$fs/$wants/tare-icons-sync.$unit") == /usr/lib/systemd/user/tare-icons-sync.$unit ]]
-	done
-	rm "${fs:?}/${wants:?}/tare-icons-sync.path"
-	dpkg_in -i "$deb"
-	[[ ! -e $fs/$wants/tare-icons-sync.path && -L $fs/$wants/tare-icons-sync.service ]]
-	dpkg_in -P tare-icons
-	[[ -z $(find "$fs/etc/systemd/user" "$fs/usr" -name 'tare-icons*') ]]
+	if units_in_a_root; then
+		fs=$root/dpkg tools=$root/tools
+		export MOCK=$root
+		dpkg_tools "$tools"
+		systemd_stand_in "$tools"
+		mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$root/depends_1/usr/share"
+		: >"$fs/var/lib/dpkg/status"
+		echo 'its own' >"$root/depends_1/usr/share/depends"
+		stand_in_package "$root" depends 1 'Provides: libcairo2 (= 1.18.0), librsvg2-2'
+		dpkg_in -i "$root/depends_1.deb"
+		dpkg_in -i "$deb"
+		for unit in path service; do
+			[[ $(readlink "$fs/$wants/tare-icons-sync.$unit") == /usr/lib/systemd/user/tare-icons-sync.$unit ]]
+		done
+		rm "${fs:?}/${wants:?}/tare-icons-sync.path"
+		dpkg_in -i "$deb"
+		[[ ! -e $fs/$wants/tare-icons-sync.path && -L $fs/$wants/tare-icons-sync.service ]]
+		dpkg_in -P tare-icons
+		[[ -z $(find "$fs/etc/systemd/user" "$fs/usr" -name 'tare-icons*') ]]
+	fi
 
 	# run ARGUMENT...: the script for a tree and a folder of archives of this test's.
 	packages_tree "$root/tree"
@@ -2555,7 +2576,7 @@ test_packages_sources() {
 		"  install_mode: 'rw-r--r--')") <(sed -n "/^install_data('data\/dev\.tareos\.sources\.policy',\$/,/)\$/p" "$build")
 	grep -Fqx "install_man('doc/tare-sources.1')" "$build"
 	# make packages builds it too, and make setup installs what that needs.
-	make -n packages | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "packages/tare-sources.sh unpack \"\$dir/sources\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/sources\"" <<<"$line"
@@ -2656,6 +2677,75 @@ EOF
 # take leaves the file as it was. GitHub is a curl of the test's, which answers for each project with the file of its
 # name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there. It answers in a file alone,
 # with -o: of an answer taken from its output, a connection that drops would leave the first part before the next try.
+# packages/debian-testing.sh: the packages built in a folder of Debian testing, with a stand-in for mmdebstrap that
+# keeps what it was given and makes one package where the real one would bring them out.
+test_packages_folder() {
+	local root="$test_dir/packages-folder" output code name
+	mkdir -p "$root/bin" "$root/seen"
+	cat >"$root/bin/mmdebstrap" <<'STAND_IN'
+#!/bin/bash
+printf '%s\n' "$@" >"$MOCK/seen/arguments"
+[[ -z ${MOCK_FAIL:-} ]] || { echo 'E: no such suite' >&2; exit 1; }
+for argument; do
+	case $argument in
+	--customize-hook=copy-in\ *) read -r _ tree _ <<<"${argument#*=}" && cp -R "$tree" "$MOCK/seen/tree" ;;
+	--customize-hook=upload\ *) read -r _ file _ <<<"${argument#*=}" && cp "$file" "$MOCK/seen/run" ;;
+	--customize-hook=copy-out\ *)
+		read -r _ _ out <<<"${argument#*=}"
+		mkdir -p "$out/packages" && echo package >"$out/packages/tare-release_1.2~rc.1_all.deb"
+		;;
+	esac
+done
+STAND_IN
+	printf '%s\n' '#!/bin/sh' >"$root/bin/newuidmap"
+	chmod +x "$root/bin/mmdebstrap" "$root/bin/newuidmap"
+	echo key >"$root/keyring"
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/keyring SOURCE_DATE_EPOCH=1700000000 \
+			packages/debian-testing.sh "$@"
+	}
+	# Debian testing, checked against Debian's own keyring, with make and the tools that build packages in it.
+	run '1.2~rc.1' "$root/out" 2>"$root/err"
+	[[ $(<"$root/out/tare-release_1.2~rc.1_all.deb") == package && $(ls "$root/out") == 'tare-release_1.2~rc.1_all.deb' ]]
+	grep -Fqx "debian-testing: Made 1 packages in $root/out" "$root/err"
+	grep -Fqx -- '--mode=unshare' "$root/seen/arguments"
+	grep -Fqx "deb [signed-by=$root/keyring] http://deb.debian.org/debian testing main" "$root/seen/arguments"
+	grep -Eq -- '^--include=make,.*,debhelper,dpkg-dev,' "$root/seen/arguments"
+	# This tree goes in as it is, without what git leaves out, such as dist, and without git's own folder.
+	[[ -x $root/seen/tree/packages/build.sh && -s $root/seen/tree/Makefile ]]
+	[[ ! -e $root/seen/tree/dist && ! -e $root/seen/tree/.git ]]
+	# In the folder: what each compiled package needs, then make's own way to build them all, there and not in one
+	# more folder, with the version and the date given.
+	grep -Fqx "make packages TARE_VERSION='1.2~rc.1' CACHE= DEBIAN_FOLDER=" "$root/seen/run"
+	grep -Fq 'SOURCE_DATE_EPOCH=1700000000' "$root/seen/run"
+	bash -n "$root/seen/run"
+	# Every package that make setup reads the needs of is one whose needs are installed in the folder.
+	diff -u <(make -n setup | sed -n 's#.*packages/\([a-z-]*\)\.sh unpack.*#\1#p' | LC_ALL=C sort -u) \
+		<(sed -n 's/^for name in \(.*\); do$/\1/p' "$root/seen/run" | tr ' ' '\n' | LC_ALL=C sort -u)
+	# make packages takes this way when told to, as it does by itself where the computer is not Debian, and its own
+	# way otherwise.
+	[[ $(make -n packages DEBIAN_FOLDER=1 | sed -n 2p) == "packages/debian-testing.sh '0~dev' dist/packages" ]]
+	if make -n packages DEBIAN_FOLDER= | grep -q debian-testing; then return 1; fi
+	# Refusals: what is not a version, a folder that mmdebstrap cannot make, a keyring that is not there. None leaves
+	# a folder of packages.
+	rm -r "$root/out"
+	for name in "1'; touch $root/run-as-code" '1 0' ''; do
+		code=0
+		output=$(run "$name" "$root/out" 2>&1) || code=$?
+		[[ $code == 1 && $output == "debian-testing: $name is not a version." && ! -e $root/out && ! -e $root/run-as-code ]]
+	done
+	code=0
+	output=$(MOCK_FAIL=1 run 1.0 "$root/out" 2>&1) || code=$?
+	[[ $code == 1 && ! -e $root/out ]]
+	diff -u <(printf 'debian-testing: %s\n' 'Building the packages in a folder of Debian testing...' | cat - <(echo 'E: no such suite') \
+		<(echo 'debian-testing: The packages could not be built in a folder of Debian testing: its last lines are above.')) <(echo "$output")
+	code=0
+	output=$(MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/none packages/debian-testing.sh 1.0 "$root/out" 2>&1) || code=$?
+	[[ $code == 1 && $output == "debian-testing: $root/none is missing: Debian's archive keyring (debian-archive-keyring) is required." ]]
+	unset -f run
+	pass 'The packages in a folder of Debian testing: this tree as it is, what each needs, make packages there, refusals'
+}
+
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
 	local new_dock new_topbar new_tiling new_coverflow new_theme other

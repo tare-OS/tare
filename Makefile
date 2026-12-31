@@ -90,13 +90,23 @@ TARE_VERSION ?= 0~dev
 # top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store and Git Accounts that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
+# On a computer that is not Debian the packages are built in a folder of Debian testing, which mmdebstrap makes
+# without root (packages/debian-testing.sh): only Debian testing has the libraries that Tare Store and Git Accounts are
+# compiled against, and another system's debhelper writes other install scripts. make packages DEBIAN_FOLDER=1 has it
+# so on Debian too, and DEBIAN_FOLDER= never.
+DEBIAN_FOLDER ?= $(if $(filter debian,$(shell . /etc/os-release 2>/dev/null && echo "$$ID")),,1)
+
 packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages
+ifeq ($(DEBIAN_FOLDER),)
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/build.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/store.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/git-accounts.sh '$(TARE_VERSION)' dist/packages
 	@$(if $(CACHE),TARE_SOURCES=$(CACHE)/sources )packages/icons.sh '$(TARE_VERSION)' dist/packages
 	@packages/tare-sources.sh '$(TARE_VERSION)' dist/packages
+else
+	@packages/debian-testing.sh '$(TARE_VERSION)' dist/packages
+endif
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
 # A release takes the latest of the seven: the Check workflow stops its pull request at an older pin. Needs a network.

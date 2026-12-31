@@ -2455,12 +2455,12 @@ EOF
 		grep -Fqx 'TARE_CACHE=dist/cache TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso'
 	make -n iso-system |
 		grep -Fqx 'TARE_CACHE=dist/cache TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso'
-	output=$(make -n iso)
+	output=$(make -n iso DEBIAN_FOLDER=)
 	grep -Fqx "TARE_SOURCES=dist/cache/sources packages/build.sh '0~dev' dist/packages" <<<"$output"
 	grep -Fqx 'TARE_CACHE=dist/cache TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso' <<<"$output"
 	[[ $(grep -E '^(TARE_SOURCES=|TARE_CACHE=)' <<<"$output" | head -n 1) == TARE_SOURCES=* ]]
 	# The releases that three of the packages are made from are kept in the cache too, and with no cache not at all.
-	make -n packages CACHE= | grep -Fqx "packages/build.sh '0~dev' dist/packages"
+	make -n packages CACHE= DEBIAN_FOLDER= | grep -Fqx "packages/build.sh '0~dev' dist/packages"
 	# make clean takes away what the targets build, and leaves the cache and what else is in dist.
 	mkdir -p "$root/clean/dist/"{cache,packages,boot-test,install-test,other}
 	touch "$root/clean/dist/tare-amd64."{iso,iso.sha256,sizes.txt}

@@ -13,6 +13,14 @@
 
 `make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, QEMU, and `mmdebstrap`, `squashfs-tools-ng` and `uidmap` for [the system image](installer.md#the-system-as-one-file), and then what the builds of [Tare Store](#tare-store), [the icon service](icon-service.md) and [`tare-sources`](#tare-sources) need, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
 
+### On a computer that is not Debian
+
+`make packages`, and so `make iso` and `make iso-system`, also work on a computer that is not Debian, such as Ubuntu. There the packages are not built with the computer's own tools: [`packages/debian-testing.sh`](../packages/debian-testing.sh) has `mmdebstrap` make a folder of Debian testing, without root, puts this tree in it as it is, uncommitted changes too, and runs `make packages` there. Two things make that necessary. Tare Store and Git Accounts are compiled against libraries that only Debian testing has. And another system's debhelper writes other install scripts into every package: Ubuntu's, from 13.31, switches a package's user services on only where dpkg works on the running system.
+
+The folder is made anew each time, which takes about two minutes and needs a network. `make packages DEBIAN_FOLDER=1` builds that way on Debian too, for example on Debian stable, and `DEBIAN_FOLDER=` never does. `make setup` still installs what the folder needs: `mmdebstrap`, `uidmap` and Debian's archive keyring.
+
+For the same reason of debhelper, two tests cannot see on such a computer what they ask of the packages' user services: `test_packages_icons` and `test_packages_settings_files` then leave those checks out and say so in one line. They run in full on Debian testing, and so in the Check workflow's container.
+
 To run one test, name it: `bash test test_debian_iso`.
 
 The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU emulates the processor.
