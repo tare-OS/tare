@@ -8,9 +8,7 @@
 # Usage: installers/build-system-image.sh DISC CODENAME OUTPUT
 #   DISC      the image's folder, as build-debian-iso.sh puts it together: pool, dists/CODENAME and tare
 #   CODENAME  the Debian release the pool has, as its folder in DISC/dists is named
-#   OUTPUT    the file to write; beside it go OUTPUT.packages, with a "name version" line for each package in it, and
-#             OUTPUT.size, the KiB that the system takes on a disk once it is copied there: one whole number, which
-#             the installer's progress bar goes by
+#   OUTPUT    the file to write; beside it goes OUTPUT.packages, with a "name version" line for each package in it
 #
 # Nothing here runs as root: mmdebstrap makes the root folder in a user namespace, where another range of user IDs
 # (/etc/subuid) stands for root and the system's users. The root folder takes several GiB. It goes to TMPDIR, or to
@@ -28,8 +26,8 @@ readonly report_packages=(installation-report)
 # The processors' microcode has the priority standard too, and depends on the computer.
 readonly desktop_packages=(task-desktop task-gnome-desktop task-english
 	'?and(?priority(standard),?not(?name(-microcode$)))')
-# Of GRUB, only what both kinds of firmware take. The installer's GRUB step installs the computer's kind from the pool, and
-# before that purges the other kind's packages: where they are there it fails, as shim-signed needs one of them and
+# Of GRUB, only what both kinds of firmware take. The installer's GRUB step installs the computer's kind from the pool,
+# and before that purges the other kind's packages: where they are there it fails, as shim-signed needs one of them and
 # grub-efi-amd64-signed is protected, and the install stops.
 readonly boot_packages=(grub-common grub2-common os-prober eject)
 # What the installer installs for the computer it finds. None of them may come into the image with another package.
@@ -52,7 +50,7 @@ for command in mmdebstrap mmtarfilter tar2sqfs newuidmap; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
 # Whatever goes wrong from here on, no file is left that could be taken for the image, also not an earlier build's.
-rm -f -- "$output" "$output.packages" "$output.size"
+rm -f -- "$output" "$output.packages"
 [[ -d $disc/pool ]] || fail "$disc has no package pool."
 [[ $codename =~ ^[a-z]+$ && -s $disc/dists/$codename/Release ]] || fail "$disc has no package index for $codename."
 
@@ -61,7 +59,7 @@ work=$(mktemp -d)
 done=
 clean_up() {
 	rm -rf -- "${work:?}"
-	[[ -n $done ]] || rm -f -- "$output" "$output.packages" "$output.size"
+	[[ -n $done ]] || rm -f -- "$output" "$output.packages"
 }
 trap clean_up EXIT
 # The namespace's root is another user, to whom a folder of mktemp's is closed: DISC, in the work folder of the image's
@@ -185,9 +183,6 @@ clean() {
 	# The mark of a system that comes from the image and is not finished: no run of apt during the install reaches for
 	# the network. debian-late.sh takes it away.
 	echo 'Dir::Etc::SourceParts "/nonexistent";' >"$root/etc/apt/apt.conf.d/00tare-install"
-	# The room it takes as it is now, which is as it is packed, but for the few files that mmdebstrap still takes away.
-	# What is mounted in the folder is not the system's.
-	du -skx "$root" | cut -f1 >"$root/tmp/size" || fail 'The room that the system takes could not be measured.'
 }
 
 # write_hook FUNCTION: the hook that runs it, with what it uses of this script.
@@ -205,21 +200,19 @@ write_hook set_up
 write_hook clean
 
 # ---------- The image ----------
-# The list of packages and the size come out with mmdebstrap's own "download": the namespace's root cannot write outside. mmdebstrap
+# The list of packages comes out with mmdebstrap's own "download": the namespace's root cannot write outside. mmdebstrap
 # would empty apt's lists at its end, and with them those that "clean" keeps. Its tar has the ACLs that systemd sets on
-# /var/log/journal, which a squashfs cannot hold and tar2sqfs stops at: they are left out, and systemd sets them again as
-# the computer starts. The capabilities of programs stay.
+# /var/log/journal, which a squashfs cannot hold and tar2sqfs stops at: they are left out, and systemd sets them again
+# as the computer starts. The capabilities of programs stay.
 stage "Making the system from the packages in $disc"
 mmdebstrap --mode=unshare --variant=important --format=tar --skip=cleanup/apt/lists \
 	--customize-hook="$work/set_up" --customize-hook="download /tmp/packages $work/packages" \
-	--customize-hook="$work/clean" --customize-hook="download /tmp/size $work/size" "$codename" - "deb [trusted=yes] copy://$work/disc $codename main" |
+	--customize-hook="$work/clean" "$codename" - "deb [trusted=yes] copy://$work/disc $codename main" |
 	mmtarfilter --pax-exclude='SCHILY.xattr.system.*' |
 	tar2sqfs --quiet --no-skip --force --exportable -c zstd -X level=19 -b 1048576 "$output" ||
 	fail "The system could not be made, or not be packed as $output."
 [[ -s $output && -s $work/packages ]] || fail "The system was made without $output or the list of its packages."
-[[ $(<"$work/size") =~ ^[1-9][0-9]*$ ]] || fail 'The system was made without a word of the room it takes.'
 cp -- "$work/packages" "$output.packages"
-cp -- "$work/size" "$output.size"
 done=1
 printf 'build-system-image: %s: %s packages of %s in %s bytes\n' "$output" "$(wc -l <"$output.packages")" "$codename" \
 	"$(stat -c %s "$output")" >&2

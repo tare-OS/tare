@@ -2,6 +2,8 @@
 
 Written on 2026-12-31, when the work moved to a faster computer and the session that did it could not move with it. This file is for whoever picks the work up: it says where things stand, what is proven and what is not, and what to do next, in order.
 
+**Update of the same day, from the second computer.** Steps 1 to 5 of "Next steps" are done, and Task 8, the parallel copy, was measured there and dropped by the owner: it saved about 5 seconds of 80. What this file says of Task 8 as chosen no longer holds; the plan's Task 8 has the numbers. The language fix is proven: the Portuguese install passes. The final image installs in 82 seconds against 167 the old way on that computer, with the same packages, capabilities and `dpkg --verify` list. Two things about that computer, for whoever builds on it: Ubuntu 26.04 cannot build Tare Store and its debhelper writes other install scripts, so Tare's packages were built in a rootless Debian testing folder made with `mmdebstrap`, and the image by running `installers/build-debian-iso.sh` directly, as the Image workflow does; and two tests, `test_packages_icons` and `test_packages_settings_files`, fail there for that debhelper alone, and pass in such a folder.
+
 Read this file first, then the plan, [2026-12-31-system-image-install.md](2026-12-31-system-image-install.md). Two more files travel with it:
 
 - [2026-12-31-system-image-install-ledger.md](2026-12-31-system-image-install-ledger.md): the first session's ledger, an exact copy. Every ruling, review verdict and deferred item is in it.

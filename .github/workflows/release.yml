@@ -41,7 +41,8 @@ jobs:
       group: ${{ github.workflow }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The system image is one more system to install and to compress.
+    timeout-minutes: 90
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -113,8 +114,13 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso cpio apt-utils debian-archive-keyring \
-            qemu-system-x86 ovmf netpbm
-          TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
+            qemu-system-x86 ovmf netpbm mmdebstrap squashfs-tools-ng uidmap
+          # The image has the system as one file, which mmdebstrap makes without root, in a user namespace: Ubuntu's
+          # AppArmor refuses that until told otherwise. The runner's disk is too full for it, so the tool sets no
+          # build here uses go first.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
           (cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256)
       # The image, started in a virtual machine with UEFI and with a BIOS: its menu and the installer's first screen
       # are looked at, and kept as pictures with the report of what takes the image's room. An image that does not
@@ -137,26 +143,43 @@ jobs:
             dist/boot-test/*.png
             dist/tare-amd64.sizes.txt
           if-no-files-found: warn
+      # The image is larger than the 2 GiB a GitHub release takes for one file. It goes to the Cloudflare R2 bucket
+      # that https://download.tareos.dev serves: under the release's tag, and for a release that is not a prerelease
+      # also at the top, which is the address the README gives. It goes before the release, so that no release names
+      # an image that is not there, and a run that fails here can be run again. wrangler takes files of 315 MB at
+      # most, so the runner's aws sends it, to R2's S3 address. The token is for the objects of this bucket alone.
+      - name: Publish the image
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # Newer versions of aws add a checksum that R2 has refused.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          for place in "$RELEASE_TAG/" ''; do
+            [[ -z $place && "$RELEASE_TAG" == *-* ]] ||
+              aws s3 cp --no-progress --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+                dist/tare-amd64.iso "s3://tare-download/${place}tare-amd64.iso"
+          done
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          files=(dist/tare-amd64.iso dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
+          files=(dist/tare-amd64.iso.sha256 dist/install.sh dist/debian-preseed.cfg
             dist/debian-hooks.sh dist/debian-late.sh dist/tare-archive-keyring.deb dist/tare-release.deb
             dist/tare-branding.deb dist/tare-desktop-settings.deb dist/gnome-shell-extension-tare-dock.deb
             dist/gnome-shell-extension-tare-topbar.deb dist/tare-theme.deb dist/tare-icons.deb
             dist/tare-sources.deb dist/tare-store.deb dist/tare-git-accounts.deb)
-          release_args=()
+          # The image is not one of the release's files: the notes begin with where it is. After that comes the
+          # release PR body, which holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub
+          # writes the rest.
+          image="Image: https://download.tareos.dev/$RELEASE_TAG/tare-amd64.iso, to check against \`tare-amd64.iso.sha256\` below."
+          release_args=(--notes "$image"$'\n\n'"$PR_BODY")
           [[ "$RELEASE_TAG" == *-* ]] && release_args+=(--prerelease)
-          # The release PR body holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub
-          # writes the notes.
-          if [[ -n $PR_BODY ]]; then
-            release_args+=(--notes "$PR_BODY")
-          else
-            release_args+=(--generate-notes)
-          fi
+          [[ -n $PR_BODY ]] || release_args+=(--generate-notes)
           # Without --title, a release with --notes has no name; name it after its tag.
           gh release create "$RELEASE_TAG" "${files[@]}" --title "$RELEASE_TAG" --target "$MERGE_SHA" "${release_args[@]}"
 

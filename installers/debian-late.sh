@@ -688,6 +688,14 @@ offer_claude ||
 packages=/tmp/tare-packages
 packages_failed=
 
+# not_installed NAME...: those of them that are not installed, in missing, each after a space.
+not_installed() {
+	missing=
+	for package; do
+		installed "$package" || missing="$missing $package"
+	done
+}
+
 # install_packages NAME...: all of them, or none. None where a file is missing or cannot be read to its end, and
 # none where the system is another Debian than the one the packages are for. Their codename is the one in
 # tare-release's system name file, and the system's is read before that file takes its place: an install from
@@ -696,10 +704,7 @@ packages_failed=
 # A system from the system image has them already: there they are only checked, and none is installed.
 install_packages() {
 	if [ -n "$from_image" ]; then
-		missing=
-		for package; do
-			installed "$package" || missing="$missing $package"
-		done
+		not_installed "$@"
 		[ -z "$missing" ] || packages_failed="Tare's packages are missing from the system image:$missing"
 		return 0
 	fi
@@ -725,14 +730,40 @@ install_packages() {
 	fi
 	# shellcheck disable=SC2086 # one word per file
 	if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q $files; then
-		missing=
-		for package; do
-			installed "$package" || missing="$missing $package"
-		done
+		not_installed "$@"
 		packages_failed="Tare's packages did not install:${missing:- apt ended with an error}"
 	fi
 }
+# Git Accounts depends on gh, which the installer image brings as GitHub's own package, with GitHub's list, and not
+# among Debian's packages in its pool. apt knows a list by its source alone, and the setup writes GitHub's only after
+# this: without it no gh is found, and none of Tare's packages is installed. So GitHub's source is here for the one run
+# of apt below, with its key, and goes again after it: the setup then makes its own, as it always has. Only where the
+# image brought the list and the setup has not been here. Without the image, Debian's own gh is taken. Whatever cannot
+# be done here is left: apt then says what it lacks.
+github_source=/etc/apt/sources.list.d/github-cli.sources
+github_key=/etc/apt/keyrings/github-cli.gpg
+github_lent=
+lend_github() {
+	[ ! -e "$github_source" ] && [ ! -e "$github_key" ] || return 0
+	ls /var/lib/apt/lists/cli.github.com_* >/dev/null 2>&1 || return 0
+	command -v gpg >/dev/null || return 0
+	fetch_key https://cli.github.com/packages/githubcli-archive-keyring.gpg "$github_key" \
+		7F38BBB59D064DBCB3D84D725612B36462313325 || return 0
+	github_lent=1
+	printf '%s\n' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' 'Components: main' \
+		"Architectures: $(dpkg --print-architecture)" "Signed-By: $github_key" >"$github_source" || true
+}
+lend_github
 install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts
+[ -z "$github_lent" ] || rm -f "$github_source" "$github_key"
+
+# The package tare-sources brings Tare's sources that are there up to date as it is set up: each gets its name and has
+# its key inside it, with no key file left. In the system image that was before this run wrote VS Code's and Claude's
+# sources again, above, so it is done here.
+if [ -n "$from_image" ] && command -v tare-sources >/dev/null; then
+	tare-sources refresh ||
+		echo "tare-sources: not all of Tare's package sources could be brought up to date" >&2
+fi
 
 # The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
 # depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,

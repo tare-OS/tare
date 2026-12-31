@@ -30,9 +30,10 @@
 # it used and nothing else, so the image is the one a build without the folder makes.
 # TARE_SYSTEM_IMAGE=1 also puts the system on the image as one file, /live/filesystem.squashfs, which
 # build-system-image.sh, beside this script, makes from the packages on the image, with the list of its packages in
-# /tare/system.packages and the KiB it takes on a disk in /tare/system.size, and leaves those packages out of the pool; and the component of Debian's installer that copies such a file to the disk, live-installer.
-# That image may be larger than the files a GitHub release takes, which the build then says. Unset or empty, the image
-# has none of it.
+# /tare/system.packages, and leaves those packages out of the pool; and the component of Debian's installer that copies
+# such a file to the disk, live-installer. gnome and gnome-core stay in the pool whatever the system image has, because
+# debian-late.sh packages reads its list of GNOME's packages from them (trim_pool, below). Unset or empty, the
+# image has none of it.
 # GH_TOKEN, where it is set, goes to GitHub's API and nowhere else: the build asks it for a maker's release of a tool
 # that Debian testing does not have (maker_releases, below), and GitHub answers an address without a token only 60
 # times an hour. curl reads it from its input: an argument is for every user of the computer to read.
@@ -102,8 +103,6 @@ readonly always_in_pool=(grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed
 	spice-vdagent open-vm-tools gnome gnome-core)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
 readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
-# What GitHub takes as one file of a release.
-readonly release_file_limit=$((2 * 1024 * 1024 * 1024))
 
 fail() {
 	printf 'build-debian-iso: %s\n' "$1" >&2
@@ -534,7 +533,7 @@ language_tasks() {
 			}
 		}' | sort
 }
-# Left out of them, for the image to stay a file a GitHub release takes: the extra weights of the Noto fonts (the
+# Left out of them, to keep the image small: the extra weights of the Noto fonts (the
 # regular and bold ones stay), GIMP's manual (one language's task recommends it; GIMP is not installed) and
 # LibreOffice's help in other languages than English (its Help menu opens the help on the web). A task or a package
 # only recommends these: one that came to depend on one would stop the build here.
@@ -715,12 +714,13 @@ if ! (cd "$apt_dir/cache/archives" && apt-get download --print-uris -qq gnome gn
 fi
 stage 'Indexing the packages'
 # The folder kept between builds has this build's packages and no others: an older version of one is of no use
-# to the next build.
+# to the next build. Both lists in the order of the bytes: not every sort and comm agree on a language's order, and
+# a name that comm reads as out of place would be taken for one the build has no use for.
 if [[ -n $cache ]]; then
-	awk '{print $2}' "$work/addresses" | sort -u >"$work/used"
+	awk '{print $2}' "$work/addresses" | LC_ALL=C sort -u >"$work/used"
 	while read -r file; do
 		rm -f -- "$cache/packages/$file"
-	done < <(find "$cache/packages" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort | comm -23 - "$work/used")
+	done < <(find "$cache/packages" -maxdepth 1 -name '*.deb' -printf '%f\n' | LC_ALL=C sort | LC_ALL=C comm -23 - "$work/used")
 fi
 # Debian's packages go to the pool at the path they have on the mirror, the others to /tare/apt under
 # the name apt gives them in its cache.
@@ -894,7 +894,6 @@ if [[ -n $system_image ]]; then
 	mkdir "$disc/live"
 	env -u APT_CONFIG "$here/build-system-image.sh" "$disc" "$codename" "$disc/live/filesystem.squashfs" >&2 || exit 1
 	mv "$disc/live/filesystem.squashfs.packages" "$disc/tare/system.packages"
-	mv "$disc/live/filesystem.squashfs.size" "$disc/tare/system.size"
 	map+=(-map "$disc/live" /live)
 	stage 'Leaving out of the pool what the system image has'
 	trim_pool
@@ -908,14 +907,12 @@ xorriso -indev "$netinst" -outdev "$output" -rm_r "/dists/$stable" /dists/stable
 	-boot_image any replay 2>"$work/xorriso.log" ||
 	fail "Unable to write $output: $(tail -n 3 "$work/xorriso.log")"
 size=$(stat -c %s "$output")
-((size <= release_file_limit)) || [[ -n $system_image ]] ||
-	fail "$output is $size bytes: a GitHub release takes files of $release_file_limit bytes at most."
 printf 'build-debian-iso: %s, from %s, with %s packages of Debian testing (%s)\n' "$output" "$(<"$work/info")" \
 	"$(wc -l <"$disc/tare/pool")" "$codename"
 
 # What takes the image's room, for choosing what to leave out: its parts, and its largest packages, each with up
 # to three of the image's packages that depend on it or recommend it (the image's own index says which). A
-# package with none is one the install asks for by name, or by its priority. Sizes are in MiB, as the limit is,
+# package with none is one the install asks for by name, or by its priority. Sizes are in MiB,
 # and written the one way whatever the language of the machine that builds.
 folder_size() {
 	du -sb -- "$1" | cut -f1
@@ -930,7 +927,7 @@ sizes() {
 		system_size=$(folder_size "$disc/live/filesystem.squashfs")
 		system=("$system_size" 'The system, as one file')
 	fi
-	printf '%s %s\n' "$size" "The image, of the $((release_file_limit / 1048576)) MiB a GitHub release takes" \
+	printf '%s %s\n' "$size" "The image" \
 		"$pool_size" "Debian testing's packages" "$makers_size" "Mozilla's and GitHub's packages, with their lists" \
 		"$downloads_size" "The setup's downloads" "${system[@]}" \
 		"$((size - pool_size - makers_size - downloads_size - system_size))" "Debian's installer, its components and the firmware" |
@@ -961,7 +958,3 @@ sizes() {
 }
 sizes | tee "${output%.iso}.sizes.txt"
 say_missing
-# Only an image with the system as one file gets this far over the limit. In whole MiB, rounded up.
-((size <= release_file_limit)) ||
-	printf 'build-debian-iso: %s is %d MiB, over the %d MiB a GitHub release takes: it needs another place to be published.\n' \
-		"$output" "$(((size + 1048575) / 1048576))" "$((release_file_limit / 1048576))" >&2

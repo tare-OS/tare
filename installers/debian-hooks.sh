@@ -10,10 +10,7 @@
 #             system on it, that system starts being read into memory here, while the questions are answered
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
 #             disc, Debian's mirror is not used. The texts are given again. An installed system on the image is
-#             read ahead, if "connect" has not run, and the installer's component that copies it is loaded, with
-#             "copy" below put in the place of its own way to copy, where that is the one we know
-#   copy      as that component copies the system (from its script, in the folder of the mounted image): the copy to
-#             /target, by four tar at once, with the installer's progress bar moved by what is written
+#             read ahead, if "connect" has not run, and the installer's component that copies it is loaded
 #   copied    once that system is copied (a post-base-installer.d part, which "network" writes with that component):
 #             clears the way for the installer's own firmware step, which would stop at a link of the new system,
 #             the link to the system's locale, which that copy leaves out, and no initramfs built again until
@@ -73,12 +70,6 @@ meminfo=/proc/meminfo
 base_parts=/usr/lib/post-base-installer.d
 base_part=40copied-system
 installer_firmware=/usr/lib/firmware
-# The script of the installer's component that copies the system, and the SHA-256 of the one version whose lines we
-# know, live-installer 58: "network" changes that one, and no other.
-live_installer=/var/lib/dpkg/info/live-installer.postinst
-live_installer_sum=1026c2bfcc20e6b7cb6558d6a3d1dfcb3f1e590aaa8394024cc9587219a6ce10
-# The KiB that the system takes on a disk (build-system-image.sh), for the bar that shows its copy.
-system_size=$disc/tare/system.size
 system_firmware=/target/usr/lib/firmware
 # The link to the system's locale, under the name that the setup reads it by.
 locale_link=/target/etc/default/locale
@@ -136,8 +127,9 @@ early() {
 	chmod 755 "$finish_parts/$sources_part"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh initramfs" >"$finish_parts/$initramfs_part"
 	chmod 755 "$finish_parts/$initramfs_part"
-	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
-	# arguments, and "connect" leaves those alone.
+	# The network step goes on whatever happens in "connect", which comes before every run of it. "connect" starts
+	# reading the system image ahead, where there is one and that was not done yet, and then asks our question. It asks
+	# nothing before the step's other uses ("netcfg write_loopback"), which have arguments.
 	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
 		>"$netcfg_front"
 	chmod 755 "$netcfg_front"
@@ -226,45 +218,14 @@ connect() {
 	fi
 }
 
-# Puts "copy" in the place of the lines of live-installer's script that copy the system: one tar, and a loop that reads
-# a line for each file to move the bar. Every other line stays. Only in the script we know, by its checksum. The new
-# one is a file beside it first, and takes its place once it is seen to be whole: as many lines as it should have, with
-# ours where they belong. Whatever goes wrong before that leaves the script as it was. Partitioning, and with it
-# "network", may start again: a script that has our lines is ours already.
-replace_copy() {
-	copy_call="		if ! sh $here/debian-hooks.sh copy; then"
-	! grep -Fqx "$copy_call" "$live_installer" 2>/dev/null || return 0
-	sum=$(sha256sum "$live_installer" 2>/dev/null) || return 1
-	[ "${sum%% *}" = "$live_installer_sum" ] || return 1
-	first=$(grep -nx '		exec 4>&0' "$live_installer") || return 1
-	last=$(grep -nx '		exec 0>&4' "$live_installer") || return 1
-	first=${first%%:*}
-	last=${last%%:*}
-	# shellcheck disable=SC2016 # the script's own variable
-	lines=$(printf '%s\n' "$copy_call" '			error "The copy of the live system failed."' '			chdir /' \
-		'			eval ${SUPPORT}_teardown' '			exit 1' '		fi')
-	count=$(printf '%s\n' "$lines" | wc -l)
-	total=$(wc -l <"$live_installer")
-	# A copy of the script first, for its mode.
-	if cp -p "$live_installer" "$live_installer.new" 2>/dev/null &&
-		{ head -n $((first - 1)) "$live_installer" && printf '%s\n' "$lines" &&
-			tail -n +$((last + 1)) "$live_installer"; } >"$live_installer.new" &&
-		[ "$(sed -n "$first,$((first + count - 1))p" "$live_installer.new")" = "$lines" ] &&
-		[ "$(wc -l <"$live_installer.new")" -eq $((total - (last - first + 1) + count)) ] &&
-		mv "$live_installer.new" "$live_installer"; then
-		return 0
-	fi
-	rm -f "$live_installer.new"
-	return 1
-}
-
 # An installer image with the system on it (build-debian-iso.sh) installs from the disc alone, the same system
 # with a network and without one: Debian's mirror, which the answers turn on for Debian's own images, is turned
 # off here, with the security and release updates that the installer would look for on the network. Nothing
 # then comes in a newer version than the disc's own, and an install does not stop at "Bad archive mirror" where
 # the mirror cannot be reached. debian-late.sh writes Debian's sources for the new system at the end. Debian's
 # own images, with the stable release on them, are left alone. Where the disc has the installed system too,
-# live-installer is loaded, which the installer then uses by itself; without it, the packages are installed.
+# live-installer is loaded, which the installer then uses by itself; without it the base system cannot be installed,
+# because the pool has lost what the system image has (build-debian-iso.sh, trim_pool).
 network() {
 	# The texts again, for the installer as it runs now: the one that started it may not have kept them.
 	(load_texts) || true
@@ -281,136 +242,12 @@ network() {
 			chmod 755 "$base_parts/$base_part"; }; then
 			log "The part that runs once the system is copied could not be written"
 		fi
-		if replace_copy; then
-			log 'The system is copied by several tar at once'
-		else
-			log 'live-installer is not the one Tare knows: it copies the system its own way'
-		fi
 	else
-		log 'live-installer could not be loaded: the system is installed package by package'
+		# The step fails: the installer shows that its command failed and waits there, before a disk is partitioned
+		# for a system that could not be installed on it. It goes on from that message when told to.
+		log 'live-installer could not be loaded: the install cannot go on, as the pool of this image does not have the packages of the system image'
+		exit 1
 	fi
-}
-
-# One part of the copy, the names given, from the current folder to the new system. It fails where either tar does: the
-# shell has no pipefail, so the first one's exit code comes out beside the pipe.
-copy_names() {
-	ended=$({ {
-		tar c "$@" 4>&-
-		echo "$?" >&4
-	} | tar x -C /target >&2 4>&-; } 4>&1) && [ "$ended" = 0 ]
-}
-# Starts a part in the background, with no way to answer the installer (no input, and descriptor 3 closed): this shell
-# alone talks to it. A part with no names is none.
-start_copy() {
-	[ $# -gt 0 ] || return 0
-	copy_names "$@" </dev/null 3>&- &
-	copies="$copies $!"
-}
-
-# The KiB used on the filesystems of the new system together: /home, /var or the EFI partition may be others than /.
-# One that is mounted at two places counts once.
-used_space() {
-	mounts=$(df -Pk 2>/dev/null) || return 1
-	printf '%s\n' "$mounts" | awk -v root=/target '
-		($6 == root || index($6, root "/") == 1) && !seen[$1]++ { used += $3; found = 1 }
-		END { if (!found) exit 1; printf "%.0f\n", used }'
-}
-# Moves the installer's bar to that many of the 100 steps it has for the copy, and never back.
-move_bar() {
-	[ "$1" -gt "$bar_at" ] || return 0
-	db_progress STEP $(($1 - bar_at)) || true
-	bar_at=$1
-}
-# Moves it to the share of the system that is written, but not to its end, which is for the end of the copy.
-follow_copy() {
-	[ -n "$system_kib" ] && used=$(used_space) || return 0
-	share=$(((used - used_before) * 100 / system_kib))
-	[ "$share" -le 99 ] || share=99
-	move_bar "$share"
-}
-
-# Gives a folder of the new system the owner, the mode and the time that it has in the image. BusyBox has no stat, and
-# its chmod takes no folder to go by: ls says the mode in letters, which become digits here. The owner is first, as a
-# change of owner may take a mode's special bits away, and the time last.
-match_folder() {
-	# shellcheck disable=SC2012 # one folder, whose name is known
-	folder_mode=$(ls -ldn "$1" | awk '{
-		split("4 2 1", worth, " ")
-		for (i = 0; i < 9; i++) {
-			letter = substr($1, i + 2, 1)
-			part = int(i / 3) + 1
-			if (letter !~ /[-ST]/) digit[part] += worth[i % 3 + 1]
-			if (letter ~ /[sStT]/) digit[0] += worth[part]
-		}
-		printf "%s:%s %d%d%d%d\n", $3, $4, digit[0], digit[1], digit[2], digit[3]
-	}') && [ -n "$folder_mode" ] || return 1
-	chown "${folder_mode% *}" "/target/$1" && chmod "${folder_mode#* }" "/target/$1" && touch -r "$1" "/target/$1"
-}
-
-# The copy of the system, in the place of live-installer's own (replace_copy), whose script runs this in the folder of
-# the mounted image. One tar reads, unpacks and writes a file at a time, which leaves most of the processor and of the
-# disk idle. Four at once share the system by its folders, in parts of some size each: the libraries of usr/lib's
-# largest folder, the rest of usr/lib, usr/share, and all else. The folders that hold more than one part, usr and
-# usr/lib, are in none of them: they are made first, so that no tar has to, and get their owner, mode and time at the
-# end, as does the new system's top folder. The bar is live-installer's, with 100 steps for the copy: once a second it
-# is moved to the share of the system that is on the disk. Without the system's size, or a word of what is used, it
-# stays where it is. Nothing of the bar can fail the copy.
-copy() {
-	bar_at=0
-	system_kib=$(cat "$system_size" 2>/dev/null) || system_kib=
-	case $system_kib in
-	# A number that starts with 0 is another one to the shell, or none.
-	'' | 0* | *[!0-9]*) system_kib= ;;
-	esac
-	if [ -n "${DEBIAN_HAS_FRONTEND:-}" ] && [ -n "${DEBCONF_REDIR:-}" ] && used_before=$(used_space); then
-		# shellcheck disable=SC1091 # the installer's own library
-		. /usr/share/debconf/confmodule
-	else
-		system_kib=
-	fi
-	for folder in usr usr/lib; do
-		[ ! -d "$folder" ] || mkdir -p "/target/$folder" || return 1
-	done
-	copies=
-	multiarch=usr/lib/x86_64-linux-gnu
-	for folder in "$multiarch" usr/share; do
-		[ ! -e "$folder" ] || start_copy "$folder"
-	done
-	# A pattern that nothing matches stays as it is, and is no name then. A link may lead nowhere here.
-	set --
-	for name in usr/lib/* usr/lib/.[!.]* usr/lib/..?*; do
-		[ "$name" != "$multiarch" ] || continue
-		if [ -e "$name" ] || [ -L "$name" ]; then
-			set -- "$@" "$name"
-		fi
-	done
-	start_copy "$@"
-	set --
-	for name in ./* ./.[!.]* ./..?* usr/* usr/.[!.]* usr/..?*; do
-		case $name in
-		./usr | usr/lib | usr/share) continue ;;
-		esac
-		if [ -e "$name" ] || [ -L "$name" ]; then
-			set -- "$@" "$name"
-		fi
-	done
-	start_copy "$@"
-	failed=
-	for pid in $copies; do
-		while kill -0 "$pid" 2>/dev/null; do
-			sleep 1
-			follow_copy
-		done
-		wait "$pid" || failed=1
-	done
-	for folder in usr/lib usr .; do
-		[ ! -d "$folder" ] || match_folder "$folder" || failed=1
-	done
-	if [ -n "$failed" ]; then
-		log 'The copy of the system is not whole: one of its parts failed'
-		return 1
-	fi
-	[ -z "$system_kib" ] || move_bar 100
 }
 
 # The installer's firmware step first copies the loose files of the installer's own firmware folder to the new system,
@@ -677,9 +514,10 @@ sources() {
 }
 
 # The one initramfs, at the end: the switch that "packages" or "copied" turned off is on again first, whatever
-# happens to the build, so that the new system builds its own from then on. in-target is how the installer's own part builds it.
-# One that cannot be built fails this part, which the installer notes in its log and goes on from: the new system
-# then starts from the initramfs that the installer built with the kernel.
+# happens to the build, so that the new system builds its own from then on. in-target is how the installer's own part
+# builds it. One that cannot be built fails this part, which the installer notes in its log and goes on from: the new
+# system then starts from the one it had. That is the initramfs that the installer built with the kernel or, from the
+# system image, the image's own, which has no microcode and none of the tools that open an encrypted disk, LVM or RAID.
 initramfs() {
 	[ -e "$initramfs_held" ] || return 0
 	sed -i 's/^update_initramfs=no$/update_initramfs=yes/' "$initramfs_switch" || true
@@ -692,19 +530,19 @@ initramfs() {
 	if in-target update-initramfs -u -k all; then
 		log 'The initramfs is built, once for the whole install'
 	else
-		log 'The initramfs could not be built: the system starts from the one the installer built with the kernel'
+		log "The initramfs could not be built: the system starts from the one it had, the installer's own with the kernel or the system image's, without what the install added to it"
 		exit 1
 	fi
 }
 
 case ${1:-} in
-early | network | copy | copied | packages | late | sources | initramfs) "$1" ;;
+early | network | copied | packages | late | sources | initramfs) "$1" ;;
 connect)
 	shift
 	connect "$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|copy|copied|packages|late|sources|initramfs" >&2
+	echo "usage: $0 early|connect|network|copied|packages|late|sources|initramfs" >&2
 	exit 2
 	;;
 esac

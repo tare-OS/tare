@@ -24,16 +24,18 @@
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
-# The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
-# screen, also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
-# in apt's current format, VS Code's, Claude's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, /usr and /usr/lib with their mode and owner, and no word of a package's
-# script that a part of it failed, in the installer's log or in apt's, nor of the installer's that a part of its
-# /usr/lib/post-base-installer.d did, as the one that finds the computer's firmware. Whatever is not so is named
-# together, each with what was found in its place.
+# The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot screen,
+# also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log
+# with its last step done, Debian's sources in apt's current format, VS Code's, Claude's and Firefox's catalogues for
+# Tare Store, the desktop's settings as the first account gets them, the country's formats where the language is another
+# country's (English in Portugal), and no word of a package's script that a part of it failed, in the installer's log or
+# in apt's, nor of the installer's that a part of its /usr/lib/post-base-installer.d did, as the one that finds the
+# computer's firmware. Whatever is not so is named together, each with what was found in its place.
 # An image with the system on it as one file (/live/filesystem.squashfs) has more to answer for: the installer's log
-# has to say that it copied that file, by several tar at once, with no word of a base system made from packages, and that it built the
+# has to say that it copied that file, with no word of a base system made from packages, and that it built the
 # initramfs exactly once, and the new system has to have an ID, a name and a certificate with its key of its own, and no
-# longer the setting that kept apt from the network until the install's end.
+# longer the setting that kept apt from the network until the install's end. VS Code's and Claude's sources have to be
+# as tare-sources makes them: with their names, and with no key file left beside them.
 # The time the install took is from the end of debian-hooks.sh's step network, which runs as partitioning starts, with
 # nothing left to ask, to the machine's restart, to within some two seconds. A machine that was saved after that step
 # has neither that nor the copy in its log: the time is then not written, and the log not asked for the copy or for the
@@ -60,12 +62,14 @@
 #   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
 #   packages/icons.sh, packages/tare-sources.sh, packages/store.sh and packages/git-accounts.sh write them, and without it they are built here,
 #   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does. An image with the system on it has them
-#   installed there already: the packages are then the image's, and only the answers and the scripts are the tree's.
+#   installed there already: the packages are then the image's, with none built or taken from the tree, and only the
+#   answers and the scripts are the tree's.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
-#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts and the packages are this
-#   tree's as they are now; the answers are the ones the machine was saved with, since the installer has read them.
+#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts are this tree's as they are now,
+#   and so are the packages, but on an image with the system on it, where they stay the image's; the answers are the
+#   ones the machine was saved with, since the installer has read them.
 # Both need qemu-img (the qemu-utils package), for a disk that keeps the machine's state, and the same ISO,
 # OUT_DIR, firmware and language as the run that saved.
 # TARE_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
@@ -203,11 +207,14 @@ prepare() {
 		cp "$here/debian-preseed.cfg" "$work/image/preseed.cfg"
 		cp "$here/debian-hooks.sh" "$work/image/tare/debian-hooks.sh"
 		tree_files "$work/add/tare"
-		tree_packages "$work/add/install-test/packages"
-		added+=(tare/debian-late.sh tare/install.sh install-test/packages)
-		for name in "${tare_packages[@]}"; do
-			added+=("install-test/packages/$name.deb")
-		done
+		added+=(tare/debian-late.sh tare/install.sh)
+		if [[ -z $has_system ]]; then
+			tree_packages "$work/add/install-test/packages"
+			added+=(install-test/packages)
+			for name in "${tare_packages[@]}"; do
+				added+=("install-test/packages/$name.deb")
+			done
+		fi
 	fi
 	answers <"$work/image/preseed.cfg" >"$work/add/preseed.cfg"
 	cp "$work/image/tare/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
@@ -234,7 +241,8 @@ tree_files() {
 	cp "$here/debian-late.sh" "$here/install.sh" "$1/"
 }
 # This tree's packages, into the folder given, each as NAME.deb, which is how the image has them: taken from the
-# folder TARE_PACKAGES, or built first, once, as build-debian-iso.sh does either.
+# folder TARE_PACKAGES, or built first, once, as build-debian-iso.sh does either. Not for an image with the system on
+# it, which has them installed already.
 built_packages=${TARE_PACKAGES:-}
 tree_packages() {
 	local name built
@@ -359,7 +367,7 @@ files_disc() {
 	if [[ $files == tree ]]; then
 		cp "$here/debian-hooks.sh" "$work/disc/"
 		tree_files "$work/disc"
-		tree_packages "$work/disc/packages"
+		[[ -n $has_system ]] || tree_packages "$work/disc/packages"
 	fi
 	xorriso -as mkisofs -quiet -R -V INSTALLTEST -o "$out/files.iso" "$work/disc" 2>"$work/xorriso.log" ||
 		fail "Unable to write the disc of files: $(tail -n 3 "$work/xorriso.log")"
@@ -463,8 +471,12 @@ ended() {
 }
 
 if [[ -n $from ]]; then
-	[[ -s $state && $(<"$state") == "$firmware $iso" && -s $out/vmlinuz && -s $out/initrd.gz && -s $disk ]] ||
+	[[ -s $state && $(head -n 1 "$state") == "$firmware $iso" && -s $out/vmlinuz && -s $out/initrd.gz && -s $disk ]] ||
 		fail "$out has no machine saved from $iso with $firmware: run with TARE_TEST_SAVE=$from first."
+	# The installer has read its answers, the language among them. A state file with no language is of an older run.
+	saved_language=$(sed -n 2p "$state")
+	[[ -z $saved_language || $saved_language == "${language:-en}" ]] ||
+		fail "$out has a machine saved with the language $saved_language, and not ${language:-en}: give TARE_TEST_LANGUAGE as in the run that saved it."
 	qemu-img snapshot -l "$disk" | awk -v name="$from" '$2 == name {found = 1} END {exit !found}' ||
 		fail "$disk has no machine saved before $from: run with TARE_TEST_SAVE=$from first."
 	files_disc
@@ -484,7 +496,7 @@ else
 	elif [[ $firmware != bios ]]; then
 		cp "$ovmf_vars" "$vars"
 	fi
-	echo "$firmware $iso" >"$state"
+	printf '%s\n' "$firmware $iso" "${language:-en}" >"$state"
 	say "installing with $accel, the $files's answers and scripts and the test's own answers..."
 	start "${installer[@]}" -serial "file:$log"
 fi
@@ -735,8 +747,8 @@ in_log() {
 		[[ -z $found ]] || wrong+=("$1 (found: $(one_line "$found"))")
 	fi
 }
-# keep_list NAME COMMAND [SECONDS]: what the command says in the new system, as OUT_DIR/FIRMWARE-NAME.txt. One that fails is no fault
-# of the install: it is said, and there is no file, which is not to be taken for an empty list.
+# keep_list NAME COMMAND [SECONDS]: what the command says in the new system, as OUT_DIR/FIRMWARE-NAME.txt. One that
+# fails is no fault of the install: it is said, and there is no file, which is not to be taken for an empty list.
 keep_list() {
 	local code=0 file=$out/$firmware-$1.txt
 	guest "$2" "${3:-}" || code=$?
@@ -872,10 +884,11 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	check 'the sources' 'said=$(tare-sources list --json) && echo "$said" | grep -Eq '\''"title" *: *"Debian"'\''' \
 		'tare-sources list --json'
-	# The copy of the system from the image makes these two itself, as no part of it has them (debian-hooks.sh copy). In
-	# an install from packages they are base-files'.
-	check 'the folders the copy made' "[ \"\$(stat -c '%a %u %g' /usr /usr/lib | sort -u)\" = '755 0 0' ]" \
-		"stat -c '%a %u %g %n' /usr /usr/lib"
+	# The test's country is Portugal. In English, another country's language, the setup gives the system Portugal's formats
+	# (debian-late.sh): it reads the language from this file, which a system from the image has again only by the link
+	# that debian-hooks.sh copied makes. In Portuguese the language's own locale has them, and nothing is set.
+	[[ -n $language ]] || check "the country's formats" "grep -Eqx 'LC_TIME=\"?pt_PT\.UTF-8\"?' /etc/default/locale" \
+		"grep -E '^(LANG|LC_TIME)=' /etc/default/locale"
 	[[ -z $has_system ]] || system_checks
 	# With a network card there is a network, and the image still installs from itself alone. What apt takes from the
 	# disc has a Get: line too, with another address. The setup's own runs of apt are in its log alone.
@@ -899,19 +912,11 @@ installed_checks() {
 }
 
 # What only an image with the system on it has to answer for: that the installer copied the system, in the words of its
-# own live-installer, with the hooks' copy in the place of its pipeline, and made no base system from packages. A machine saved after the copy has no word of either in
-# its log. What the copy brought and must not stay, or must not be
-# the same on every computer, comes after.
+# own live-installer, and made no base system from packages. A machine saved after the copy has no word of either in
+# its log. What the copy brought and must not stay, or must not be the same on every computer, comes after.
 system_checks() {
-	local own_way='live-installer is not the one Tare knows: it copies the system its own way'
 	if [[ $from != @(packages|late) ]]; then
 		in_log 'the copy of the system' has 'Using squashfs support for /cdrom/live/filesystem\.squashfs'
-		# The hooks say one of two things of it. The other one is shown where it is there.
-		if grep -aqF "$own_way" "$log"; then
-			in_log 'the copy by several at once' lacks "$own_way"
-		else
-			in_log 'the copy by several at once' has 'The system is copied by several tar at once'
-		fi
 		in_log 'no package run for the base system' lacks 'debootstrap:'
 		# The hooks keep the installer from building it until the end, when all that goes in it is there. Each build
 		# takes some ten seconds. An install the old way has one more, the kernel's own.
@@ -925,6 +930,14 @@ system_checks() {
 	check "the computer's own certificate" \
 		'[ ! -x /usr/sbin/make-ssl-cert ] || { [ -s /etc/ssl/private/ssl-cert-snakeoil.key ] && [ -s /etc/ssl/certs/ssl-cert-snakeoil.pem ]; }' \
 		'ls -l /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem'
+	# debian-late.sh writes these two again, each with its key in a file, and tare-sources then gives them their name and
+	# puts the key inside them. Where a key could not be had, the source is not written again: the one the image already
+	# had stays as it was, brought up to date when the image was made, and one it did not have is not there, which is no
+	# fault here.
+	# shellcheck disable=SC2016 # the new system's own variables
+	check "Tare's sources brought up to date" \
+		'for file in /etc/apt/sources.list.d/vscode.sources /etc/apt/sources.list.d/claude-desktop.sources; do [ ! -e "$file" ] || grep -q "^X-Tare-Name:" "$file" || exit 1; done; [ ! -e /etc/apt/keyrings/packages.microsoft.asc ] && [ ! -e /etc/apt/keyrings/downloads.claude.ai.asc ]' \
+		'grep -E "^(X-Tare-Name|Signed-By):" /etc/apt/sources.list.d/vscode.sources /etc/apt/sources.list.d/claude-desktop.sources; ls /etc/apt/keyrings/packages.microsoft.asc /etc/apt/keyrings/downloads.claude.ai.asc'
 }
 # With TARE_TEST_LANGUAGE: the locale, and the packages of the language: Debian's own, and Firefox's and LibreOffice's.
 # Firefox's is named after the region or after the language, as Mozilla has it.
@@ -1004,7 +1017,8 @@ keep_list packages 'listed=$(dpkg-query -W -f='\''${Package} ${Version}\n'\'') &
 # shellcheck disable=SC2016 # the new system's own variables
 keep_list manual 'listed=$(apt-mark showmanual) && [ -n "$listed" ] && printf "%s\n" "$listed" | sort'
 keep_list caps 'command -v getcap >/dev/null && getcap -r /usr 2>/dev/null | sort'
-# It reads every file of every package. That it finds some changed is no failure of the command, nor is that it finds none.
+# It reads every file of every package. That it finds some changed is no failure of the command, nor is that it finds
+# none.
 # shellcheck disable=SC2016
 keep_list verify 'listed=$(dpkg --verify) || [ $? -eq 1 ] || exit 2; [ -z "$listed" ] || printf "%s\n" "$listed" | sort' 300
 installed_checks

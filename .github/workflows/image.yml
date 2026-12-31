@@ -6,7 +6,7 @@ name: Image
 on:
   workflow_dispatch:
     inputs:
-      # Off by default: releases build the image without it, and it takes more of the runner's disk and time.
+      # Off by default: it takes more of the runner's disk and time. Releases build the image with it.
       system_image:
         description: Put the system on the image as one file
         type: boolean
@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
+# A run with the system on the image and a run without it are two builds: neither cancels the other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.system_image && 'system' || 'packages' }}
   cancel-in-progress: true
 
 jobs:

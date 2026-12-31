@@ -178,7 +178,7 @@ The pictures of the four screens go to `dist/boot-test`. With `/dev/kvm` it take
 
 `make install-test` ([`install-test.sh`](../installers/install-test.sh)) installs the image in a virtual machine with nobody at it, starts the system it made, and checks that it is Tare's. With `/dev/kvm` it takes some five and a half minutes: about two and a half for Debian's packages, and under one for Tare's packages and the desktop setup.
 
-Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures. `bios-checks.log` (or `uefi-` or `secureboot-`) starts with the image's SHA-256 and has every command the test asked of the new system with its answer, how long the install took from the end of partitioning to the restart, and the test's last lines. Three more files, `bios-packages.txt`, `bios-manual.txt` and `bios-caps.txt`, list the new system's packages, those marked as installed by hand and the programs with capabilities, so that two installs can be compared. With UEFI there is also a log of where the test found GRUB. The test also fails when the logs say that a script of Tare's packages, or a part of the installer's `/usr/lib/post-base-installer.d`, failed.
+Its files go to `dist/install-test`: the disk, the installer's log, the desktop setup's log from the new system, and the pictures. `bios-checks.log` (or `uefi-` or `secureboot-`) starts with the image's SHA-256 and has every command the test asked of the new system with its answer, how long the install took from the end of partitioning to the restart, and the test's last lines. Four more files, `bios-packages.txt`, `bios-manual.txt`, `bios-caps.txt` and `bios-verify.txt`, list the new system's packages, those marked as installed by hand, the programs with capabilities and the installed files that `dpkg --verify` finds changed, so that two installs can be compared. With UEFI there is also a log of where the test found GRUB. The test also fails when the logs say that a script of Tare's packages, or a part of the installer's `/usr/lib/post-base-installer.d`, failed.
 
 ### Options
 
@@ -186,13 +186,13 @@ Its files go to `dist/install-test`: the disk, the installer's log, the desktop 
 |---|---|
 | `FIRMWARE=uefi` | Installs with UEFI. The default is a BIOS |
 | `FIRMWARE=secureboot` | Installs with UEFI and Secure Boot on, and [tries GRUB under Tare's name](#secure-boot) |
-| `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages built from this tree, instead of the image's |
+| `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages built from this tree, instead of the image's. On an image with [the system on it](installer.md#the-system-as-one-file) the packages stay the image's, which that system has installed already |
 | `SAVE=STEP` | Stops just before a step of `debian-hooks.sh`, saves the machine and ends. The steps are `connect`, `network`, `packages` and `late` |
 | `FROM=STEP` | Starts from the machine saved before that step, in seconds, and goes on to the end |
 | `TEST_LANGUAGE=pt` | Installs in Portuguese instead of English, and checks the new system's locale and the language's packages. The script's own name for it is `TARE_TEST_LANGUAGE`; make's is not `LANGUAGE`, which most desktops have in the environment |
 | `TARE_TEST_NIC=1` | Gives the machine a network card, and checks that neither the setup's log nor the installer's shows apt downloading from the network. The installer's own last refresh of apt's lists is not counted. It has no card otherwise, as the image needs none |
 
-An image with [the system on it](installer.md#the-system-as-one-file) has more to answer for. The installer's log has to show that it copied the system and built the initramfs exactly once, and the new system has to have an ID, a name and a certificate of its own, with `00tare-install` gone. Its install has no `packages` step, so `SAVE=packages` does not apply to it.
+An image with [the system on it](installer.md#the-system-as-one-file) has more to answer for. The installer's log has to show that it copied the system and built the initramfs exactly once (not from a machine saved after the copy, whose log has neither), and the new system has to have an ID, a name and a certificate of its own, with `00tare-install` gone and VS Code's and Claude's sources as `tare-sources` makes them. Its install has no `packages` step, so `SAVE=packages` does not apply to it.
 
 With `FILES=tree` you can try a change to those four files or to Tare's packages without building the image again. `make iso` is then only for a change to the rest of the image, such as Debian's packages. An image with the system on it needs `make iso` for more: its install does not install Tare's packages, and `debian-late.sh` and `install.sh` run over the system as the image was built.
 
@@ -229,6 +229,7 @@ The test asks the new system whether it is Tare's:
 - The dock, the top bar, Tiling Assistant and Coverflow Alt-Tab: the four extensions that are switched on, each with its settings schema compiled, the last two as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher, the theme service and the icon service.
 - The computer's apt sources: `tare-sources list` names Debian's.
+- The country's formats: dates in the way of Portugal on a system in English. With `TEST_LANGUAGE=pt` the language's own locale has them, and the test does not ask.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
 
@@ -248,7 +249,7 @@ QEMU starts the installer's kernel itself, and not through Debian's signed loade
 
 ## Test on GitHub
 
-The **Image** workflow builds the image of a branch, with the store, the icon service and `tare-sources` compiled in a job of their own, and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab, and set `system_image` to build the image with [the system on it](installer.md#the-system-as-one-file), which releases do not. It keeps the pictures, the report and the image as the run's artifacts.
+The **Image** workflow builds the image of a branch, with the store, the icon service and `tare-sources` compiled in a job of their own, and checks that it starts, as `make boot-test` does. It does not run `make install-test`. Run it by hand from the Actions tab, and set `system_image` to build the image with [the system on it](installer.md#the-system-as-one-file), as releases do. It keeps the pictures, the report and the image as the run's artifacts.
 
 ## Releases
 
@@ -272,7 +273,7 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make open-pr
    ```
 
-4. Run the **Image** workflow on the branch and look at the pictures. Every build takes that day's Debian testing, so an image can fail, or outgrow the 2 GiB GitHub takes, with no change here.
+4. Run the **Image** workflow on the branch, with `system_image` set, and look at the pictures. Every build takes that day's Debian testing, so an image can fail with no change here.
 
 5. Merge the pull request:
 
@@ -286,9 +287,9 @@ The first release needs [some things set up](#before-the-first-release).
 
 ### What merging does
 
-Merging creates the tag and publishes sixteen files:
+Merging creates the tag, publishes [the image](#the-image) at `download.tareos.dev`, and publishes sixteen files in the release:
 
-- `tare-amd64.iso` and `tare-amd64.iso.sha256`.
+- `tare-amd64.iso.sha256`, the image's checksum.
 - For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's eleven packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb`, `tare-theme.deb`, `tare-icons.deb`, `tare-sources.deb`, `tare-store.deb` and `tare-git-accounts.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
@@ -301,6 +302,25 @@ A release is published only when:
 - The image was built and showed its menu and installer.
 
 When one of these fails after the merge, nothing is published. If the cause was a passing one, such as a mirror, run the failed job again. Otherwise fix it on a new release branch.
+
+### The image
+
+The image is larger than the 2 GiB a GitHub release takes for one file. The Release workflow sends it to a Cloudflare R2 bucket, `tare-download`, which `https://download.tareos.dev` serves. Downloads from R2 cost nothing.
+
+- `https://download.tareos.dev/TAG/tare-amd64.iso` is the image of one release. The release's notes begin with this address.
+- `https://download.tareos.dev/tare-amd64.iso` is the image of the newest release, which the README gives. A prerelease does not replace it.
+
+The checksum stays in the release on GitHub, so the image and its checksum come from two places.
+
+The image is sent before the release is made. When sending fails, nothing is published, and the failed job can be run again.
+
+No workflow deletes an image. Each takes about 2.3 GiB, and R2 stores 10 GB without charge: delete the images of old releases in Cloudflare's dashboard when that matters.
+
+Before the first release that sends it, set this up once. Without it every release stops before it is published.
+
+1. In Cloudflare, create the R2 bucket `tare-download` and connect the custom domain `download.tareos.dev` to it, in the bucket's settings. Leave its `r2.dev` address off.
+2. Create an R2 API token with the permission Object Read & Write, for that bucket alone. Cloudflare shows its access key ID and secret access key once.
+3. Add three secrets to this repository: `R2_ACCOUNT_ID`, which is the Cloudflare account's ID, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
 ### The apt repository
 

@@ -193,7 +193,7 @@ Decisions:
 - New variables at the top: `system_image=$disc/live/filesystem.squashfs`, `read_mark=/tmp/tare.read-ahead`, `meminfo=/proc/meminfo`, `install_conf=/target/etc/apt/apt.conf.d/00tare-install`.
 - `read_ahead()`: returns at once unless `$system_image` exists and `$read_mark` does not. Makes the mark. Reads `MemAvailable` (kB) from `$meminfo` and the file's size; where available memory is under the size plus 1 GiB, logs the "not read ahead" line and returns 0. Otherwise starts `cat "$system_image" >/dev/null 2>&1 </dev/null &` in a subshell of its own, so the hook does not wait for it, and logs. Never fails its caller.
 - `connect()` calls `read_ahead || true` as its first line, before its own conditions: it is the first hook that runs with the disc mounted. `network()` calls it too, for an install where `connect` never ran.
-- `network()`, after its mirror lines and only where `$system_image` exists: `anna-install live-installer`, then the "is loaded" log line. Where `anna-install` fails: `log 'live-installer could not be loaded: the system is installed package by package'` and the hook goes on with 0.
+- `network()`, after its mirror lines and only where `$system_image` exists: `anna-install live-installer`, then the "is loaded" log line. Where `anna-install` fails: `log 'live-installer could not be loaded: the install cannot go on, as the pool of this image does not have the packages of the system image'` and the hook ends with 1, at which the installer shows that its command failed and waits, before it partitions a disk (it goes on from that message when told to). (The first version went on with 0, written before Task 6 trimmed the pool: the owner changed it on 2026-12-31, after the final review.)
 - `late()`: where `$install_conf` exists, Tare's packages are not copied to `/target/tmp/tare-packages` (the image has them installed). Everything else of `late` is as it is.
 - `packages`, `sources` and `initramfs` are not changed.
 - The header comment's list of steps says what `connect` and `network` now also do.
@@ -212,7 +212,7 @@ run network; grep -q '^anna-install live-installer$' "$MOCK_LOG"
 rm "$root/tare.read-ahead"; echo 'MemAvailable:    524288 kB' >"$root/meminfo"
 run connect; [[ $code == 0 ]]; grep -q 'is not read ahead: 1 MiB, and 512 MiB of memory are free' "$MOCK_LOG"
 # anna-install fails: said, and the step still ends with 0
-MOCK_ANNA_CODE=1 run network; [[ $code == 0 ]]; grep -q 'could not be loaded' "$MOCK_LOG"
+MOCK_ANNA_CODE=1 run network; [[ $code == 1 ]]; grep -q 'could not be loaded' "$MOCK_LOG"
 # no system image on the disc: no anna-install, no reading, as before
 rm -r "$root/cdrom/live"; : >"$MOCK_LOG"; run network; ! grep -q 'anna-install\|read ahead' "$MOCK_LOG"
 # late on a system from the image: the packages are not copied
@@ -304,11 +304,13 @@ Decisions:
 
 | Measured | Classic image | Image with the system |
 |---|---|---|
-| Image size (MiB) | | |
-| System image size (MiB) | n/a | |
-| Build time (min) | | |
-| Install, BIOS, seconds from partitioning to restart | | |
-| Packages that differ | n/a | |
+| Image size (MiB) | 1964.5 | 2313.5 |
+| System image size (MiB) | n/a | 1311.7 |
+| Build time (min), with the downloads kept from an earlier build | 2 | 10 |
+| Install, BIOS, seconds from partitioning to restart | 167 | 82 |
+| Packages that differ | n/a | none of 1464; capabilities and `dpkg --verify` the same; 49 manual marks differ |
+
+Measured on 2026-12-31 on the second computer (Ubuntu 26.04, 12 processors, 60 GB, NVMe), in QEMU with KVM, each install alone, with the final tree: Task 8 dropped. The first computer's figures were 208 and 87 seconds. The same image also passes with UEFI, with Secure Boot, with a network card and in Portuguese.
 
 If the gate fails on time, the installer's log has a timestamp on every line; the places to look, in the order they are likely to matter: `live-installer`'s per-file progress loop and its `getfattr` pass, the three apt runs of the software step that now install nothing, the initramfs build, the setup's second run.
 
@@ -363,7 +365,20 @@ Suggested commit: `docs(installer): the system image, and a workflow input to bu
 
 ---
 
-### Task 8: the system is copied by several `tar` at once, and the bar follows what is written
+### Task 8 (dropped): the system is copied by several `tar` at once, and the bar follows what is written
+
+**Dropped by the owner on 2026-12-31, after it was built, reviewed and measured.** It worked and copied faithfully, but it saves about 5 seconds of 80, and that is not worth an edit of Debian's own script. Everything it added is out of the tree again: the edit of `live-installer`'s script and the mode `copy` of `debian-hooks.sh`, the size file of `build-system-image.sh` and `build-debian-iso.sh`, the install test's two checks for it, and their tests. The `dpkg --verify` list (`FIRMWARE-verify.txt`) stays. Debian's `live-installer` copies the system its own way.
+
+The numbers, from the second computer (Ubuntu 26.04, 12 processors, 60 GB, NVMe), in QEMU with a BIOS, the same image with and without the edit, three runs each, alternating, one virtual machine at a time. "Without" is the tree's scripts with the edit switched off. The copy is the time from the image's mount to the first step after `live-installer`'s copy; the total is from the end of partitioning to the restart.
+
+| Memory of the virtual machine | With the parallel copy | With Debian's own copy | Gain |
+|---|---|---|---|
+| 4 GiB, the copy | 29, 29, 29 s | 34, 33, 33 s | 4 to 5 s |
+| 4 GiB, the total | 78, 76, 76 s | 82, 82, 81 s | 4 to 6 s |
+| 8 GiB, the copy | 27, 27, 27 s | 32, 33, 32 s | 5 to 6 s |
+| 8 GiB, the total | 76, 76, 76 s | 80, 81, 80 s | 4 to 5 s |
+
+Runs of the same kind differ by 2 seconds at most on that computer. On the first computer the two were the same speed as far as its runs could tell (87 and 91 seconds, with a spread of 7). What follows is the task as it was written and built, kept as the record.
 
 Decided by the owner on 2026-12-31, after the real installs: the install from the image takes 87 seconds with a BIOS,
 and 35 of them are the copy. Outside the installer the same copy takes 15. Debian's `live-installer` (58) copies with
