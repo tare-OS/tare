@@ -4,7 +4,10 @@
 # by the answers.
 #   early     as the installer starts (preseed/early_command): has the installer run "packages", "sources" and
 #             "initramfs" below, and "connect" in front of its network step, and gives it the texts that show
-#             under its progress bars meanwhile and at the end
+#             under its progress bars meanwhile and at the end. For English, its list of countries becomes the list
+#             of all of them, and its keyboard step gets "keyboard" below
+#   keyboard  in the installer's keyboard step: the locale to take the suggested keyboard from, which in English is
+#             the chosen country's
 #   connect   in front of the installer's network step, from the image, where no cable has a link: asks
 #             whether to set up a network, which that install does not need. Where the image has the installed
 #             system on it, that system starts being read into memory here, while the questions are answered
@@ -96,6 +99,10 @@ firmware_part=/usr/lib/pre-pkgsel.d/50install-firmware
 netcfg=/bin/netcfg
 netcfg_front=/sbin/netcfg
 cards=/sys/class/net
+# The installer's keyboard step, the locale it last suggested a keyboard from, and the file it writes at its end.
+keyboard_config=/usr/share/console-setup/keyboard-configuration.config
+keyboard_mark=/tmp/tare.keyboard-locale
+keyboard_settings=/etc/default/keyboard
 # The two answers of "connect".
 network_yes='Set up a network'
 network_no='Go on without a network'
@@ -125,6 +132,94 @@ load_texts() {
 	db_x_loadtemplatefile "$templates" tare
 }
 
+# The installer first lists only the countries with a locale in the chosen language. In English those are the likes of
+# Botswana and Hong Kong, and the rest of the world is behind "other" and a continent. This makes that list, for
+# English, one of every country, from the installer's own lists for the continents. Its names are in English there, so
+# the short lists of the other languages stay. Sorted by name, with the accents that some names have left out of the
+# sorting. A comma inside a name is written "\,", and is another character while the lists are taken apart. The lists
+# come from the installer's database: the files it had them from are deleted as it starts.
+list_countries() {
+	[ -n "${DEBIAN_HAS_FRONTEND:-}" ] && [ -n "${DEBCONF_REDIR:-}" ] || return 1
+	countries=$templates.countries
+	# shellcheck disable=SC1091 # the installer's own library
+	. /usr/share/debconf/confmodule
+	db_metaget localechooser/continentlist Choices-C || return 1
+	# The names of the lists: the continents', with "_" for a space.
+	lists=$(printf '%s\n' "$RET" | sed 's/, */,/g; s/ /_/g; s/,/ /g')
+	for list in $lists; do
+		db_metaget "localechooser/countrylist/$list" Choices-C || return 1
+		printf '%s\n' "$RET"
+		db_metaget "localechooser/countrylist/$list" Choices || return 1
+		printf '%s\n' "$RET"
+	done >"$countries.lists" || return 1
+	# Two lines for each continent: the codes of its countries, and their names.
+	awk '
+		NR % 2 { coded = split($0, codes, /, */); next }
+		{
+			gsub(/\\,/, "\001")
+			if (split($0, names, /, */) != coded) exit 1
+			for (i = 1; i <= coded; i++) {
+				key = names[i]
+				gsub(/Å/, "A", key); gsub(/ç/, "c", key); gsub(/é/, "e", key); gsub(/ô/, "o", key); gsub(/ü/, "u", key)
+				print key "\t" codes[i] "\t" names[i]
+			}
+		}' "$countries.lists" >"$countries.list" || return 1
+	# shellcheck disable=SC2016 # the installer fills the texts in
+	LC_ALL=C sort "$countries.list" | awk -F '\t' '
+		{ codes = codes comma $2; names = names comma $3; comma = ", " }
+		END {
+			if (!NR) exit 1
+			print "Template: localechooser/shortlist/en\nType: select\nChoices-C: " codes "\nChoices: " names
+			print "Description: ${TXT1}\n ${TXT2}"
+		}' >"$countries.marked" || return 1
+	sed "s/$(printf '\001')/\\\\,/g" "$countries.marked" >"$countries" || return 1
+	db_x_loadtemplatefile "$countries" localechooser
+}
+
+# Has the installer's keyboard step ask "keyboard" which locale to go by, in front of its own rules for that. Where
+# those rules are not found, or without an answer, the step goes by the system's locale as ever.
+suggest_keyboard() {
+	# shellcheck disable=SC2016 # a line of the installer's script, which expands its own
+	rules='case "$locale" in'
+	[ "$(grep -cFx "$rules" "$keyboard_config")" = 1 ] || return 1
+	! grep -qF "$here/debian-hooks.sh keyboard" "$keyboard_config" || return 0
+	sed -i "s#^$rules\$#if tare_locale=\$(sh $here/debian-hooks.sh keyboard \"\$locale\"); then locale=\$tare_locale; fi\\
+$rules#" "$keyboard_config"
+}
+
+# The locale whose keyboard the installer is to suggest, for the system's locale given. English says nothing of the
+# keyboard, and English in Portugal is en_US: there the country says it. The installer's rules know most countries in
+# any language (en_PT), and these by their own language alone. A country they do not know gets the American keyboard.
+# Once it has suggested a keyboard, the step keeps it, also for who goes back and chooses another country: what it
+# keeps is then dropped. Not the first time, when it may be an answer given beforehand.
+keyboard() {
+	[ -n "${DEBIAN_HAS_FRONTEND:-}" ] || return 1
+	locale=$1
+	# shellcheck disable=SC1091 # the installer's own library
+	. /usr/share/debconf/confmodule
+	db_get debian-installer/country || return 1
+	case $locale:$RET in
+	en_*:AM) locale=hy_AM ;;
+	en_*:AT | en_*:DE | en_*:LI) locale=de_$RET ;;
+	en_*:BA) locale=bs_BA ;;
+	en_*:CY | en_*:GR) locale=el_$RET ;;
+	en_*:GE) locale=ka_GE ;;
+	en_*:HR) locale=hr_HR ;;
+	en_*:LA) locale=lo_LA ;;
+	en_*:RS) locale=sr_RS ;;
+	en_*:SE) locale=sv_SE ;;
+	en_*:?*) locale=en_$RET ;;
+	esac
+	if [ -e "$keyboard_mark" ] && [ "$(cat "$keyboard_mark")" != "$locale" ]; then
+		db_set keyboard-configuration/xkb-keymap '' || true
+		db_set keyboard-configuration/layoutcode '' || true
+		db_set keyboard-configuration/variantcode '' || true
+		rm -f "$keyboard_settings"
+	fi
+	printf '%s\n' "$locale" >"$keyboard_mark" || true
+	printf '%s\n' "$locale"
+}
+
 early() {
 	mkdir -p "${hook%/*}"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh packages" >"$hook"
@@ -142,6 +237,8 @@ early() {
 	chmod 755 "$netcfg_front"
 	# In a shell of its own: the install goes on whatever happens to the texts.
 	(load_texts) || log 'The installer did not take the texts for its progress bars: it shows its own'
+	(list_countries) || log 'The list of every country could not be made: the installer shows its own for English'
+	suggest_keyboard || log 'The keyboard is not suggested from the country: the keyboard step of this installer is another'
 }
 
 # Whether the installer's network step would have something to ask: there is a network card, and no cable with
@@ -599,12 +696,11 @@ initramfs() {
 
 case ${1:-} in
 early | network | copied | packages | late | sources | initramfs) "$1" ;;
-connect)
-	shift
-	connect "$@"
+connect | keyboard)
+	"$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|copied|packages|late|sources|initramfs" >&2
+	echo "usage: $0 early|keyboard|connect|network|copied|packages|late|sources|initramfs" >&2
 	exit 2
 	;;
 esac

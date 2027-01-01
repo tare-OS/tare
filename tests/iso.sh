@@ -63,7 +63,7 @@ test_downloads() {
 # debian-hooks.sh, in the shell given (the installer's is BusyBox): the installer's commands and libraries are
 # stand-ins, and its folders are in the test folder.
 test_debian_hooks() {
-	local root="$test_dir/debian-hooks" code run command cdrom kind name
+	local root="$test_dir/debian-hooks" code run command cdrom kind name locale country layout
 	rm -rf "$root"
 	mkdir -p "$root/bin" "$root/image" "$root/target/tmp" "$root/target/var/log/tare"
 	cat >"$root/bin/mock" <<'EOF'
@@ -135,7 +135,9 @@ EOF
 		'db_set() { echo "db_set $*" >>"$MOCK_LOG"; }' 'db_fset() { echo "db_fset $*" >>"$MOCK_LOG"; }' \
 		'db_input() { echo "db_input $*" >>"$MOCK_LOG"; }' \
 		'db_go() { echo db_go >>"$MOCK_LOG"; return "${MOCK_GO_CODE:-0}"; }' \
-		'db_get() { RET=${MOCK_ANSWER:-}; }' >"$root/confmodule"
+		'db_get() { RET=${MOCK_ANSWER:-}; }' \
+		"db_metaget() { RET=\$(sed -n \"\\#^Template: \$1\\\$#,/^\\\$/s/^\$2: //p\" '$root/questions') && [ -n \"\$RET\" ]; }" \
+		>"$root/confmodule"
 	# shellcheck disable=SC2016
 	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; }' \
 		'chroot_cleanup() { echo chroot_cleanup >>"$MOCK_LOG"; }' >"$root/chroot-setup.sh"
@@ -156,6 +158,8 @@ EOF
 			-e "s#^mounts=/proc/mounts\$#mounts=$root/mounts#; s#^disc_id=/var/lib/#disc_id=$root/#" \
 			-e "s#^base_parts=/usr/lib/#base_parts=$root/#; s#^installer_firmware=/usr/lib/#installer_firmware=$root/installer-#" \
 			-e "s#^firmware_cache=/var/cache/#firmware_cache=$root/cache-#" \
+			-e "s#^keyboard_config=/usr/share/console-setup/#keyboard_config=$root/#" \
+			-e "s#^keyboard_mark=/tmp/#keyboard_mark=$root/#; s#^keyboard_settings=/etc/default/#keyboard_settings=$root/settings-#" \
 			installers/debian-hooks.sh
 	} >"$root/image/debian-hooks.sh"
 	echo late >"$root/image/debian-late.sh"
@@ -166,6 +170,23 @@ EOF
 		env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_SLEEP="$(command -v sleep)" DEBIAN_HAS_FRONTEND=1
 		DEBCONF_REDIR=1
 	)
+	# The installer's countries, a list for each continent, with names that have a comma or an accent, and the lists in
+	# other languages beside the English one. They are in its database alone: it deletes the files they come from
+	# before "early" runs. And its keyboard step, which takes the keyboard from the locale.
+	# shellcheck disable=SC2016 # the installer fills TXT1 in
+	printf '%s\n' 'Template: localechooser/countrylist/Africa' 'Type: select' 'Indices-pt.UTF-8: 2, 1, 3' \
+		'Choices-C: CD, CI, ZW' "Choices: Congo\\, The Democratic Republic of the, Côte d'Ivoire, Zimbabwe" \
+		'Choices-pt.UTF-8: Congo, Costa do Marfim, Zimbabué' 'Description: ${TXT1}' '' \
+		'Template: localechooser/countrylist/Indian_Ocean' 'Type: select' 'Choices-C: HR, PT, AX' \
+		'Choices: Croatia, Portugal, Åland Islands' 'Description: ${TXT1}' '' \
+		'Template: localechooser/continentlist' 'Type: select' 'Choices-C: Africa, Indian Ocean' 'Choices: Africa, Indian Ocean' '' \
+		'Template: localechooser/shortlist/en' 'Type: select' 'Choices-C: ZW, other' 'Choices: Zimbabwe, other' \
+		>"$root/questions"
+	# shellcheck disable=SC2016 # the installer's script expands its own
+	printf '%s\n' '#!/bin/sh' 'locale=$1' 'case "$locale" in' '*_PT*)' 'echo pt' ';;' 'de_*)' 'echo de' ';;' \
+		'*)' 'echo us' ';;' 'esac' >"$root/keyboard-configuration.config"
+	chmod 755 "$root/keyboard-configuration.config"
+	cp "$root/keyboard-configuration.config" "$root/keyboard.orig"
 	# Early: the installer gets a hook that asks for the packages before it installs the software, under a name
 	# that reads well after its "Running", and our texts for its progress bars: one under the hook's name, which
 	# is where it looks for that hook's text, and one for the end, with a part to fill in.
@@ -174,7 +195,56 @@ EOF
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" early
 	[[ $(ls "$root/pre-pkgsel.d") == 10desktop-packages && -x $root/pre-pkgsel.d/10desktop-packages ]]
 	[[ $(<"$root/pre-pkgsel.d/10desktop-packages") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh packages" ]]
-	[[ $(<"$root/log") == "db_x_loadtemplatefile $root/tare.templates tare" ]]
+	diff -u <(printf '%s\n' "db_x_loadtemplatefile $root/tare.templates tare" \
+		"db_x_loadtemplatefile $root/tare.templates.countries localechooser") "$root/log"
+	# For English, the installer's short list of countries becomes the list of all of them, in the order of their
+	# names, each with its own code, and without the "other" that led to the rest.
+	# shellcheck disable=SC2016 # the installer fills the texts in
+	diff -u <(printf '%s\n' 'Template: localechooser/shortlist/en' 'Type: select' 'Choices-C: AX, CD, CI, HR, PT, ZW' \
+		"Choices: Åland Islands, Congo\\, The Democratic Republic of the, Côte d'Ivoire, Croatia, Portugal, Zimbabwe" \
+		'Description: ${TXT1}' ' ${TXT2}') "$root/tare.templates.countries"
+	# The keyboard step asks debian-hooks.sh which locale to take the keyboard from, just before it does: once, also
+	# where "early" runs again. Without an answer it goes on with the one it has.
+	[[ -x $root/keyboard-configuration.config ]]
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" early
+	[[ $(grep -c 'debian-hooks.sh keyboard' "$root/keyboard-configuration.config") == 1 ]]
+	diff <(grep -v 'debian-hooks.sh keyboard' "$root/keyboard-configuration.config") "$root/keyboard.orig"
+	# English says nothing of the keyboard, so the chosen country does. Debian's rules go by the locale's country for
+	# some (en_PT) and by its language for others (de_DE). Any other language keeps its own locale.
+	while read -r locale country layout; do
+		rm -f "$root/tare.keyboard-locale"
+		# shellcheck disable=SC2086
+		[[ $("${run[@]}" MOCK_ANSWER="${country#-}" $1 "$root/keyboard-configuration.config" "$locale") == "$layout" ]] ||
+			{ echo "$locale in $country does not get the keyboard $layout" && return 1; }
+	done <<<$'en_US.UTF-8 PT pt\nen_US.UTF-8 US us\nen_US.UTF-8 AT de\npt_PT.UTF-8 DE pt\nC PT us\nen_US.UTF-8 - us'
+	# The first suggestion leaves an answer given beforehand alone. Going back to choose another country drops the
+	# keyboard suggested for the one before, which the step would keep; the same country again does not.
+	: >"$root/log"
+	rm -f "$root/tare.keyboard-locale"
+	echo settings >"$root/settings-keyboard"
+	for country in US US PT; do
+		echo "$country, $(cat "$root/settings-keyboard")" >>"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" MOCK_ANSWER="$country" $1 "$root/keyboard-configuration.config" en_US.UTF-8 >/dev/null
+	done
+	diff -u <(printf '%s\n' 'US, settings' 'US, settings' 'PT, settings' 'db_set keyboard-configuration/xkb-keymap ' \
+		'db_set keyboard-configuration/layoutcode ' 'db_set keyboard-configuration/variantcode ') "$root/log"
+	[[ ! -e $root/settings-keyboard ]]
+	mv "$root/image/debian-hooks.sh" "$root/image/away"
+	[[ $("${run[@]}" sh "$root/keyboard-configuration.config" pt_PT.UTF-8 2>/dev/null) == pt ]]
+	mv "$root/image/away" "$root/image/debian-hooks.sh"
+	# An installer with other lists or another keyboard step keeps its own, and its log says so.
+	mv "$root/questions" "$root/questions.away"
+	echo 'echo another' >"$root/keyboard-configuration.config"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" early 2>/dev/null
+	grep -q '^logger -t tare The list of every country could not be made' "$root/log"
+	grep -q '^logger -t tare The keyboard is not suggested from the country' "$root/log"
+	[[ $(<"$root/keyboard-configuration.config") == 'echo another' ]]
+	mv "$root/questions.away" "$root/questions"
+	cp "$root/keyboard.orig" "$root/keyboard-configuration.config"
 	# And two parts in its last stage. One after the part of its own that changes the new system's sources.list last
 	# (10apt-cdrom-setup); the other after the last of its own that put something in the initramfs (08hw-detect,
 	# the processor's microcode, and 10update-initramfs). Both before the one that unmounts the new system.

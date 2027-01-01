@@ -9,6 +9,8 @@ Tare's installer is Debian's, with most of its questions answered. This page say
 | | |
 |---|---|
 | Formats | The country's dates, numbers, currency, paper size and units. Where the language has no locale for the country, such as English in Portugal, the language's main locale (`en_US`) is used with the country's formats (`pt_PT`), and the installer does not ask which locale |
+| Countries | In English, one list of every country. Debian's own has only the countries with an English locale, such as Botswana and Hong Kong, and the others behind **other** and a continent. The other languages keep Debian's short lists, where they have one |
+| Keyboard | Still asked. In English, the one suggested is the chosen country's: Portuguese for Portugal, where Debian suggests the American one. It is the American one too for a country that Debian's installer has no keyboard for. Going back from that question to choose another country changes the suggestion. Later on, the installer does not ask again by itself: choose **Configure the keyboard** in its menu |
 | Time | The country's time zone, with the clock set from the network |
 | Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout. From Tare's image, the new system has them in apt's current format, in `/etc/apt/sources.list.d/debian.sources`, signed by Debian's key, and no `/etc/apt/sources.list` |
 | Accounts | No root password: your user gets `sudo` |
