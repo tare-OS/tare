@@ -2189,7 +2189,7 @@ EOF
 		'include txt.cfg') "$root/out/isolinux/menu.cfg"
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' 'desktop-image: "/tare/tare-menu.png"' \
 		'desktop-image-scale-method: "crop"' 'desktop-image-h-align: "right"' 'desktop-image-v-align: "bottom"' \
-		'    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') "$root/out/boot/grub/theme/1"
+		'terminal-height: "60%"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') "$root/out/boot/grub/theme/1"
 	cmp -s logos/tare-menu.png "$root/out/tare/tare-menu.png"
 	grep -Fqx "$(md5sum <logos/tare-menu.png | cut -d' ' -f1)  ./tare/tare-menu.png" "$root/out/md5sum.txt"
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') \

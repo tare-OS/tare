@@ -356,9 +356,11 @@ replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 # on the image as /tare/tare-menu.png, with the files added below. Debian's high-contrast menu has a
 # plain ground and keeps it. With a BIOS, the menu stays as it is and the kernel gets 1024 by 768 (vga=791),
 # the largest mode every BIOS has, in place of 800 by 600 (vga=788).
+# Once an entry is chosen, GRUB clears a box in the middle for its messages, 70% of the screen high where the theme
+# does not say, which cut the top off the mark. At 60% it ends above the mark.
 replace /boot/grub/grub.cfg 'set gfxmode=800x600' 'set gfxmode=1920x1080,auto'
 menu_background='desktop-image: "/tare/tare-menu.png"\ndesktop-image-scale-method: "crop"'
-menu_background+='\ndesktop-image-h-align: "right"\ndesktop-image-v-align: "bottom"'
+menu_background+='\ndesktop-image-h-align: "right"\ndesktop-image-v-align: "bottom"\nterminal-height: "60%"'
 retitle /boot/grub/theme/1 'desktop-image: "[^"]*"' "$menu_background"
 ! grep -q '^desktop-image:' "$work/iso/boot/grub/theme/dark-1" ||
 	retitle /boot/grub/theme/dark-1 'desktop-image: "[^"]*"' "$menu_background"
