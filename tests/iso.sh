@@ -3451,7 +3451,7 @@ EOF
 	echo "the installer's file" >"$root/guest/cdrom/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb"
 	cp "$root/added/install-test/firmware" "$root/guest/install-test/firmware"
 	: >"$root/guest/serial"
-	"${run[@]}" early
+	"${run[@]}" early >/dev/null
 	[[ ! -e $root/guest/cache ]]
 	"${run[@]}" packages >/dev/null
 	[[ $(<"$root/guest/cache/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb") == "the installer's file" ]]

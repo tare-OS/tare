@@ -434,8 +434,9 @@ whole() {
 	read -r _ width height _ < <(head -n 3 "$1" | tr '\n' ' ')
 	[[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] && (($(stat -c %s "$1") == header + width * height * 3))
 }
-# tell COMMAND: the command, to QEMU's monitor.
+# tell COMMAND: the command, to QEMU's monitor, which is there as long as the machine is.
 tell() {
+	[[ -n $monitor ]] || return 1
 	{ printf '%s\n' "$1" >&"$monitor"; } 2>/dev/null
 }
 shoot() {
@@ -515,11 +516,12 @@ start() {
 running() {
 	kill -0 "$qemu_pid" 2>/dev/null
 }
-# The machine has ended, by itself or as asked.
+# The machine has ended, by itself or as asked. Its monitor's number is forgotten: the shell takes it for another
+# file, such as the terminal, and a command would be written there.
 ended() {
 	wait "$qemu_pid" 2>/dev/null || true
 	exec {monitor}>&-
-	qemu_pid=
+	qemu_pid='' monitor=''
 }
 
 if [[ -n $from ]]; then
