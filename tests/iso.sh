@@ -1941,14 +1941,16 @@ EOF
 	done
 	echo keyring >"$root/debian-archive-keyring.gpg"
 	# Each initrd has the folder of its kernel's modules, in /lib or in /usr/lib; the graphical one has the
-	# installer's gtkrc too, which names its theme and font, and Debian's banner.
+	# installer's gtkrc too, which names its theme and font, Debian's banner and its two icons.
 	mkdir -p "$root/etc/gtk-2.0" "$root/lib/modules/$kernel" "$root/usr/lib/modules/$kernel" "$root/usr/share/graphics"
 	echo "Debian's banner" >"$root/usr/share/graphics/logo_debian.png"
+	echo "Debian's icon" | tee "$root/usr/share/graphics/note_icon.png" >"$root/usr/share/graphics/warning_icon.png"
 	echo init >"$root/init"
 	printf '%s\n' 'gtk-theme-name = "Clearlooks"' 'gtk-font-name="DejaVu Sans 9"' >"$root/etc/gtk-2.0/gtkrc"
 	(cd "$root" && printf '%s\n' init lib lib/modules "lib/modules/$kernel" | cpio --quiet -o -H newc | gzip >"$iso/install.amd/initrd.gz")
 	(cd "$root" && printf '%s\n' init etc etc/gtk-2.0 etc/gtk-2.0/gtkrc usr usr/lib usr/lib/modules "usr/lib/modules/$kernel" \
-		usr/share usr/share/graphics usr/share/graphics/logo_debian.png |
+		usr/share usr/share/graphics usr/share/graphics/logo_debian.png usr/share/graphics/note_icon.png \
+		usr/share/graphics/warning_icon.png |
 		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
 	# The menus, with Debian's resolution: 800 by 600 in GRUB, which the installer keeps, and in the kernel's
 	# options with a BIOS. Its high-contrast menu has no picture.
@@ -2266,15 +2268,21 @@ EOF
 		"$root/out/boot/grub/theme/dark-1"
 	grep -Fqx '	menu label ^Install Tare' "$root/out/isolinux/gtk.cfg"
 	grep -Fqx '	append vga=791 initrd=/install.amd/gtk/initrd.gz --- quiet ' "$root/out/isolinux/gtk.cfg"
-	# Tare's look: its banner in the graphical installer alone, its background and brass in both menus. The
-	# pictures are 8-bit RGB PNGs of the sizes of Debian's, which is what the installer and the menus take.
+	# Tare's look: its banner and icons in the graphical installer alone, its background and brass in both menus.
+	# The pictures are 8-bit PNGs, the icons with transparency. All but the banner are of the sizes of Debian's; the
+	# installer takes a banner's height as it is and centres it, so one wider than 1024 would not fit with a BIOS.
 	cmp -s logos/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian.png"
 	cmp -s logos/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian_dark.png"
+	cmp -s logos/tare-note.png "$root/initrd/usr/share/graphics/note_icon.png"
+	cmp -s logos/tare-warning.png "$root/initrd/usr/share/graphics/warning_icon.png"
 	cmp -s logos/tare-splash.png "$root/out/isolinux/splash.png"
 	cmp -s logos/tare-highlight.png "$root/out/boot/grub/theme/hl_c.png"
 	diff -u <(printf 'menu color sel\t\t* #ff1e1e1e #ffe5a50a *\nmenu color hotsel\t1;7;37;40 #ff1e1e1e #ffe5a50a *\n') \
 		"$root/out/isolinux/stdmenu.cfg"
-	[[ $(od -An -tu1 -j16 -N10 logos/tare-banner.png | tr -s ' ') == ' 0 0 3 32 0 0 0 75 8 2' ]]
+	[[ $(od -An -tu1 -j16 -N10 logos/tare-banner.png | tr -s ' ') == ' 0 0 4 0 0 0 0 120 8 2' ]]
+	for file in note warning; do
+		[[ $(od -An -tu1 -j16 -N10 "logos/tare-$file.png" | tr -s ' ') == ' 0 0 0 49 0 0 0 49 8 6' ]]
+	done
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-splash.png | tr -s ' ') == ' 0 0 2 128 0 0 1 224 8 2' ]]
 	[[ $(od -An -tu1 -j16 -N10 logos/tare-highlight.png | tr -s ' ') == ' 0 0 0 20 0 0 0 20 8 2' ]]
 	pass 'Debian installer image: signed stable netinst, kernel and its modules, answers in both initrds, look, menus, package pool'
@@ -2720,6 +2728,14 @@ test_debian_iso_refusals() {
 		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
 	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
 		[[ $output != *'/install.amd/gtk/initrd.gz no longer has /etc/gtk-2.0/gtkrc with its theme and font.'* ]]; then
+		return 1
+	fi
+	# So does an installer that has its icons under other names.
+	(cd "$root" && printf '%s\n' init etc etc/gtk-2.0 etc/gtk-2.0/gtkrc usr usr/lib usr/lib/modules \
+		"usr/lib/modules/$kernel" usr/share usr/share/graphics usr/share/graphics/logo_debian.png |
+		cpio --quiet -o -H newc | gzip >"$iso/install.amd/gtk/initrd.gz")
+	if output=$(MOCK_SIG=good "${build[@]}" 2>&1) ||
+		[[ $output != *'/install.amd/gtk/initrd.gz no longer has its picture /usr/share/graphics/note_icon.png.'* ]]; then
 		return 1
 	fi
 	[[ ! -e $root/out.iso ]]

@@ -14,18 +14,19 @@ style "tare-dark"
 	# scroll bars that are thin and have no arrows, lists with more room and no stripes, a slim progress bar.
 	GtkButton	::child-displacement-x	= 0
 	GtkButton	::child-displacement-y	= 0
-	GtkButton	::inner-border		= { 10, 10, 3, 3 }
+	GtkButton	::inner-border		= { 18, 18, 6, 6 }
 	GtkRange	::slider-width		= 10
 	GtkScrollbar	::min-slider-length	= 40
 	GtkScrollbar	::has-backward-stepper	= 0
 	GtkScrollbar	::has-forward-stepper	= 0
 	GtkTreeView	::allow-rules		= 0
-	GtkTreeView	::vertical-separator	= 4
+	GtkTreeView	::vertical-separator	= 7
+	GtkTreeView	::horizontal-separator	= 12
 	GtkProgressBar	::min-horizontal-bar-height = 10
 
 	engine "clearlooks"
 	{
-		radius			= 5.0
+		radius			= 8.0
 		colorize_scrollbar	= FALSE
 		focus_color		= "#f5c211"
 	}
@@ -79,6 +80,20 @@ style "tare-dark-list" = "tare-dark"
 	bg[NORMAL]		= "#ffffff"
 }
 
+# The text on a progress bar, where the brass has reached it: white does not show there.
+style "tare-dark-progress" = "tare-dark"
+{
+	fg[PRELIGHT]		= "#1e1e1e"
+}
+
+# The title of each page. It has no name to go by, only its place in the window. The font's size stays as it is
+# here when the installer writes gtk-font-name again for a language; what Adwaita Sans has no glyph for comes from the
+# installer's other fonts, as everywhere.
+style "tare-dark-title" = "tare-dark"
+{
+	font_name		= "Adwaita Sans Bold 15"
+}
+
 # Debian's theme gives tooltips a pale yellow ground, which the white text above would not show on.
 style "tare-dark-tooltip" = "tare-dark"
 {
@@ -87,6 +102,8 @@ style "tare-dark-tooltip" = "tare-dark"
 
 widget_class "*" style "tare-dark"
 widget_class "*<GtkTreeView>" style "tare-dark-list"
+widget_class "*<GtkProgressBar>" style "tare-dark-progress"
+widget_class "GtkWindow.GtkVBox.GtkHBox.GtkVBox.Gtk?Box.Gtk?Box.GtkLabel" style "tare-dark-title"
 widget "gtk-tooltip*" style "tare-dark-tooltip"
 widget_class "*<GtkButton>" style "tare-dark-button"
 widget_class "*<GtkButton>.*" style "tare-dark-button"

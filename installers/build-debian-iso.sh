@@ -6,7 +6,7 @@
 # Tare. In place of the stable release's packages the image has those of the new system (the package
 # pool, below), so the installer takes all of it from the image, with no mirror. The graphical installer gets GNOME's
 # font (Adwaita Sans, AdwaitaSans-Regular.ttf beside this script, under the licence in AdwaitaSans-LICENSE),
-# dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
+# dark colours and Tare's banner and icons; the boot menus get Tare's background and its brass for the chosen entry (the
 # tare-*.png files in logos, drawn from its tare-logo.svg). The menu and the installer take the screen's
 # own resolution, up to full HD, in place of Debian's 800 by 600. Debian's signed boot loader and kernel stay as
 # they are, so Secure Boot still starts it. The menus have two entries: the install and the rescue
@@ -269,16 +269,21 @@ cp "$here/debian-hooks.sh" "$here/debian-late.sh" "$here/install.sh" "$work/payl
 files=(preseed.cfg tare tare/debian-hooks.sh tare/debian-late.sh tare/install.sh)
 # For the graphical installer alone, the look: Adwaita Sans with the rule that puts it in front of the installer's
 # DejaVu Sans, and the dark colours after the lines of the installer's own gtkrc, which name its theme and font.
-# Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme.
+# Tare's banner takes the place of Debian's two, the usual one and the one of its high-contrast theme, and its two
+# icons that of Debian's, beside notes and warnings. The installer draws the banner as it is, in the middle, and
+# stretches its first and last column over the rest of the screen: the art fades out to the ground of the page there.
 look=(etc/fonts/conf.d/30-tare.conf usr/share/fonts/truetype/adwaita
 	usr/share/fonts/truetype/adwaita/AdwaitaSans-Regular.ttf etc/gtk-2.0/gtkrc
-	usr/share/graphics/logo_debian.png usr/share/graphics/logo_debian_dark.png)
+	usr/share/graphics/logo_debian.png usr/share/graphics/logo_debian_dark.png
+	usr/share/graphics/note_icon.png usr/share/graphics/warning_icon.png)
 mkdir -p "$work/payload/etc/fonts/conf.d" "$work/payload/etc/gtk-2.0" "$work/payload/usr/share/fonts/truetype/adwaita"
 cp "$here/debian-installer-fonts.conf" "$work/payload/etc/fonts/conf.d/30-tare.conf"
 cp "$here/AdwaitaSans-Regular.ttf" "$work/payload/usr/share/fonts/truetype/adwaita/"
 mkdir -p "$work/payload/usr/share/graphics"
 cp "$here/../logos/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian.png"
 cp "$here/../logos/tare-banner.png" "$work/payload/usr/share/graphics/logo_debian_dark.png"
+cp "$here/../logos/tare-note.png" "$work/payload/usr/share/graphics/note_icon.png"
+cp "$here/../logos/tare-warning.png" "$work/payload/usr/share/graphics/warning_icon.png"
 for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 	gzip -dc "$work/iso$initrd" >"$work/initrd"
 	kernel=$(cpio --quiet -t <"$work/initrd" | sed -n 's#^\(usr/\)\{0,1\}lib/modules/\([^/]*\)$#\2#p' | sort -u)
@@ -290,8 +295,10 @@ for initrd in /install.amd/initrd.gz /install.amd/gtk/initrd.gz; do
 		[[ $gtkrc == *gtk-theme-name* && $gtkrc == *gtk-font-name* ]] ||
 			fail "$initrd no longer has /etc/gtk-2.0/gtkrc with its theme and font."
 		printf '%s\n' "$gtkrc" "$(<"$here/debian-installer-gtkrc")" >"$work/payload/etc/gtk-2.0/gtkrc"
-		grep -Fqx usr/share/graphics/logo_debian.png < <(cpio --quiet -t <"$work/initrd") ||
-			fail "$initrd no longer has its banner, /usr/share/graphics/logo_debian.png."
+		for file in logo_debian note_icon warning_icon; do
+			grep -Fqx "usr/share/graphics/$file.png" < <(cpio --quiet -t <"$work/initrd") ||
+				fail "$initrd no longer has its picture /usr/share/graphics/$file.png."
+		done
 		added+=("${look[@]}")
 	fi
 	(cd "$work/payload" && printf '%s\n' "${added[@]}" | cpio --quiet -o -H newc -R 0:0 -A -F "$work/initrd")
@@ -352,12 +359,12 @@ replace /isolinux/stdmenu.cfg '#ffffffff #76a1d0ff' '#ff1e1e1e #ffe5a50a'
 # The resolution. Debian's menu is 800 by 600 and the installer keeps the menu's (gfxpayload=keep), stretched
 # over a larger screen. With UEFI, GRUB takes full HD where the screen has it, and else the screen's own: a 4K
 # screen has full HD too, and the installer's print stays readable there. The background for it is a full-HD one
-# of its own, cut to the screen's shape from the bottom right, where the mark is, and never stretched; it goes
-# on the image as /tare/tare-menu.png, with the files added below. Debian's high-contrast menu has a
+# of its own, cut to the screen's shape from the bottom right, where the mark and its glow are, and never
+# stretched; it goes on the image as /tare/tare-menu.png, with the files added below. Debian's high-contrast menu has a
 # plain ground and keeps it. With a BIOS, the menu stays as it is and the kernel gets 1024 by 768 (vga=791),
 # the largest mode every BIOS has, in place of 800 by 600 (vga=788).
 # Once an entry is chosen, GRUB clears a box in the middle for its messages, 70% of the screen high where the theme
-# does not say, which cut the top off the mark. At 60% it ends above the mark.
+# does not say, which cut the top off the mark. At 60% it ends above the mark and the glow.
 replace /boot/grub/grub.cfg 'set gfxmode=800x600' 'set gfxmode=1920x1080,auto'
 menu_background='desktop-image: "/tare/tare-menu.png"\ndesktop-image-scale-method: "crop"'
 menu_background+='\ndesktop-image-h-align: "right"\ndesktop-image-v-align: "bottom"\nterminal-height: "60%"'
