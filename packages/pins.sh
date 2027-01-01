@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store,
+# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme, the store,
 # Git Accounts and actionlint, which Tare's packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the eight, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the nine, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the eight that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the nine that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
 # the archive, so no archive is downloaded: packages/build.sh, packages/icons.sh and packages/store.sh download it, and
-# stop unless it has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a
-# newer version is downloaded to take it, and only to write it. Its latest is the one for the GNOME Shell that shell_version names.
+# stop unless it has that checksum. Coverflow Alt-Tab and True USB Write Progress are on extensions.gnome.org, which gives no checksum: a
+# newer version of either is downloaded to take it, and only to write it. Their latest is the one for the GNOME Shell that shell_version names.
 # A release that this cannot take stops both before anything is written: one that GitHub does not answer for, a tag
 # that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
 # the pinned one, since a release's archive does not change.
@@ -109,6 +109,7 @@ pin dock tare-OS/tare-dock tare-dock@tare-os.zip
 pin topbar tare-OS/tare-topbar tare-topbar@tare-os.zip
 pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-extension.zip
 pin_gnome coverflow CoverflowAltTab@palatis.blogspot.com
+pin_gnome usb true-usb-progress@ktauchathuranga.github.io
 pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
 pin store tare-OS/tare-store tare-store-VERSION.tar.xz
 pin git_accounts tare-OS/tare-git-accounts tare-git-accounts-VERSION.tar.xz

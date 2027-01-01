@@ -925,18 +925,18 @@ installed_checks() {
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
-	# Tare's dock and top bar, which are packages, Tiling Assistant and Coverflow Alt-Tab: the only four extensions that are on,
-	# each with its settings schema compiled, and none left where the setup used to download them to. And the folder icons, which
+	# Tare's dock and top bar, which are packages, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress: the only five extensions that are on,
+	# each that has settings with its schema compiled, and none left where the setup used to download them to. And the folder icons, which
 	# Tare Theme's package makes from Adwaita's.
 	check 'the extensions that are on' \
-		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']\" ]" \
+		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com', 'true-usb-progress@ktauchathuranga.github.io']\" ]" \
 		"$as_user org.gnome.shell enabled-extensions"
 	check "the extensions' settings schemas" \
 		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
 		'ls -l /usr/share/gnome-shell/extensions/*/schemas /usr/local/share/gnome-shell 2>&1'
-	# Tiling Assistant and Coverflow Alt-Tab are the first account's own, whole: GNOME updates them only there.
+	# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress are the first account's own, whole: GNOME updates them only there.
 	check "the first account's own extensions" \
-		"cd ~$user/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
+		"cd ~$user/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && [ -s true-usb-progress@ktauchathuranga.github.io/extension.js ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
 		"ls -lR ~$user/.local/share/gnome-shell/extensions 2>&1 | head -n 20"
 	check 'the folder icons' '[ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' \
 		'ls -l /usr/share/icons/Tare-yellow/scalable/places 2>&1 | head -n 5'

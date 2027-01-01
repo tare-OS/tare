@@ -347,8 +347,8 @@ step_settings() {
 	write_window_buttons
 	# It names each part that it could not make. DPKG_ROOT is where it works: empty on a real system.
 	DPKG_ROOT=$root "$script" --strict || fail 'The settings of this computer could not all be made'
-	write_extensions || fail 'Tiling Assistant and Coverflow Alt-Tab could not be put in every account'
-	ok "Window buttons, Tiling Assistant and Coverflow Alt-Tab for the accounts that are there, and the desktop's settings from tare-desktop-settings"
+	write_extensions || fail 'Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress could not be put in every account'
+	ok "Window buttons, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress for the accounts that are there, and the desktop's settings from tare-desktop-settings"
 }
 
 # Minimize, maximize and close, set close together in GTK 4 apps. gtk.css is a file of each account, which GTK 4
@@ -375,7 +375,7 @@ write_window_buttons() {
 	done <"$root/etc/passwd"
 }
 
-# Tiling Assistant and Coverflow Alt-Tab, extensions that GNOME updates by itself only where they are in an account's
+# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, extensions that GNOME updates by itself only where they are in an account's
 # home. The package has them where a new account's home is copied from, and from there each goes into the home of each
 # person's account that is there already and does not have it, whatever version it has. As gtk.css they are put there
 # once, here, and nobody gets one that was taken away for new accounts. They are copied as the account and not as root,
@@ -389,7 +389,8 @@ write_extensions() {
 		[[ $home == /?* && -d $home ]] || continue
 		as=()
 		((EUID != 0)) || as=(setpriv --reuid "$uid" --regid "$gid" --clear-groups)
-		for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com; do
+		for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com \
+			true-usb-progress@ktauchathuranga.github.io; do
 			extension=$folder/$extension
 			[[ -d $root/etc/skel/$extension && ! -e $home/$extension && ! -L $home/$extension ]] || continue
 			if ! "${as[@]}" mkdir -p -- "$home/$folder" ||

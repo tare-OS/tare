@@ -849,9 +849,10 @@ for extension in "${extensions[@]}"; do
 	grep -Fqx "$shell_version" <<<"$listed" ||
 		fail "$extension is not for GNOME Shell $shell_version, which Debian testing has: it lists $(xargs <<<"$listed"). The image is not built without it."
 done
-# Tiling Assistant and Coverflow Alt-Tab are other projects', and GNOME updates them in each account: the image is built
+# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress are other projects', and GNOME updates them in each account: the image is built
 # all the same, and GNOME leaves one off until its project has a version for that GNOME Shell.
-for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com; do
+for extension in tiling-assistant@leleat-on-github CoverflowAltTab@palatis.blogspot.com \
+	true-usb-progress@ktauchathuranga.github.io; do
 	listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/tare-desktop-settings.deb" |
 		tar -xO "./etc/skel/.local/share/gnome-shell/extensions/$extension/metadata.json" | jq -r '."shell-version"[]') ||
 		fail "tare-desktop-settings.deb has no metadata.json for $extension."

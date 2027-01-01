@@ -87,7 +87,7 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 TARE_VERSION ?= 0~dev
 
 # The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
-# top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store, Git Accounts and actionlint that the packages are made from; make iso CACHE= has none.
+# top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme, the store, Git Accounts and actionlint that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
 # On a computer that is not Debian the packages are built in a folder of Debian testing, which mmdebstrap makes
@@ -109,10 +109,10 @@ else
 endif
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
-# A release takes the latest of the eight: the Check workflow stops its pull request at an older pin. Needs a network.
-pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme, store, Git Accounts and actionlint in packages/sources.conf
+# A release takes the latest of the nine: the Check workflow stops its pull request at an older pin. Needs a network.
+pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, theme, store, Git Accounts and actionlint in packages/sources.conf
 	@packages/pins.sh
-	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, theme, store, Git Accounts and actionlint'
+	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, theme, store, Git Accounts and actionlint'
 
 # SYSTEM_IMAGE=1 also puts the system on the image as one file, which an install copies to the disk.
 SYSTEM_IMAGE ?=

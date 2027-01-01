@@ -2264,7 +2264,7 @@ test_debian_iso_packages() {
 		[[ $output != *'tare-topbar@tare-os is not for GNOME Shell 51, which Debian testing has: it lists 46 47. The image is not built without it.'* ]]; then
 		return 1
 	fi
-	# Tiling Assistant and Coverflow Alt-Tab are other projects', which GNOME updates in each account: where one does not
+	# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress are other projects', which GNOME updates in each account: where one does not
 	# list that GNOME Shell, here the first, the image is built, and the build says so. It says nothing of one that does.
 	packages_for_shells '["46", "51"]' "$root/older-tiling" '["49", "50"]'
 	MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/older-tiling}" >/dev/null 2>"$root/notices"
@@ -3420,11 +3420,11 @@ EOF
 	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
-	# The dock and the top bar, each from its package, and Tiling Assistant and Coverflow Alt-Tab, of which the first account has its own copies, are
+	# The dock and the top bar, each from its package, and Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, of which the first account has its own copies, are
 	# the extensions that are on, and the folders have Tare's icons, which Tare Theme's package made.
-	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com']\" ]" "$root/log"
+	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tiling-assistant@leleat-on-github', 'CoverflowAltTab@palatis.blogspot.com', 'true-usb-progress@ktauchathuranga.github.io']\" ]" "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' "$root/log"
-	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && ' "$root/log"
+	grep -Fq 'guest cd ~tare/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && [ -s true-usb-progress@ktauchathuranga.github.io/extension.js ] && ' "$root/log"
 	grep -Fqx 'guest [ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' "$root/log"
 	grep -Fqx 'guest [ -s /var/lib/tare/gtk3-accent.css ] && [ -s /var/lib/tare/gtk3-accent-dark.css ]' "$root/log"
 	grep -Fqx 'guest grep -Fqx Icon=tare-libreoffice /usr/local/share/applications/libreoffice-startcenter.desktop' "$root/log"

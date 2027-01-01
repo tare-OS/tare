@@ -136,6 +136,14 @@ Files: extensions/CoverflowAltTab@palatis.blogspot.com/ui/icons/hicolor/scalable
 Copyright: 2021 Romain Vigier
 License: CC-BY-SA-4.0
 
+Files: extensions/true-usb-progress@ktauchathuranga.github.io/*
+Copyright: 2026 Ashen Chathuranga
+License: Expat
+Comment:
+ True USB Write Progress, https://github.com/ktauchathuranga/true-usb-progress.
+ The package tare-desktop-settings has a release of it, as its project
+ published it on extensions.gnome.org, in /etc/skel.
+
 Files: icons/*
 Copyright: 2026 Miguel Mariz
 License: Expat

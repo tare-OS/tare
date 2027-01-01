@@ -69,7 +69,7 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and actionlint: each the release that sources.conf pins, by
+# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme and actionlint: each the release that sources.conf pins, by
 # the SHA-256 of its archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
 # version, and downloaded only where it is not there. One that is there with another checksum stops the build, and
 # stays as it is.
@@ -97,7 +97,8 @@ take() {
 # extension NAME UUID VERSION SHA256 ADDRESS: the zip of the release, which is at ADDRESS, unpacked as GNOME Shell will
 # find it. The zip must be the extension and the version it is taken for: its version-name, or its version, a number,
 # where it has no name for it. Its settings schema is compiled here, with the defaults beside it: an extension from a
-# zip gets that from the tool that installs it, and one from a package from nobody.
+# zip gets that from the tool that installs it, and one from a package from nobody. One with no settings has no schema:
+# its metadata.json names none, and its zip has no folder for it.
 extension() {
 	local name=$1 uuid=$2 zip found dir=$source/extensions/$2
 	command -v unzip >/dev/null || fail 'unzip is required: make setup'
@@ -109,10 +110,12 @@ extension() {
 	[[ $(jq -r '.uuid' "$dir/metadata.json") == "$uuid" ]] || fail "$zip is not the extension $uuid."
 	found=$(jq -r '."version-name" // .version' "$dir/metadata.json")
 	[[ $found == "$3" ]] || fail "$zip is not version $3 of $uuid: its metadata.json says $found."
-	glib-compile-schemas --strict "$dir/schemas" 2>"$work/schemas.err" || {
-		cat -- "$work/schemas.err" >&2
-		fail "The settings schema of $uuid does not compile."
-	}
+	if [[ -d $dir/schemas || $(jq 'has("settings-schema")' "$dir/metadata.json") == true ]]; then
+		glib-compile-schemas --strict "$dir/schemas" 2>"$work/schemas.err" || {
+			cat -- "$work/schemas.err" >&2
+			fail "The settings schema of $uuid does not compile."
+		}
+	fi
 	chmod -R u=rwX,go=rX -- "$dir"
 }
 # tare_extension NAME VERSION SHA256: one of Tare's own, which has a package of its name. Its licence, and its notice of
@@ -128,14 +131,18 @@ tare_extension() {
 }
 tare_extension tare-dock "$dock_version" "$dock_sha256"
 tare_extension tare-topbar "$topbar_version" "$topbar_sha256"
-# Tiling Assistant and Coverflow Alt-Tab, which are other projects' and go in tare-desktop-settings, for the homes of new
-# accounts. Their zips have no licence file: debian/copyright names their licences.
+# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, which are other projects' and go in
+# tare-desktop-settings, for the homes of new accounts. debian/copyright names their licences: only the last has a
+# licence file in its zip.
 tiling='tiling-assistant@leleat-on-github'
 extension tiling-assistant "$tiling" "$tiling_version" "$tiling_sha256" \
 	"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_version/$tiling.shell-extension.zip"
 coverflow='CoverflowAltTab@palatis.blogspot.com'
 extension coverflow-alt-tab "$coverflow" "$coverflow_version" "$coverflow_sha256" \
 	"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_version/?format=zip"
+usb='true-usb-progress@ktauchathuranga.github.io'
+extension true-usb-progress "$usb" "$usb_version" "$usb_sha256" \
+	"https://extensions.gnome.org/api/v1/extensions/$usb/versions/$usb_version/?format=zip"
 # Tare Theme: ten themes, and the script that gives them Adwaita's folders in each accent's colour, with its table. The
 # release dates every file 1970, which a package must not: they get this moment's, and from dh the changelog's.
 theme=$(take tare-theme "tare-theme-$theme_version.tar.gz" \

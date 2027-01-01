@@ -3,15 +3,16 @@
 # tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
-# Stand-ins for the releases that the packages are made from: the dock, the top bar, Tiling Assistant and Coverflow
-# Alt-Tab, each a zip as its release has it, Tare Theme, and the sources of Tare Store and Git Accounts. They are made once for a run, in $test_dir/sources, which
+# Stand-ins for the releases that the packages are made from: the dock, the top bar, Tiling Assistant, Coverflow
+# Alt-Tab and True USB Write Progress, each a zip as its release has it, Tare Theme, and the sources of Tare Store and Git Accounts. They are made once for a run, in $test_dir/sources, which
 # is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
 # the store or the icon service. These are their versions.
-readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 theme_stand_in=9.3.0 store_stand_in=9.5.0
+readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 usb_stand_in=92 theme_stand_in=9.3.0 store_stand_in=9.5.0
 readonly accounts_stand_in=9.6.0 actionlint_stand_in=9.7.0
-# Tiling Assistant and Coverflow Alt-Tab, which are other projects': their names to GNOME, and where a new account's home
+# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, which are other projects': their names to GNOME, and where a new account's home
 # is copied from.
 readonly tiling='tiling-assistant@leleat-on-github' coverflow='CoverflowAltTab@palatis.blogspot.com'
+readonly usb='true-usb-progress@ktauchathuranga.github.io'
 readonly skel_extensions=etc/skel/.local/share/gnome-shell/extensions
 
 # checksum FILE: its SHA-256.
@@ -24,7 +25,8 @@ checksum() {
 # beside it gives them Tare's defaults, or the one line DEFAULT. It has its licence, long enough for a package to
 # compress it as it does the real one: none with NO_LICENSE set, and an empty one with NO_LICENSE=empty. The top
 # bar's has a notice of the other projects' work too. Tiling Assistant's and Coverflow Alt-Tab's are as their projects make them: VERSION is the
-# number in "version", with no "version-name", no licence and no defaults beside the schema.
+# number in "version", with no "version-name", no licence and no defaults beside the schema. True USB Write Progress's has such a
+# number too, with its licence, and no schema: it has no settings.
 extension_zip() {
 	local file=$1 name=$2 dir
 	dir=$(mktemp -d -p "$test_dir")
@@ -32,11 +34,11 @@ extension_zip() {
 	jq -n --arg uuid "$3" --arg version "$4" --argjson shells "$5" \
 		'{uuid: $uuid, name: "A stand-in", "version-name": $version, version: 9, "shell-version": $shells}' \
 		>"$dir/metadata.json"
-	if [[ $name == @(tiling-assistant|coverflow-alt-tab) ]]; then
+	if [[ $name == @(tiling-assistant|coverflow-alt-tab|true-usb-progress) ]]; then
 		jq -n --arg uuid "$3" --argjson version "$4" --argjson shells "$5" \
 			'{uuid: $uuid, name: "A stand-in", version: $version, "shell-version": $shells}' >"$dir/metadata.json"
-		local NO_LICENSE=1
 	fi
+	[[ $name != @(tiling-assistant|coverflow-alt-tab) ]] || local NO_LICENSE=1
 	echo "// $name" >"$dir/extension.js"
 	case ${NO_LICENSE-} in
 	'') seq -f "The licence of $name, line %g" 300 >"$dir/LICENSE" ;;
@@ -60,6 +62,7 @@ EOF
 		>"$dir/schemas/10_$name.gschema.override"
 	[[ -n ${6-} ]] || echo 'show-overview-at-login=false' >>"$dir/schemas/10_$name.gschema.override"
 	[[ $name != @(tiling-assistant|coverflow-alt-tab) || -n ${6-} ]] || rm "$dir/schemas/10_$name.gschema.override"
+	[[ $name != true-usb-progress ]] || rm -r "$dir/schemas"
 	rm -f "$file"
 	(cd "$dir" && python3 -m zipfile -c "$file" ./*)
 	rm -r "$dir"
@@ -196,6 +199,7 @@ pins() {
 		"tiling_version=$tiling_stand_in" "tiling_sha256=$(checksum "$1/tiling-assistant-$tiling_stand_in.zip")" \
 		shell_version=51 "coverflow_version=$coverflow_stand_in" \
 		"coverflow_sha256=$(checksum "$1/coverflow-alt-tab-$coverflow_stand_in.zip")" \
+		"usb_version=$usb_stand_in" "usb_sha256=$(checksum "$1/true-usb-progress-$usb_stand_in.zip")" \
 		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")" \
 		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")" \
 		"git_accounts_version=$accounts_stand_in" \
@@ -233,7 +237,7 @@ once() {
 
 # stand_in_sources: all of them, where the run has not made them yet, and beside their folder the sources.conf that pins
 # them. The dock is for GNOME Shell 45 and later, the top bar for 46 and later, Tiling Assistant for 50 and
-# 51, Coverflow Alt-Tab for 51 alone.
+# 51, Coverflow Alt-Tab for 51 alone, True USB Write Progress for 45 to 51.
 stand_in_sources() {
 	once sources make_stand_in_sources
 }
@@ -244,6 +248,7 @@ make_stand_in_sources() {
 	extension_zip "$dir/tare-topbar-$topbar_stand_in.zip" tare-topbar tare-topbar@tare-os "$topbar_stand_in" '["46", "51"]'
 	extension_zip "$dir/tiling-assistant-$tiling_stand_in.zip" tiling-assistant "$tiling" "$tiling_stand_in" '["50", "51"]'
 	extension_zip "$dir/coverflow-alt-tab-$coverflow_stand_in.zip" coverflow-alt-tab "$coverflow" "$coverflow_stand_in" '["51"]'
+	extension_zip "$dir/true-usb-progress-$usb_stand_in.zip" true-usb-progress "$usb" "$usb_stand_in" '["45", "51"]'
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
 	accounts_archive "$dir/tare-git-accounts-$accounts_stand_in.tar.xz" "$accounts_stand_in"
@@ -1261,7 +1266,7 @@ test_packages_extensions() {
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
 	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 tiling_version \
-		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256 \
+		tiling_sha256 shell_version coverflow_version coverflow_sha256 usb_version usb_sha256 theme_version theme_sha256 store_version store_sha256 \
 		git_accounts_version git_accounts_sha256 actionlint_version actionlint_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
 	if grep -Evx '#.*|[a-z_]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
@@ -1314,15 +1319,23 @@ test_packages_extensions() {
 #!/bin/sh
 for address; do :; done
 echo "$address" >>"$MOCK/asked"
+file=${address##*/}
+case $address in
+https://extensions.gnome.org/api/v1/extensions/*/versions/*)
+	file=${address#*/extensions/}
+	file=${file%%/*}.zip
+	;;
+esac
 while [ "$1" != -o ]; do shift; done
-cp "$MOCK/web/${address##*/}" "$2" 2>/dev/null
+cp "$MOCK/web/$file" "$2" 2>/dev/null
 EOF
 	chmod +x "$root/bin/curl"
 	packages_tree "$root/tree"
 	cp "$test_dir/sources/tare-dock-$dock_stand_in.zip" "$root/web/tare-dock@tare-os.zip"
 	cp "$test_dir/sources/tare-topbar-$topbar_stand_in.zip" "$root/web/tare-topbar@tare-os.zip"
 	cp "$test_dir/sources/tiling-assistant-$tiling_stand_in.zip" "$root/web/$tiling.shell-extension.zip"
-	cp "$test_dir/sources/coverflow-alt-tab-$coverflow_stand_in.zip" "$root/web/?format=zip"
+	cp "$test_dir/sources/coverflow-alt-tab-$coverflow_stand_in.zip" "$root/web/$coverflow.zip"
+	cp "$test_dir/sources/true-usb-progress-$usb_stand_in.zip" "$root/web/$usb.zip"
 	cp "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" "$root/web/"
 	cp "$test_dir/sources/actionlint-$actionlint_stand_in.tar.gz" "$root/web/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz"
 	# build OUT: a build of that tree, with the archives of $sources and that curl.
@@ -1339,13 +1352,14 @@ EOF
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_stand_in/$tiling.shell-extension.zip" \
 		"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_stand_in/?format=zip" \
+		"https://extensions.gnome.org/api/v1/extensions/$usb/versions/$usb_stand_in/?format=zip" \
 		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz" \
 		"https://github.com/rhysd/actionlint/releases/download/v$actionlint_stand_in/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz") "$root/asked"
-	diff -u <(cd "$test_dir/sources" && sha256sum -- actionlint* coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
+	diff -u <(cd "$test_dir/sources" && sha256sum -- actionlint* coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant* true-usb-progress*) <(cd "$sources" && sha256sum -- *)
 	# With every archive there already, no download is said.
 	build "$root/again" >"$root/said"
 	if grep -q Downloading "$root/said"; then return 1; fi
-	[[ $(wc -l <"$root/asked") == 6 ]]
+	[[ $(wc -l <"$root/asked") == 7 ]]
 	for file in "$root/next"/*.deb; do
 		cmp "$file" "$root/again/${file##*/}"
 	done
@@ -1389,7 +1403,7 @@ EOF
 		stops "$sources/$file does not have the SHA-256 checksum that packages/sources.conf pins for $name: it is not used."
 		[[ $(<"$sources/$file") == 'another archive' ]]
 	done
-	[[ $(wc -l <"$root/asked") == 6 ]]
+	[[ $(wc -l <"$root/asked") == 7 ]]
 	# A download with another checksum is not kept at all, and neither is one that fails.
 	fresh
 	rm "$sources/tare-topbar-$topbar_stand_in.zip"
@@ -1400,7 +1414,7 @@ EOF
 	stops "Unable to download $file."
 	diff -u <(printf '%s\n' "actionlint-$actionlint_stand_in.tar.gz" "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" \
 		"tare-git-accounts-$accounts_stand_in.tar.xz" "tare-store-$store_stand_in.tar.xz" \
-		"tare-theme-$theme_stand_in.tar.gz" "tiling-assistant-$tiling_stand_in.zip") <(ls "$sources")
+		"tare-theme-$theme_stand_in.tar.gz" "tiling-assistant-$tiling_stand_in.zip" "true-usb-progress-$usb_stand_in.zip") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
 	file=$sources/tare-dock-$dock_stand_in.zip
 	fresh
@@ -1432,6 +1446,15 @@ EOF
 	pins "$sources" >"$root/tree/sources.conf"
 	stops 'The settings schema of tare-dock@tare-os does not compile.'
 	grep -Fq no-such-key "$root/err"
+	# An extension whose metadata.json names a schema that its zip does not have: only one with no settings goes without.
+	mkdir "$root/bare"
+	jq -n --arg uuid "$usb" --argjson version "$usb_stand_in" \
+		'{uuid: $uuid, version: $version, "settings-schema": "a.schema"}' >"$root/bare/metadata.json"
+	rm "$sources/true-usb-progress-$usb_stand_in.zip"
+	(cd "$root/bare" && python3 -m zipfile -c "$sources/true-usb-progress-$usb_stand_in.zip" metadata.json)
+	extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "The settings schema of $usb does not compile."
 	# And an archive that is no release of Tare Theme.
 	fresh
 	file=$sources/tare-theme-$theme_stand_in.tar.gz
@@ -1471,7 +1494,7 @@ test_packages_theme() {
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
 		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' 'actionlint/*' \
-		"extensions/$tiling/*" "extensions/$coverflow/"{'*',lib.js,effects/glitch_effect.glsl} \
+		"extensions/$tiling/*" "extensions/$usb/*" "extensions/$coverflow/"{'*',lib.js,effects/glitch_effect.glsl} \
 		"extensions/$coverflow/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
 		grep -Fxq -e "Files: $name" -e "       $name" "$root/copyright" || {
@@ -1619,10 +1642,11 @@ test_packages_settings_files() {
 	# The dock, the top bar, the theme, Git Accounts and actionlint come with it, also to a computer that had it before them, and each of
 	# them can be taken away again.
 	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts, actionlint' ]]
-	# Coverflow Alt-Tab's and Tiling Assistant's, all in the folder that a new account's home is copied from.
+	# Coverflow Alt-Tab's, Tiling Assistant's and True USB Write Progress's, which has no schema, all in the folder that a new account's home is copied from.
 	for name in "$coverflow/coverflow-alt-tab" "$tiling/tiling-assistant"; do
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
 	done
+	skel_files+=("$skel_extensions/$usb/"{LICENSE,extension.js,metadata.json})
 	plain=(etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]}")
 	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-png-catalog-icons ./etc/dconf/db/tare.d/10-numlock \
 		./etc/dconf/db/tare.d/20-power ./etc/dconf/db/tare.d/30-extensions ./etc/dconf/db/tare.d/40-look \
@@ -1634,7 +1658,7 @@ test_packages_settings_files() {
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
 		./usr/share/tare/dconf/40-look ./usr/share/tare/grub/grub-mkconfig_lib ./usr/share/tare/install.sh \
 		./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
-	# Two plain files in /etc, and the two extensions'; every other entry there is a link into /usr/share/tare that resolves.
+	# Two plain files in /etc, and the three extensions'; every other entry there is a link into /usr/share/tare that resolves.
 	diff -u <(printf '%s\n' "${plain[@]}") \
 		<(cd "$fs" && find etc -type f | LC_ALL=C sort)
 	diff -u <(printf '/%s\n' "${plain[@]}") \
@@ -1665,8 +1689,8 @@ test_packages_settings_files() {
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on, no suspend while plugged in and the yellow accent, for every user and at the login screen; the screen not
-	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the top
-	# bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E and Super+R.
+	# blank by itself; the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, its windows in a loop, and True USB Write Progress
+	# switched on; the top bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E and Super+R.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
@@ -1675,7 +1699,7 @@ test_packages_settings_files() {
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'" '' \
 		'[org/gnome/desktop/interface]' "accent-color='yellow'") \
 		<(tail -n +2 "$fs/usr/share/gdm/dconf/95-tare")
-	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow']" '' \
+	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow', '$usb']" '' \
 		'[org/gnome/shell/extensions/coverflowalttab]' "switcher-looping-method='Carousel'" '' \
 		'[org/gnome/shell/extensions/tare-topbar]' 'background-opacity=100' 'match-background=true') \
 		<(tail -n +2 "$fs/usr/share/tare/dconf/30-extensions")
@@ -1698,13 +1722,14 @@ binding='<Super>r'
 [org/gnome/desktop/interface]
 accent-color='yellow'
 EOF
-	# The last two are as their projects' zips have them, with their schemas compiled, for GNOME reads no other.
+	# The last three are as their projects' zips have them, with their schemas compiled, for GNOME reads no other.
 	for name in tiling-assistant coverflow-alt-tab; do
 		[[ $name == tiling-assistant ]] && uuid=$tiling || uuid=$coverflow
 		unzip -p "$test_dir/sources/$name"-*.zip metadata.json | cmp - "$fs/$skel_extensions/$uuid/metadata.json"
 		[[ $(GSETTINGS_BACKEND=memory gsettings --schemadir "$fs/$skel_extensions/$uuid/schemas" get \
 			"org.gnome.shell.extensions.$name" active-preset) == "'default'" ]]
 	done
+	unzip -p "$test_dir/sources/true-usb-progress"-*.zip metadata.json | cmp - "$fs/$skel_extensions/$usb/metadata.json"
 	# The other two are the ones the packages have, each in the folder of its name.
 	for name in dock topbar; do
 		package_files "gnome-shell-extension-tare-$name" |
@@ -2737,11 +2762,11 @@ EOF
 }
 
 # The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme,
-# the store and Git Accounts, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
-# extensions.gnome.org alone, with that of the zip, the one archive it downloads, and only for a newer pin. Its check,
+# the store and Git Accounts, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab and True USB Write Progress, which are on
+# extensions.gnome.org, with that of the zip, the only archives it downloads, and only for a newer pin. Its check,
 # which a release's pull request has to pass, downloads none and stops at an older pin. A release that either cannot
 # take leaves the file as it was. GitHub is a curl of the test's, which answers for each project with the file of its
-# name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there. It answers in a file alone,
+# name in web, and so is extensions.gnome.org, with coverflow.json, coverflow.zip and usb.json there. It answers in a file alone,
 # with -o: of an answer taken from its output, a connection that drops would leave the first part before the next try.
 # packages/debian-testing.sh: the packages built in a folder of Debian testing, with a stand-in for mmdebstrap that
 # keeps what it was given and makes one package where the real one would bring them out.
@@ -2815,7 +2840,7 @@ STAND_IN
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
 	local new_dock new_topbar new_tiling new_coverflow new_theme other
-	local info="https://extensions.gnome.org/extension-info/?uuid=$coverflow" zip="https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/97/?format=zip"
+	local info="https://extensions.gnome.org/extension-info/?uuid=" zip="https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/97/?format=zip"
 	mkdir -p "$root/bin" "$root/web"
 	cat >"$root/bin/curl" <<'EOF'
 #!/bin/sh
@@ -2824,6 +2849,7 @@ for address; do
 	[ "$address" != @- ] || cat >"$MOCK/header"
 done
 case $address in
+https://extensions.gnome.org/extension-info/*true-usb*) file=usb.json ;;
 https://extensions.gnome.org/extension-info/*) file=coverflow.json ;;
 https://extensions.gnome.org/*'?format=zip') file=coverflow.zip ;;
 *)
@@ -2871,7 +2897,8 @@ EOF
 	coverflow_release 51 97
 	echo 'the zip of 97' >"$root/web/coverflow.zip"
 	new_coverflow=$(checksum "$root/web/coverflow.zip")
-	# The store is its latest release too, and so are Git Accounts and actionlint, in every case below.
+	# The store is its latest release too, and so are True USB Write Progress, Git Accounts and actionlint, in every case below.
+	jq -n --argjson version "$usb_stand_in" '{shell_version_map: {"51": {version: $version}}}' >"$root/web/usb.json"
 	release tare-store "v$store_stand_in" "tare-store-$store_stand_in.tar.xz" "$store_sha256"
 	release tare-git-accounts "v$accounts_stand_in" "tare-git-accounts-$accounts_stand_in.tar.xz" "$git_accounts_sha256"
 	release actionlint "v$actionlint_stand_in" "actionlint_${actionlint_stand_in}_linux_amd64.tar.gz" "$actionlint_sha256"
@@ -2887,7 +2914,7 @@ EOF
 	# It asks of each, once, downloads nothing, and without a token it sends no header from its input.
 	diff -u <(
 		printf "$api/%s/releases/latest\n" tare-OS/tare-dock tare-OS/tare-topbar ubuntu/Tiling-Assistant
-		echo "$info"
+		printf "$info%s\n" "$coverflow" "$usb"
 		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store tare-OS/tare-git-accounts rhysd/actionlint
 	) <(sed 's/.* //' "$root/asked")
 	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
@@ -2900,7 +2927,8 @@ EOF
 	[[ ! -s $root/err ]]
 	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
 		topbar_version=9.2.1 "topbar_sha256=$new_topbar" tiling_version=95 "tiling_sha256=$new_tiling" \
-		shell_version=51 coverflow_version=97 "coverflow_sha256=$new_coverflow" theme_version=9.4.0 "theme_sha256=$new_theme" \
+		shell_version=51 coverflow_version=97 "coverflow_sha256=$new_coverflow" \
+		"usb_version=$usb_stand_in" "usb_sha256=$usb_sha256" theme_version=9.4.0 "theme_sha256=$new_theme" \
 		"store_version=$store_stand_in" "store_sha256=$store_sha256" \
 		"git_accounts_version=$accounts_stand_in" "git_accounts_sha256=$git_accounts_sha256" \
 		"actionlint_version=$actionlint_stand_in" "actionlint_sha256=$actionlint_sha256") "$conf"
