@@ -887,9 +887,9 @@ EOF
 	chmod +x "$1/update-alternatives"
 }
 
-# boot_stand_ins DIR: plymouth-set-default-theme and update-initramfs for PATH, in DIR, as far as Tare's scripts can
-# tell them from the real ones. They keep in DIR.state what a test looks at: log, each call that changes something on
-# a line; theme, the one that is chosen, or nothing; and fail, the one thing that is to go wrong.
+# boot_stand_ins DIR: plymouth-set-default-theme, update-initramfs and fc-cache for PATH, in DIR, as far as Tare's
+# scripts can tell them from the real ones. They keep in DIR.state what a test looks at: log, each call that changes
+# something on a line; theme, the one that is chosen, or nothing; and fail, the one thing that is to go wrong.
 boot_stand_ins() {
 	mkdir -p "$1.state"
 	: >"$1.state/log"
@@ -933,7 +933,13 @@ state=${0%/*}.state
 echo "update-initramfs${*:+ $*}" >>"$state/log"
 [ "$(cat "$state/fail")" != initramfs ]
 EOF
-	chmod +x "$1/plymouth-set-default-theme" "$1/update-initramfs"
+	cat >"$1/fc-cache" <<'EOF'
+#!/bin/sh
+state=${0%/*}.state
+echo "fc-cache $*" >>"$state/log"
+[ "$(cat "$state/fail")" != cache ]
+EOF
+	chmod +x "$1/plymouth-set-default-theme" "$1/update-initramfs" "$1/fc-cache"
 }
 
 # Tare's look before anybody logs in and on a new desktop: the logos and emblems in Debian's places, the boot screen
@@ -1065,6 +1071,59 @@ test_packages_branding() {
 	[[ $(ls "$files/usr/share/plymouth/themes") == $'bgrt\nceratopsian' && -z $(calls) ]]
 	if boot_theme 2>"$root/err"; then return 1; fi
 	[[ $(<"$root/err") == 'boot-theme: usage: boot-theme make|remove' ]]
+
+	# The boot screen's font in the initramfs: a hook that initramfs-tools runs for each one it builds, after
+	# Plymouth's own, which it names. The theme writes in Cantarell, and Debian's hook has that font there for its own
+	# themes alone: without it Plymouth draws a box for each letter of "Installing Updates...".
+	local hook=$files/usr/share/initramfs-tools/hooks/tare-boot-fonts system=$root/system initramfs=$root/initramfs
+	local font=/usr/share/fonts/opentype/cantarell/Cantarell-VF.otf boxes='so the boot screen shows its text as boxes.'
+	# boot_fonts ARGUMENT...: the hook, as mkinitramfs runs it for the initramfs whose files are in $initramfs.
+	boot_fonts() {
+		DPKG_ROOT=$system DESTDIR=$initramfs PATH=$tools "$hook" "$@" 2>"$root/err"
+	}
+	# in_initramfs THEME: a new initramfs, as Plymouth's hook leaves it with that theme in use.
+	in_initramfs() {
+		rm -rf "$initramfs"
+		mkdir -p "$initramfs/usr/share/plymouth/themes/$1"
+		touch "$initramfs/usr/share/plymouth/themes/$1/$1.plymouth"
+	}
+	[[ -x $hook ]]
+	[[ $(boot_fonts prereqs) == plymouth && -z $(calls) ]]
+	[[ $(grep 'Font=' "$files/usr/share/tare/tare.plymouth.in") == $'Font=Cantarell 12\nTitleFont=Cantarell Light 30' ]]
+	# With Tare's theme in the initramfs, the font is there too, where the system has it, and fontconfig knows.
+	mkdir -p "$system${font%/*}"
+	echo Cantarell >"$system$font"
+	in_initramfs tare
+	boot_fonts
+	cmp "$initramfs$font" "$system$font"
+	[[ $(calls) == "fc-cache -s -y $initramfs" && ! -s $root/err ]]
+	# Another theme in use, or an initramfs without Plymouth: nothing is added to it.
+	in_initramfs bgrt
+	boot_fonts
+	[[ ! -e $initramfs/usr/share/fonts && -z $(calls) && ! -s $root/err ]]
+	rm -rf "$initramfs"
+	mkdir "$initramfs"
+	boot_fonts
+	[[ -z $(ls "$initramfs") && -z $(calls) && ! -s $root/err ]]
+	# Whatever goes wrong is said in a line and the hook ends with 0: mkinitramfs builds nothing when a hook fails,
+	# and the computer needs its initramfs more than a font.
+	in_initramfs tare
+	echo cache >"$state/fail"
+	boot_fonts
+	cmp "$initramfs$font" "$system$font"
+	[[ $(calls) == "fc-cache -s -y $initramfs" ]]
+	[[ $(<"$root/err") == 'tare-boot-fonts: fc-cache failed, so the boot screen may not find its font.' ]]
+	: >"$state/fail"
+	in_initramfs tare
+	mkdir -p "$initramfs/usr/share/fonts"
+	touch "$initramfs/usr/share/fonts/opentype"
+	boot_fonts
+	[[ -z $(calls) && $(<"$root/err") == *$'\n'"tare-boot-fonts: Cantarell could not be copied, $boxes" ]]
+	in_initramfs tare
+	rm -r "$system/usr/share/fonts"
+	boot_fonts
+	[[ ! -e $initramfs/usr/share/fonts && -z $(calls) ]]
+	[[ $(<"$root/err") == "tare-boot-fonts: Cantarell is not installed, $boxes" ]]
 
 	# The package, in a folder without Plymouth or desktop-base, as a container or the image's build: it is set up,
 	# and no boot screen is made. dpkg there does not have the packages it depends on.

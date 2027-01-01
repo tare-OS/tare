@@ -25,7 +25,7 @@
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
 # The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot screen,
-# also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log
+# also in an initramfs, with its font, that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log
 # with its last step done, Debian's sources in apt's current format, VS Code's, Claude's and Firefox's catalogues for
 # Tare Store, the desktop's settings as the first account gets them, the country's formats where the language is another
 # country's (English in Portugal), and no word of a package's script that a part of it failed, in the installer's log or
@@ -826,7 +826,7 @@ keep_list() {
 # same, so the line is all there is to see. And the installer's own line on a part of its post-base-installer.d that
 # failed, which it goes on from: one of them finds the firmware and the microcode. Its like on apt-setup's part for
 # Debian's mirror is in every install without a network, and is no fault.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: (Tare.s packages|grub-name failed|the computer.s own certificate could not be made)|The language.s packages are not installed: tasksel|dpkg: error processing package (gnome-shell-extension-)?tare-|/usr/lib/post-base-installer\.d/[^ ]+ returned error code'
+readonly script_errors='(grub-name|boot-theme|tare-boot-fonts|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: (Tare.s packages|grub-name failed|the computer.s own certificate could not be made)|The language.s packages are not installed: tasksel|dpkg: error processing package (gnome-shell-extension-)?tare-|/usr/lib/post-base-installer\.d/[^ ]+ returned error code'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -863,6 +863,12 @@ installed_checks() {
 	check 'the boot screen in the initramfs' \
 		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth' \
 		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep plymouth/themes/; ls -l /boot'
+	# And the font it writes in, which only Tare's own hook puts there (tare-boot-fonts): without it the screen that
+	# shows while updates are installed has a box for each letter.
+	# shellcheck disable=SC2016
+	check "the boot screen's font in the initramfs" \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -q "^usr/share/fonts/opentype/cantarell/."' \
+		'lsinitramfs "/boot/initrd.img-$(uname -r)" | grep usr/share/fonts/'
 	# shellcheck disable=SC2016
 	check "the initramfs's switch" \
 		'grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]' \

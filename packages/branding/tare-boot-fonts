@@ -1,0 +1,43 @@
+#!/bin/sh
+# Tare: the boot screen's font, in the initramfs. initramfs-tools runs this hook for each initramfs it builds, after
+# Plymouth's own, with that initramfs's files in DESTDIR.
+#
+# Tare's theme writes in Cantarell, as Plymouth's spinner does. Debian's hook has that font in the initramfs for its
+# own themes alone, spinner and bgrt, which it knows by their names. For any other theme the only fonts there are
+# behind two links, /usr/share/fonts/Plymouth.ttf and Plymouth-monospace.ttf, which the system itself does not have.
+# Plymouth looks for its fonts in the initramfs, and draws its first text when it has moved to the system, where
+# updates are installed: the file it found is not there, and it draws a box for each letter of "Installing
+# Updates...". With Cantarell in the initramfs, in the folder where the system has it too, it finds a file that it
+# can still open.
+#
+# Usage: tare-boot-fonts [prereqs]
+# It does nothing where Tare's theme is not in the initramfs, which is where Plymouth's hook puts the one in use. And
+# it always ends with 0: mkinitramfs builds nothing when a hook fails, and the computer needs its initramfs more
+# than a font.
+# The system's files are under DPKG_ROOT, which is empty on a real system; the commands are those of PATH.
+
+if [ "${1-}" = prereqs ]; then
+	echo plymouth
+	exit 0
+fi
+
+readonly root="${DPKG_ROOT:-}"
+readonly fonts=/usr/share/fonts/opentype/cantarell
+readonly boxes='so the boot screen shows its text as boxes.'
+
+say() {
+	echo "tare-boot-fonts: $1" >&2
+}
+
+[ -e "$DESTDIR/usr/share/plymouth/themes/tare/tare.plymouth" ] || exit 0
+if [ ! -d "$root$fonts" ]; then
+	say "Cantarell is not installed, $boxes"
+	exit 0
+fi
+if ! { mkdir -p "$DESTDIR${fonts%/*}" && cp -Rp "$root$fonts" "$DESTDIR${fonts%/*}/"; }; then
+	say "Cantarell could not be copied, $boxes"
+	exit 0
+fi
+# Plymouth's hook made fontconfig's cache before the font was there.
+fc-cache -s -y "$DESTDIR" >/dev/null 2>&1 || say 'fc-cache failed, so the boot screen may not find its font.'
+exit 0

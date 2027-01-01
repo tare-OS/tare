@@ -1,4 +1,6 @@
 # Written by Tare (boot-theme): Plymouth's spinner with Tare's mark.
+# Its text is in Cantarell, which Tare's own hook has in the initramfs (tare-boot-fonts): Debian's has it there for
+# its own themes alone.
 [Plymouth Theme]
 Name=Tare
 Description=Plymouth's spinner with Tare's mark

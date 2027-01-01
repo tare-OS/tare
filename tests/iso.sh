@@ -3392,17 +3392,18 @@ test_debian_trial() {
 	[[ $(<"$out/bios-setup.log") == "the setup's log" && -s $out/bios-first-boot.ppm && ! -e $out/bios-install.ppm ]]
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
 	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, also in
-	# the initramfs, whose switch is on again, the settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
+	# the initramfs, with its font, whose switch is on again, the settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
 	# library, all twelve packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
-	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 9 '^guest \. /etc/os-release && \[') <<'EOF'
+	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 10 '^guest \. /etc/os-release && \[') <<'EOF'
 guest . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]
 guest [ -z "$(dpkg --audit)" ]
 guest [ "$(readlink -f /usr/share/images/vendor-logos)" = /usr/share/tare/logos ]
 guest grep -q "^menuentry 'Tare GNU/Linux'" /boot/grub/grub.cfg
 guest [ "$(plymouth-set-default-theme)" = tare ]
 guest lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth
+guest lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -q "^usr/share/fonts/opentype/cantarell/."
 guest grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]
 guest [ "$(dpkg-query -W -f='${Version}' firmware-carl9170 2>/dev/null)" = '1.9.9-690-0.3' ]
 guest [ "$(dpkg-query -W -f='${Status}' tare-desktop-settings)" = 'install ok installed' ]
@@ -3417,7 +3418,7 @@ EOF
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
-	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |.*' /var/log/apt/term.log\$" "$root/log"
+	grep -q "^guest \[ -s /var/log/apt/term.log \] && ! grep -Eq '(grub-name|boot-theme|tare-boot-fonts|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |.*' /var/log/apt/term.log\$" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" "$root/log"
 	grep -Fqx "guest [ \"\$(runuser -u tare -- gsettings get org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" "$root/log"
 	# The dock and the top bar, each from its package, and Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, of which the first account has its own copies, are
@@ -3448,8 +3449,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 31 && $(grep -c '^\$ ' "$out/bios-checks.log") == 61 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 61 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 32 && $(grep -c '^\$ ' "$out/bios-checks.log") == 63 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 63 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
@@ -3634,7 +3635,7 @@ test_debian_trial_uefi() {
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 36 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 37 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -3752,7 +3753,7 @@ test_debian_trial_checks() {
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 31 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 32 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
@@ -3792,6 +3793,7 @@ test_debian_trial_log() {
 	for name in "tare-release: grub-name failed, so GRUB keeps the name it had in the firmware." \
 		"tare-branding: Tare's boot screen could not be made" 'desktop-settings: not done: dock' \
 		'boot-theme: update-initramfs failed, so the computer starts with the boot screen it had.' \
+		'tare-boot-fonts: Cantarell is not installed, so the boot screen shows its text as boxes.' \
 		'tare-desktop-settings: the settings of this computer could not be made' \
 		"tare-sources: not all of Tare's package sources could be brought up to date" \
 		"debian-late: Tare's packages did not install: tare-release" \
