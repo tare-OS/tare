@@ -111,14 +111,31 @@ pkg_candidate() {
 	apt-cache policy "$1" 2>/dev/null | awk '$1 == "Candidate:" {print $2}'
 }
 
+# apt_without PACKAGE...: what apt is told to leave out of an install of those packages, in without. With Boxes comes
+# libvirt, which recommends its storage drivers, and two of them bring lvm2 and open-iscsi, which Boxes does not use:
+# it keeps its machines as files. They are the tools of disks that most computers do not have, and lvm2 is the
+# installer's to add, where the disks use it (computer_packages in build-system-image.sh). apt leaves out a package
+# that is named with a - at its end, and removes it where it is installed: so a driver that someone installed is not
+# named, and stays. Nor is one that apt does not know by name any more, as after Debian renames it: apt installs
+# nothing of a run that names such a package.
+apt_without() {
+	local package
+	without=()
+	[[ " $* " == *' gnome-boxes '* ]] || return 0
+	for package in "${boxes_without[@]}"; do
+		pkg_installed "$package" || [[ -z $(pkg_candidate "$package") ]] || without+=("$package-")
+	done
+}
+
 apt_install() {
-	local package missing=()
+	local package missing=() without
 	for package; do
 		pkg_installed "$package" || missing+=("$package")
 	done
 	((${#missing[@]})) || return 0
 	info "Installing ${missing[*]}..."
-	apt_get install -y "${missing[@]}"
+	apt_without "${missing[@]}"
+	apt_get install -y "${missing[@]}" "${without[@]}"
 }
 
 # apt_install_optional PACKAGE...: the tools the system works without. Debian takes a package out of testing while
@@ -126,9 +143,9 @@ apt_install() {
 # installed only where apt has a version of it. The others are left out, each with a notice, and left_out names
 # them for the step's own message. The image is built from the same list (optional_packages in build-debian-iso.sh),
 # and has a maker's release or Debian's package from elsewhere where testing has none: apt then has a version, from
-# the image.
+# the image. Boxes has neither: the image is built without it while testing does not have it.
 apt_install_optional() {
-	local package candidate there=()
+	local package candidate how there=()
 	left_out=()
 	for package; do
 		candidate=$(pkg_candidate "$package")
@@ -136,7 +153,10 @@ apt_install_optional() {
 			there+=("$package")
 		else
 			left_out+=("$package")
-			notice "Debian testing does not have $package now: it is left out. Once it is back, sudo apt install $package adds it"
+			# Boxes comes back with the setup, which leaves the two drivers out: apt alone would bring them.
+			how="sudo apt install $package"
+			[[ $package != gnome-boxes ]] || how='sudo bash /usr/share/tare/install.sh'
+			notice "Debian testing does not have $package now: it is left out. Once it is back, $how adds it"
 		fi
 	done
 	((! ${#there[@]})) || apt_install "${there[@]}"
@@ -189,10 +209,11 @@ language_pack() {
 }
 
 # ---------- All the packages, in one run ----------
-# What the steps install with apt, each step's own. The tools and the scanner are the ones the system works without
-# (apt_install_optional).
+# What the steps install with apt, each step's own. The tools, Boxes and the scanner are the ones the system works
+# without (apt_install_optional). Of what Boxes recommends, two packages are left out (apt_without).
 readonly system_packages=(git gh make gnome-shell-extension-manager)
-readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch)
+readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes)
+readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)
 readonly office_packages=(libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome)
 readonly office_tools=(simple-scan)
 readonly store_packages=(tare-store flatpak libjxl-tools)
@@ -206,7 +227,7 @@ readonly store_packages=(tare-store flatpak libjxl-tools)
 # When apt cannot make the run, it installs nothing of it. Each step then installs its own, and the one with the
 # package that apt cannot install fails alone.
 install_ahead() {
-	local package candidate pack missing=() options=()
+	local package candidate pack missing=() options=() without
 	for package in "${system_packages[@]}" "${office_packages[@]}" "${store_packages[@]}"; do
 		pkg_installed "$package" || missing+=("$package")
 	done
@@ -228,18 +249,20 @@ install_ahead() {
 	fi
 	((${#missing[@]})) || return 0
 	info "Installing ${missing[*]}..."
-	apt_get install -y "${options[@]}" "${missing[@]}" ||
+	apt_without "${missing[@]}"
+	apt_get install -y "${options[@]}" "${missing[@]}" "${without[@]}" ||
 		notice 'apt could not install them in one run: each step installs its own'
 }
 
 # ---------- Step 1: system packages ----------
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
-# prompt that the shell's settings in tare-desktop-settings start, and Extension Manager, which opens the settings of
-# Tare's dock and top bar. Those two and Tare Theme are packages of Tare's own, which debian-late.sh installs.
+# prompt that the shell's settings in tare-desktop-settings start, Extension Manager, which opens the settings of
+# Tare's dock and top bar, and Boxes, GNOME's app for virtual machines. The dock, the top bar and Tare Theme are
+# packages of Tare's own, which debian-late.sh installs.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
-# The tools are installed where Debian testing has them (apt_install_optional): the shell's settings start Starship,
-# and name fastfetch neofetch, only where each is installed.
+# The tools and Boxes are installed where Debian testing has them (apt_install_optional): the shell's settings start
+# Starship, and name fastfetch neofetch, only where each is installed.
 step_packages() {
 	local left_out bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
@@ -280,7 +303,7 @@ Pin-Priority: 100'
 	apt_install "${system_packages[@]}"
 	apt_install_optional "${system_tools[@]}"
 	((! bad)) || fail 'A package repository could not be added'
-	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager${left_out[*]:+, except ${left_out[*]}}"
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 2: Firefox ----------

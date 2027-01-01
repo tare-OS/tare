@@ -1869,8 +1869,12 @@ apt-get | apt-cache)
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# The tools the setup can do without. Of one that it does not know, apt says nothing.
 	'policy jq' | 'policy ripgrep' | 'policy shellcheck' | 'policy shfmt' | 'policy starship' | 'policy rustup' | \
-		'policy fastfetch' | 'policy simple-scan')
+		'policy fastfetch' | 'policy simple-scan' | 'policy gnome-boxes')
 		[[ " ${MOCK_GONE:-} " == *" ${!#} "* ]] || printf '%s\n' "${!#}:" '  Installed: (none)' '  Candidate: 1.0-1'
+		;;
+	# The two packages that are left out with Boxes: apt knows each by its name, with no version to install here.
+	'policy libvirt-daemon-driver-storage-'*)
+		[[ " ${MOCK_GONE:-} " == *" ${!#} "* ]] || printf '%s\n' "${!#}:" '  Installed: (none)' '  Candidate: (none)'
 		;;
 	# Its progress on the status descriptor it is given.
 	# A package that is there already is not downloaded again.
@@ -2115,12 +2119,12 @@ test_debian_iso() {
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 malcontent linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 malcontent linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi- task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
 		'Pin-Priority: 500' '' 'Package: fonts-noto-cjk-extra fonts-noto-extra fonts-noto-ui-extra /^gimp-help-/ /^libreoffice-help-/' \
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
@@ -2401,11 +2405,20 @@ test_debian_iso_packages() {
 test_debian_iso_tools() {
 	local root="$test_dir/debian-iso-tools" iso build out kernel subtitle output name deb version
 	iso_stand_ins
+	# The setup installs the same nine where apt has them (install.sh), and both leave the same two packages out with
+	# Boxes.
+	diff -u <(sed -n 's/^readonly \(system\|office\)_tools=(\(.*\))$/\2/p' installers/install.sh | xargs -n 1 | LC_ALL=C sort) \
+		<(sed -n 's/^readonly optional_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh | xargs -n 1 | LC_ALL=C sort)
+	[[ $(sed -n 's/^readonly optional_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh | wc -w) == 9 ]]
+	for name in installers/install.sh installers/build-debian-iso.sh; do
+		[[ $(grep -c '^readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)$' "$name") == 1 ]]
+	done
 	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
 	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
 	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
-	# each as a package of Debian's name. rustup has no such release and is left out. The build names each as it
-	# finds out and again at its end, asks apt for the other packages alone, and writes the image.
+	# each as a package of Debian's name. rustup has no such release and is left out. So is Boxes, the fourth here,
+	# which has no stand-in at all, and with it apt is told nothing of the two packages it would leave out. The build
+	# names each as it finds out and again at its end, asks apt for the other packages alone, and writes the image.
 	echo 'shfmt, the program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
 	mkdir -p "$root/starship/doc"
 	echo 'starship, the program' >"$root/starship/starship"
@@ -2424,17 +2437,18 @@ test_debian_iso_tools() {
 	maker_release mvdan/sh v3.15.0 shfmt_v3.15.0_linux_amd64
 	maker_release starship/starship v1.28.1 starship-x86_64-unknown-linux-musl.tar.gz
 	: >"$root/log"
-	MOCK_SIG=good MOCK_GONE='shfmt starship rustup' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
+	MOCK_SIG=good MOCK_GONE='shfmt starship rustup gnome-boxes' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
 	diff -u <(for _ in 1 2; do
 		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
 			shfmt "the image has its maker's release, 3.15.0, in its place." \
 			starship "the image has its maker's release, 1.28.1, in its place." \
-			rustup 'the image is built without it.'
+			rustup 'the image is built without it.' \
+			gnome-boxes 'the image is built without it.'
 	done) <(grep -F 'does not have' "$root/notices")
-	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 3) <(tail -n 3 "$root/notices")
+	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 4) <(tail -n 4 "$root/notices")
 	if grep -F 'is not for GNOME Shell' "$root/notices"; then return 1; fi
 	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck fastfetch simple-scan$' "$root/log"
-	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup)( |$)' "$root/log"; then return 1; fi
+	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup|gnome-boxes|libvirt-[a-z-]+)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
 	# Each of the two is a package of Debian's name, with the program in /usr/bin and nothing else of the release, in
 	# the pool, its list and md5sum.txt. Its version is below any that Debian gives: once Debian testing has the
@@ -2459,7 +2473,10 @@ test_debian_iso_tools() {
 	diff -u <(printf 'curl -fsS --proto =https --retry 3 --retry-all-errors -H Accept: application/vnd.github+json -o %s https://api.github.com/repos/%s/releases/latest\n' \
 		RELEASE mvdan/sh RELEASE starship/starship) <(grep '^curl ' "$root/log" | sed 's# -o [^ ]* # -o RELEASE #')
 	: >"$root/log"
-	MOCK_SIG=good MOCK_GONE=shfmt GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1
+	MOCK_SIG=good MOCK_GONE='shfmt libvirt-daemon-driver-storage-iscsi' GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1
+	# Of the two packages left out with Boxes, one that apt does not know by name any more is not named to it: apt
+	# gives nothing for a set that names a package it does not know, with the mark too.
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* simple-scan gnome-boxes libvirt-daemon-driver-storage-logical-$' "$root/log"
 	grep -Fqx 'curl header: Authorization: Bearer the-token' "$root/log"
 	[[ $(grep -c 'the-token' "$root/log") == 1 && $(grep -c '^curl .* -H @- ' "$root/log") == 1 ]]
 	# It stops, and writes no image, where the file is not the one GitHub gives the SHA-256 of, where the release's
@@ -2507,7 +2524,7 @@ test_debian_iso_tools() {
 	# what they depend on comes with the set.
 	diff -u <(printf 'apt-get -s -qq -y install FOLDER/%s\n' rustup_1.28.0-1_amd64.deb rustup_1.27.1-7_amd64.deb \
 		simple-scan_50.0-3_amd64.deb) <(grep '^apt-get -s -qq ' "$root/log" | sed 's# /[^ ]*/# FOLDER/#')
-	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb$' "$root/log"
+	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb gnome-boxes libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# They are in the pool where Debian's mirror has them, in its list and in md5sum.txt; the rustup that did not fit
 	# is nowhere on the image.
 	[[ $(<"$out/pool/main/r/rustup/rustup_1.27.1-7_amd64.deb") == 'package rustup_1.27.1-7_amd64.deb' ]]
@@ -3328,6 +3345,11 @@ if [[ -n $boot ]]; then
 				# The firmware the test had the installer find: in the pool's version, or in MOCK_FIRMWARE's.
 				*'${Version}'"' firmware-"*' = '*) [[ $command == *" = '${MOCK_FIRMWARE:-1.9.9-690-0.3}' ]" ]] || code=1 ;;
 				'{ dpkg-query -W firmware-'*) said="firmware-carl9170	${MOCK_FIRMWARE:-1.9.9-690-0.3}" ;;
+				# Boxes, where the image has it: installed without the two drivers, or with MOCK_NO_BOXES not at all.
+				*"= 'gnome-boxes install ok installed' ]") [[ -z ${MOCK_NO_BOXES:-} ]] || code=1 ;;
+				'{ dpkg-query -W -f='*' gnome-boxes '*)
+					[[ -z ${MOCK_NO_BOXES:-} ]] || said='dpkg-query: no packages found matching gnome-boxes'
+					;;
 				*'LANG="?pt_PT'*) [[ -z ${MOCK_LANG:-} ]] || code=1 ;;
 				*'cat /etc/default/locale'*) said=${MOCK_LANG:-LANG=pt_PT.UTF-8} ;;
 				*list-jobs*) said='gdm.service start running' ;;
@@ -3894,7 +3916,7 @@ test_debian_trial_secureboot() {
 }
 
 test_debian_trial_checks() {
-	local root="$test_dir/debian-trial-checks" iso run out base built output
+	local root="$test_dir/debian-trial-checks" iso run out base built output asked
 	trial_stand_ins
 	# It fails on a system that is not Tare's all through, with any firmware: everything is asked, and what is
 	# not as it should be is named together, each with what was found. Here that is the name, the logos, a line
@@ -3941,7 +3963,28 @@ test_debian_trial_checks() {
 	if grep -q '^guest .*firmware-' "$root/log"; then
 		return 1
 	fi
-	pass "Debian installer image, installed: a system that is not Tare's all through, and the computer's firmware"
+	# Boxes is asked for only where the image has it, in the pool's list or in the system's as one file: an image that
+	# was built while Debian testing did not have Boxes is without it, and that is no fault of the install. Where it is
+	# asked for, it has to be installed, and neither of the two storage drivers that the setup leaves out with it.
+	if grep -q '^guest .*gnome-boxes' "$root/log"; then return 1; fi
+	asked=$(grep -c '^== ' "$out/bios-checks.log")
+	echo 'gnome-boxes 50.2-1' >>"$iso/tare/pool"
+	: >"$root/log"
+	"${run[@]}" >/dev/null
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' gnome-boxes libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi 2>/dev/null | grep '"'"' install ok installed$'"'"')" = '"'"'gnome-boxes install ok installed'"'"' ]' "$root/log"
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == $((asked + 1)) ]]
+	grep -Fqx '== Boxes, without the two storage drivers' "$out/bios-checks.log"
+	echo 'bash 5.3-1' >"$iso/tare/pool"
+	echo 'gnome-boxes 50.2-1' >"$iso/tare/system.packages"
+	: >"$root/log"
+	"${run[@]}" >/dev/null
+	grep -q '^guest \[ .*gnome-boxes install ok installed' "$root/log"
+	if output=$("${run[@]:0:7}" MOCK_NO_BOXES=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *'Not as it should be: Boxes, without the two storage drivers (found: dpkg-query: no packages found matching gnome-boxes). Its screen is'* ]]; then
+		return 1
+	fi
+	pass "Debian installer image, installed: a system that is not Tare's all through, the computer's firmware, and Boxes"
 }
 
 test_debian_trial_log() {

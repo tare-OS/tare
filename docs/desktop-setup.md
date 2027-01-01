@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, and Extension Manager, to manage GNOME's extensions |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, Extension Manager, to manage GNOME's extensions, and [Boxes](#boxes), for virtual machines |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
@@ -18,7 +18,7 @@ It has five steps:
 
 What the first four steps install comes in one run of apt, in the first of them, once every repository is there. One run for each step took several times as long: each reads apt's lists anew and ends with its own round of what follows an install, such as the index of the manual. When apt cannot make that run, because of one package, it installs nothing of it, and each step installs its own: the step with that package then fails, and the others do not.
 
-The system works without eight of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eight, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Tare's image has them either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. rustup alone can still be missing from an image, when Debian has it nowhere.
+The system works without nine of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the nine, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Two can still be missing from an image: rustup, when Debian has it nowhere, and Boxes, when the image was built while testing did not have it.
 
 ## The dock, the top bar and the theme
 
@@ -87,6 +87,33 @@ sudo apt install docker-ce         # Docker's own engine, with its command-line 
 - **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
 
 To do without the repository, run `sudo tare-sources remove docker`. It removes the source, its key and `docker.pref`. Running the setup again puts them back.
+
+## Boxes
+
+[Boxes](https://apps.gnome.org/Boxes/) is GNOME's app for virtual machines. It is Debian's package, `gnome-boxes`, and what runs the machines comes with it:
+
+- **libvirt's daemons**, which run as root.
+- **A default virtual network**, libvirt's own.
+- **The `iptables` package.**
+
+Of what libvirt recommends, two packages are left out: its storage drivers for LVM and iSCSI, `libvirt-daemon-driver-storage-logical` and `libvirt-daemon-driver-storage-iscsi`. They bring `lvm2` and `open-iscsi`, the tools of disks that most computers do not have: the installer adds `lvm2` only where the disks use it. Boxes needs neither, since it keeps its machines as files in your home folder. To add the two:
+
+```sh
+sudo apt install libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi
+```
+
+The setup never removes one that is installed.
+
+To remove Boxes and what came with it:
+
+```sh
+sudo apt remove gnome-boxes
+sudo apt autoremove
+```
+
+To have it back, [run the setup again](#run-it-again). `sudo apt install gnome-boxes` alone also installs the two drivers, with `lvm2` and `open-iscsi`.
+
+A computer that was installed before Tare had Boxes gets it when you [run the setup again](#run-it-again), and not from an update.
 
 ## CUDA and NVIDIA's driver
 

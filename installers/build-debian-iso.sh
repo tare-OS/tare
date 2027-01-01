@@ -66,12 +66,17 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome
 	flatpak libjxl-tools gnome-shell-extension-manager
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
-# What the setup installs and the system works without: the terminal's tools and the scanner app. Debian takes a
-# package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
+# What the setup installs and the system works without: the terminal's tools, the scanner app and Boxes. Debian takes
+# a package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
 # out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
 # install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases), or
-# Debian a package of it elsewhere (debian_elsewhere).
-readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan)
+# Debian a package of it elsewhere (debian_elsewhere). Boxes has neither, and is only ever left out.
+readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes)
+# With Boxes comes libvirt, and two of the packages that recommends are left out of the pool, as the setup leaves them
+# out of the system (apt_without in install.sh, with the same two): its storage drivers for LVM and iSCSI, which bring
+# lvm2 and open-iscsi. apt leaves out a package that is named with a - at its end, and gives nothing for a set that
+# names one it does not know: so one that apt does not know by name any more is not named.
+readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)
 # Six of them have a maker who releases the program itself on GitHub, as one file or in an archive. Where Debian
 # testing does not have one of the six, the image gets the maker's latest release in its place, as a package of
 # Debian's name (maker_package, below), and the setup installs it as it would Debian's. Each line: the package, the
@@ -696,6 +701,11 @@ say_missing
 system_packages=('?priority(required)' '?priority(important)' '?priority(standard)' task-desktop task-gnome-desktop
 	task-english $gnome "${boot_packages[@]}" "${installer_packages[@]}" "${setup_packages[@]}" "${needed_packages[@]}"
 	"${optional[@]}")
+if [[ " ${optional[*]} " == *' gnome-boxes '* ]]; then
+	for package in "${boxes_without[@]}"; do
+		[[ -z $(LC_ALL=C apt-cache policy "$package" 2>/dev/null) ]] || system_packages+=("$package-")
+	done
+fi
 fetch_set "${system_packages[@]}"
 # The languages go in with the system's own set and not apart, so that apt gives them what that set already has
 # in place of another package that would do; the set above stays whole, whatever the two together leave out.

@@ -68,8 +68,13 @@ apt-cache)
 	# The tools the setup can do without: apt has each, but for the ones MOCK_GONE names, which Debian testing does
 	# not have. apt does not know those: it says nothing of them, and an install that names one stops.
 	policy:jq | policy:ripgrep | policy:shellcheck | policy:shfmt | policy:starship | policy:rustup | policy:fastfetch | \
-		policy:simple-scan)
+		policy:gnome-boxes | policy:simple-scan)
 		[[ " ${MOCK_GONE:-} " == *" $last "* ]] || echo '  Candidate: 1.0-1'
+		;;
+	# The two packages that are left out with Boxes: apt knows each by its name, also where it has no version of it,
+	# but for the ones MOCK_UNKNOWN names. Of those it says nothing.
+	policy:libvirt-daemon-driver-storage-*)
+		[[ " ${MOCK_UNKNOWN:-} " == *" $last "* ]] || echo '  Candidate: (none)'
 		;;
 	policy:*) echo '  Candidate: (none)' ;;
 	madison:firefox)
@@ -98,10 +103,20 @@ apt-get)
 		for package in ${MOCK_GONE:-}; do
 			[[ " $* " != *" $package "* ]] || exit 100
 		done
+		# Nor of one that names, with its mark, a package it does not know.
+		for package in ${MOCK_UNKNOWN:-}; do
+			[[ " $* " != *" $package- "* ]] || exit 100
+		done
 		packages=" $* "
 		for package in ${packages#* install }; do
 			case $package in
 			-*) continue ;;
+			# A name with apt's mark, a - at its end, is not to be installed: apt removes that package where it
+			# is installed.
+			*-)
+				sed -i "/^${package%-} /d" "$MOCK/state"
+				continue
+				;;
 			firefox) echo 'firefox 150.0~build1' ;;
 			*) echo "$package 1.0-1" ;;
 			esac >>"$MOCK/state"
@@ -207,7 +222,7 @@ test_setup() {
 	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
 	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
-		gnome-shell-extension-manager gnupg jq \
+		gnome-boxes gnome-shell-extension-manager gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
 		ripgrep rustup shellcheck shfmt simple-scan starship tare-store) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
@@ -282,13 +297,15 @@ EOF
 	# Two runs of apt install all of it: what adding a repository takes, and then, with the repositories there,
 	# what every step installs, at once. Each run reads apt's lists and ends with the triggers of what it installed,
 	# so one for each step and kind of package would be six. Mozilla's Firefox is in it, to take the place of
-	# Debian's, and the tools the system works without, which apt has here.
+	# Debian's, and the tools the system works without, which apt has here. Boxes is one of them, and apt is told to
+	# leave out the two of libvirt's storage drivers that it recommends and that bring lvm2 and open-iscsi: each is
+	# named with apt's mark, a - at its end.
 	[[ $(grep -c '^apt-get .* install ' "$root/log") == 2 ]]
 	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '1s/^.* install //p') == '-y ca-certificates curl gnupg' ]]
 	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2s/^.* install //p') == "-y --allow-downgrades git gh make \
 gnome-shell-extension-manager libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome tare-store \
-flatpak libjxl-tools jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan libreoffice-l10n-pt \
-firefox firefox-l10n-pt-pt" ]]
+flatpak libjxl-tools jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes simple-scan libreoffice-l10n-pt \
+firefox firefox-l10n-pt-pt libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-" ]]
 	grep -q '^apt-get .* purge -y firefox-esr$' "$root/log"
 
 	[[ ! -e $root/fs/usr/local/share/gnome-shell && $(ls "$root/fs/usr/share/icons") == Adwaita ]]
@@ -324,6 +341,8 @@ firefox firefox-l10n-pt-pt" ]]
 	: >"$root/log"
 	"${run[@]}" >/dev/null
 	[[ ! -e $root/packages && ! -e $root/addresses ]]
+	# With Boxes installed, apt is told nothing of the two drivers: its mark would remove one that was added since.
+	if grep -q 'libvirt-daemon-driver-storage' "$root/log"; then return 1; fi
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
 	if grep -q '^flatpak remote-add ' "$root/log"; then return 1; fi
 	grep -Fqx 'desktop-settings --strict' "$root/log"
@@ -406,7 +425,7 @@ test_setup_failures() {
 	diff -u <(printf ' [NOTICE] Debian testing does not have %s now: it is left out. Once it is back, sudo apt install %s adds it\n' \
 		starship starship simple-scan simple-scan) <(grep -F NOTICE <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch and Extension Manager, except starship' <<<"$output"
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes, except starship' <<<"$output"
 	grep -Fqx ' [  OK  ] LibreOffice Writer, Calc and Impress, and Document Scanner, except simple-scan' <<<"$output"
 	grep -Fqx shfmt "$root/packages"
 	grep -Fqx gnome-shell-extension-manager "$root/packages"
@@ -416,6 +435,33 @@ test_setup_failures() {
 	if grep -Eq 'NOTICE|except' <<<"$output"; then return 1; fi
 	grep -Fqx starship "$root/packages"
 	grep -Fqx simple-scan "$root/packages"
+	# Boxes is one of them. Where Debian testing does not have it, apt is not told of the two drivers either.
+	rm -r "$root"
+	setup_system "$root"
+	output=$(MOCK_GONE=gnome-boxes "${run[@]}" 2>&1)
+	# What adds it later is the setup, and not apt alone, which would bring the two drivers with it.
+	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] Debian testing does not have gnome-boxes now: it is left out. Once it is back, sudo bash /usr/share/tare/install.sh adds it' ]]
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes, except gnome-boxes' <<<"$output"
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
+	grep -Fqx fastfetch "$root/packages"
+	if grep -Fqx gnome-boxes "$root/packages" || grep -q 'libvirt-daemon-driver-storage' "$root/log"; then return 1; fi
+	# One of the two drivers that someone installed stays: apt's mark would remove it, so the setup does not name it.
+	rm -r "$root"
+	setup_system "$root"
+	echo 'libvirt-daemon-driver-storage-logical 1.0-1' >>"$root/state"
+	"${run[@]}" >/dev/null
+	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2p') == *' gnome-boxes '*' firefox-l10n-pt-pt libvirt-daemon-driver-storage-iscsi-' ]]
+	grep -q '^libvirt-daemon-driver-storage-logical ' "$root/state"
+	if grep -q '^libvirt-daemon-driver-storage-iscsi ' "$root/state"; then return 1; fi
+	# A driver that apt does not know by name any more, as after Debian renames it, is not named to apt: apt installs
+	# nothing of a run that names a package it does not know, with the mark too.
+	rm -r "$root"
+	setup_system "$root"
+	output=$(MOCK_UNKNOWN=libvirt-daemon-driver-storage-iscsi "${run[@]}" 2>&1)
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
+	if grep -q NOTICE <<<"$output"; then return 1; fi
+	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2p') == *' firefox-l10n-pt-pt libvirt-daemon-driver-storage-logical-' ]]
+	grep -Fqx gnome-boxes "$root/packages"
 	# A package that apt cannot install fails its own step alone. The one run for all the steps names it, so apt
 	# installs nothing of that run, and the setup says so: each step then installs its own, and all but that
 	# package is there.
@@ -425,10 +471,12 @@ test_setup_failures() {
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: LibreOffice' ]]
 	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] apt could not install them in one run: each step installs its own' ]]
 	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
-		gnome-shell-extension-manager gnupg jq \
+		gnome-boxes gnome-shell-extension-manager gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
 		ripgrep rustup shellcheck shfmt starship tare-store) <(LC_ALL=C sort "$root/packages")
 	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
+	# The first step's own run leaves the two drivers out as the one run does.
+	grep -q '^apt-get .* install -y jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# A part of the desktop's settings that the package's script could not make fails the last step: the script names
 	# the part, and the setup the step.
 	if output=$(MOCK_SETTINGS_FAIL=1 "${run[@]}" 2>&1); then return 1; fi

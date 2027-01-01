@@ -183,6 +183,11 @@ fi
 firmware_file='' firmware_name='' firmware_version=''
 xorriso -osirrox on -indev "$iso" -extract /tare/pool "$work/pool" >/dev/null 2>&1 || true
 xorriso -osirrox on -indev "$iso" -extract /firmware/Contents-firmware "$work/Contents-firmware" >/dev/null 2>&1 || true
+# Whether the image has Boxes, in its pool or, where it has the system as one file, in that: the image is built without
+# Boxes while Debian testing does not have it, and the new system is then asked nothing of it.
+xorriso -osirrox on -indev "$iso" -extract /tare/system.packages "$work/system.packages" >/dev/null 2>&1 || true
+boxes_on_image=0
+! grep -qs '^gnome-boxes ' "$work/pool" "$work/system.packages" || boxes_on_image=1
 if [[ -s $work/pool && -s $work/Contents-firmware ]]; then
 	# The pool's list is a name and a version a line; the installer's has a line for each file of its firmware, with
 	# the file of the package it is in. A package's file is NAME_VERSION_ARCHITECTURE.deb.
@@ -832,6 +837,7 @@ readonly script_errors='(grub-name|boot-theme|tare-boot-fonts|tare-release|tare-
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
+	local boxes='gnome-boxes libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi'
 	local downloads='Get:[0-9]+ https?://'
 	local setting='GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop' place=/usr/share/backgrounds/tare/
 	# Each file that the three picture settings name, read as the first account by GNOME's image library, which
@@ -903,6 +909,12 @@ installed_checks() {
 	check "Tare's packages" \
 		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"${tare_packages[*]}"' | grep -c '\'' install ok installed$'\'')" = '"${#tare_packages[@]}"' ]' \
 		'dpkg-query -W -f='\''${Package} ${Version} ${Status}\n'\'' '"${tare_packages[*]}"
+	# Boxes, where the image has it: installed, and without the two of libvirt's storage drivers that the setup leaves
+	# out with it, which would bring lvm2 and open-iscsi (apt_without in install.sh).
+	# shellcheck disable=SC2016
+	((! boxes_on_image)) || check 'Boxes, without the two storage drivers' \
+		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"$boxes"' 2>/dev/null | grep '\'' install ok installed$'\'')" = '\''gnome-boxes install ok installed'\'' ]' \
+		'dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"$boxes"
 	# The setup: its last step is the desktop's settings, the fifth of five, it ended well, and the script of
 	# tare-desktop-settings, which that step runs, named no part that it could not make.
 	check "the setup's log" \

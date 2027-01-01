@@ -247,6 +247,7 @@ The test asks the new system whether it is Tare's:
 - Its name, the logos, GRUB's menu and the boot screen.
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
 - Tare's twelve packages, all set up, with none half installed.
+- Boxes, where the image has it: installed, and without [the two storage drivers](desktop-setup.md#boxes) that the setup leaves out. An image that was built while Debian testing did not have Boxes is not asked.
 - The desktop setup's log: the last of its five steps ran, and it ended well.
 - The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress: the five extensions that are switched on, each that has settings with its schema compiled, the last three as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher, the theme service and the icon service.

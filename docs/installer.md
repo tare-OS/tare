@@ -158,7 +158,7 @@ Afterwards the firmware is updated as any package, from Debian's mirror.
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
-- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eight tools that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Nine packages that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner, Boxes) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
 - **Firmware**: testing's package for each that the installer's own `/firmware` folder has, in the pool with the other packages. An install takes from there [what the computer needs](#the-computers-firmware).
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, Anthropic's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
@@ -168,13 +168,14 @@ To stay small, the image leaves out GNOME's own wallpapers, the extra weights of
 
 ### A tool that testing does not have
 
-Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Eight tools that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
+Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Nine packages that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
 
 | Tool | While testing does not have it |
 |---|---|
 | jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch | The image has its maker's latest release in its place |
 | rustup | The image has Debian's own package from another place of Debian's, or is made without it when no place has one |
 | Document Scanner | The image has Debian's own package from another place of Debian's. When no place has one, the build stops: no image is written without Document Scanner |
+| Boxes | The image is built without it |
 
 #### A maker's release
 
