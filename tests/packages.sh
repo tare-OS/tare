@@ -1581,8 +1581,9 @@ test_packages_settings_files() {
 	dpkg-deb -x "$settings" "$fs"
 	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
 	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
-	# The dock, the top bar and the theme come with it, and each of them can be taken away again.
-	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons' ]]
+	# The dock, the top bar, the theme and Git Accounts come with it, also to a computer that had it before them, and each of
+	# them can be taken away again.
+	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts' ]]
 	# Coverflow Alt-Tab's and Tiling Assistant's, all in the folder that a new account's home is copied from.
 	for name in "$coverflow/coverflow-alt-tab" "$tiling/tiling-assistant"; do
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
