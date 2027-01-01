@@ -221,12 +221,24 @@ source_keys() {
 	stop_gpg "$dir/gnupg"
 }
 
+# once NAME FUNCTION: the function, run by the first test of a run that gets here; one that comes meanwhile waits for it.
+once() {
+	(
+		flock 9
+		[[ ! -e $test_dir/$1.made ]] || exit 0
+		"$2"
+		: >"$test_dir/$1.made"
+	) 9>"$test_dir/$1.lock"
+}
+
 # stand_in_sources: all of them, where the run has not made them yet, and beside their folder the sources.conf that pins
 # them. The dock is for GNOME Shell 45 and later, the top bar for 46 and later, Tiling Assistant for 50 and
 # 51, Coverflow Alt-Tab for 51 alone.
 stand_in_sources() {
+	once sources make_stand_in_sources
+}
+make_stand_in_sources() {
 	local dir=$test_dir/sources
-	[[ ! -e $dir.conf ]] || return 0
 	mkdir -p "$dir"
 	extension_zip "$dir/tare-dock-$dock_stand_in.zip" tare-dock tare-dock@tare-os "$dock_stand_in" '["51", "45", "46"]'
 	extension_zip "$dir/tare-topbar-$topbar_stand_in.zip" tare-topbar tare-topbar@tare-os "$topbar_stand_in" '["46", "51"]'
@@ -268,8 +280,9 @@ packages_tree() {
 
 # The packages, built once for all the tests of a run, in $test_dir/packages, from such a copy.
 build_packages() {
-	[[ ! -d $test_dir/packages ]] || return 0
-	[[ ! -d $test_dir/tree ]] || rm -r "$test_dir/tree"
+	once packages make_test_packages
+}
+make_test_packages() {
 	packages_tree "$test_dir/tree"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages" >/dev/null
@@ -331,7 +344,7 @@ test_packages_keyring() {
 		<(package_files tare-archive-keyring)
 	[[ $(dpkg-deb -f "$test_dir/packages"/tare-archive-keyring_*.deb Architecture) == all ]]
 	# xz, whatever the build machine's default is.
-	ar t "$test_dir/packages"/tare-archive-keyring_*.deb | grep -Fqx data.tar.xz
+	ar t "$test_dir/packages"/tare-archive-keyring_*.deb | grep_all -Fx data.tar.xz
 
 	# A key alone does not turn the source on while the address is a placeholder. Debian's CD key stands in for Tare's.
 	packages_tree "$root/tree"
@@ -473,7 +486,7 @@ test_packages_release() {
 	# One plain file in /etc, the only one dpkg keeps when the package is removed; the others there are links.
 	[[ $(dpkg-deb --fsys-tarfile "$release" | tar -tv | awk '/^-/ && $NF ~ /^\.\/etc\// {print $NF}') == ./etc/dpkg/origins/tare ]]
 	[[ $(dpkg-deb --info "$release" conffiles) == /etc/dpkg/origins/tare ]]
-	dpkg-deb --fsys-tarfile "$release" | tar -tv | grep -q '^-rwxr-xr-x .* \./usr/libexec/tare/grub-name$'
+	dpkg-deb --fsys-tarfile "$release" | tar -tv | grep_all '^-rwxr-xr-x .* \./usr/libexec/tare/grub-name$'
 	dpkg-deb -x "$release" "$root/files"
 	[[ $(readlink "$root/files/etc/issue") == /usr/share/tare/issue ]]
 	[[ $(readlink "$root/files/etc/issue.net") == /usr/share/tare/issue.net ]]
@@ -530,7 +543,7 @@ EOF
 	dpkg_in --unpack "$release"
 	warned /usr/lib/os-release /etc/issue /etc/issue.net
 	# Cut off before configure: the name is Tare's already, and so is GRUB's setting, for both of its readers.
-	grep -A1 '^Package: tare-release$' "$fs/var/lib/dpkg/status" | grep -qx 'Status: install ok unpacked'
+	grep -A1 '^Package: tare-release$' "$fs/var/lib/dpkg/status" | grep_all -x 'Status: install ok unpacked'
 	[[ $(state) == '"Tare"|Tare \n \l|debian|Debian1' ]]
 	[[ $(grub_name) == Tare ]]
 	[[ $(grub_name menu) == Tare ]]
@@ -970,7 +983,7 @@ test_packages_branding() {
 	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
 	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
 	while IFS= read -r file; do
-		head -c 256 "$files/$file" | grep -q '<svg'
+		head -c 256 "$files/$file" | grep_all '<svg'
 	done < <(package_files tare-branding | grep '\.svg$')
 	[[ $(package_files tare-branding | grep -c '\.svg$') == 8 ]]
 	# The white emblem has no brass, the symbolic one a single colour.
@@ -1471,9 +1484,9 @@ test_packages_theme() {
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
 		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sed 's/ and /\n/g' | sort -u)
 	[[ $(package_files tare-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
-	package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
-	if package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
-	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
+	package_files tare-theme | grep_all -Fx ./usr/share/icons/Tare/cursors/default
+	if package_files tare-theme | grep_all -Fx ./usr/share/icons/Tare/index.theme; then return 1; fi
+	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep_all '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
 	diff -u <(printf '%s\n' ./usr/share/doc/tare-theme/LICENSE ./usr/share/doc/tare-theme/NOTICE \
 		./usr/share/doc/tare-theme/changelog.gz ./usr/share/doc/tare-theme/copyright \
 		./usr/share/doc/tare-theme/licenses/MPL-2.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
@@ -1646,7 +1659,7 @@ test_packages_settings_files() {
 	ln -s "$fs/usr/share/tare/apt-png-catalog-icons.conf" "$root/apt/60tare-png-catalog-icons"
 	printf '%s\n' "Dir::Etc::parts \"$root/apt\";" 'Dir::Etc::main "/dev/null";' >"$root/apt.conf"
 	APT_CONFIG=$root/apt.conf apt-config dump --format '%v%n' APT::Update::Post-Invoke-Success |
-		grep -Fqx 'if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi'
+		grep_all -Fx 'if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi'
 	# GNOME's defaults, as dconf reads them, with none of those that depend on the computer.
 	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
@@ -1694,7 +1707,7 @@ EOF
 	# The other two are the ones the packages have, each in the folder of its name.
 	for name in dock topbar; do
 		package_files "gnome-shell-extension-tare-$name" |
-			grep -Fqx "./usr/share/gnome-shell/extensions/tare-$name@tare-os/metadata.json"
+			grep_all -Fx "./usr/share/gnome-shell/extensions/tare-$name@tare-os/metadata.json"
 	done
 	cmp "$fs/usr/share/tare/install.sh" installers/install.sh
 
@@ -2251,7 +2264,7 @@ test_packages_store() {
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-store/changelog.gz | gzip -dc | sed -n 1p)
 	[[ $line == "tare-store ($version) forky; urgency=medium" ]]
 	# make packages builds it after the others, from the same folder of archives.
-	make -n packages DEBIAN_FOLDER= | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
 	# The real file pins a release of the store.
 	grep -Eqx 'store_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
 	grep -Eqx 'store_sha256=[0-9a-f]{64}' packages/sources.conf
@@ -2358,7 +2371,7 @@ test_packages_git_accounts() {
 	[[ $line == "tare-git-accounts ($version) forky; urgency=medium" ]]
 	# make packages builds it from the same folder of archives, and the real file pins a release of it.
 	# Read to its end: make fails where grep -q leaves before its last line.
-	make -n packages DEBIAN_FOLDER= | grep -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages" >/dev/null
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages"
 	grep -Eqx 'git_accounts_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
 	grep -Eqx 'git_accounts_sha256=[0-9a-f]{64}' packages/sources.conf
 	# It says what stops it under its own name, here a file without its pin, and the store's script builds no third project.
@@ -2434,10 +2447,10 @@ test_packages_icons() {
 	# The real packaging is linked to its libraries, and names all that the build asks Meson for.
 	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}" "$control"
 	for line in libcairo2-dev libglib2.0-dev librsvg2-dev meson pkgconf zlib1g-dev; do
-		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep_all "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
 	done
 	# make packages builds it too, from the same folder of archives, and make setup installs what that needs.
-	make -n packages DEBIAN_FOLDER= | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "TARE_SOURCES=dist/cache/sources packages/icons.sh unpack \"\$dir/icons\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/icons\"" <<<"$line"
@@ -2608,7 +2621,7 @@ test_packages_sources() {
 	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}, apt, debconf, gpg, gpgconf, pkexec" "$control"
 	grep -Fqx 'Architecture: any' "$control"
 	for line in libglib2.0-dev libjson-glib-dev meson pkgconf apt-utils gpg gpg-agent gpgconf procps; do
-		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep_all "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
 	done
 	grep -Fqx 'export DEB_BUILD_MAINT_OPTIONS = hardening=+all' packages/tare-sources/debian/rules
 	grep -Fqx $'\tdh_auto_configure -- -Ddefinitions=$(CURDIR)/definitions' packages/tare-sources/debian/rules
@@ -2628,7 +2641,7 @@ test_packages_sources() {
 		"  install_mode: 'rw-r--r--')") <(sed -n "/^install_data('data\/dev\.tareos\.sources\.policy',\$/,/)\$/p" "$build")
 	grep -Fqx "install_man('doc/tare-sources.1')" "$build"
 	# make packages builds it too, and make setup installs what that needs.
-	make -n packages DEBIAN_FOLDER= | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "packages/tare-sources.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "packages/tare-sources.sh unpack \"\$dir/sources\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/sources\"" <<<"$line"
@@ -2777,7 +2790,7 @@ STAND_IN
 	# make packages takes this way when told to, as it does by itself where the computer is not Debian, and its own
 	# way otherwise.
 	[[ $(make -n packages DEBIAN_FOLDER=1 | sed -n 2p) == "packages/debian-testing.sh '0~dev' dist/packages" ]]
-	if make -n packages DEBIAN_FOLDER= | grep -q debian-testing; then return 1; fi
+	if make -n packages DEBIAN_FOLDER= | grep_all debian-testing; then return 1; fi
 	# Refusals: what is not a version, a folder that mmdebstrap cannot make, a keyring that is not there. None leaves
 	# a folder of packages.
 	rm -r "$root/out"
@@ -2907,7 +2920,7 @@ EOF
 	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
 	[[ $(grep -Fc -- '-H @-' "$root/asked") == 7 ]]
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
-	if grep -F extensions.gnome.org "$root/asked" | grep -Fq -- '@-'; then return 1; fi
+	if grep -F extensions.gnome.org "$root/asked" | grep_all -F -- '@-'; then return 1; fi
 
 	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
 	# the file stays as it was.
@@ -2959,7 +2972,7 @@ EOF
 
 	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
 	# Read to its end: make fails where grep -q leaves before its last line.
-	make -n pins | grep -Fx packages/pins.sh >/dev/null
+	make -n pins | grep_all -Fx packages/pins.sh
 	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/check.yml
 	grep -Fqx '        run: packages/pins.sh check' .github/workflows/check.yml
 	pass "The pins: the latest dock, top bar and theme written by make pins, and a release stopped at an older one"

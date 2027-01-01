@@ -21,7 +21,9 @@ The folder is made anew each time, which takes about two minutes and needs a net
 
 For the same reason of debhelper, two tests cannot see on such a computer what they ask of the packages' user services: `test_packages_icons` and `test_packages_settings_files` then leave those checks out and say so in one line. They run in full on Debian testing, and so in the Check workflow's container.
 
-To run one test, name it: `bash test test_debian_iso`.
+The tests run side by side, as many at a time as the computer has processors, and each says its line as it ends. `TARE_TEST_JOBS=4 make test` runs four at a time, and `TARE_TEST_JOBS=1` one after another. Tare's packages are built once for all of them, by the first test that needs them.
+
+To run one test, name it: `bash test test_debian_iso`. The tests of the image's build are that one and those named `test_debian_iso_`, and those of `make install-test` are `test_debian_trial` and those named `test_debian_trial_`. Several names run several tests.
 
 The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU emulates the processor.
 
