@@ -58,6 +58,9 @@ trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
 # those runs would take that folder for the Makefile's own.
 jobs=${TARE_TEST_JOBS:-$(nproc)}
 unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR CACHE "${!TARE_@}"
+# The Makefile takes the packages' version from the branch that is checked out: for the tests none is, so that they say
+# the same on each.
+export TARE_BRANCH=
 # The dock, the top bar and the theme that three of the packages are made from are stand-ins, which tests/packages.sh
 # makes in this folder: a build of a test finds each of them there and downloads nothing.
 export TARE_SOURCES=$test_dir/sources
@@ -92,6 +95,7 @@ all_tests=(test_tare_names test_lint_tools test_downloads test_setup test_setup_
 	test_packages_keyring test_packages_release test_packages_grub_name test_packages_branding
 	test_packages_extensions test_packages_theme test_packages_store test_packages_git_accounts test_packages_actionlint test_packages_icons test_packages_sources
 	test_packages_folder
+	test_packages_version
 	test_packages_pins
 	test_packages_settings_files test_packages_settings_script test_packages_settings_shell test_packages_settings_theme
 	test_packages_settings_catalog test_packages_repository)

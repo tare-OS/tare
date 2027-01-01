@@ -83,8 +83,12 @@ setup: ## Install what make test, packages, iso, boot-test and install-test need
 	rm -rf -- "$$dir"
 	@[ -w /dev/kvm ] || echo ' /dev/kvm is not yours to use: make boot-test will emulate the processor, which is slow. Add yourself to the kvm group and log in again.'
 
-# The version the packages get: make packages TARE_VERSION=0.1.0.
-TARE_VERSION ?= 0~dev
+# The version the packages get: make packages TARE_VERSION=0.1.0. By itself it is 0.4.0~dev on the branch dev/v0.4.0, and
+# 0~dev on a branch that is not a release's. apt sorts 0.4.0~dev after the last release and before 0.4.0, and 0~dev before
+# every release: a system installed from such a build gets the last release's packages with its first update. TARE_BRANCH
+# in the environment stands for the branch, which the tests give.
+TARE_VERSION ?= $(or $(shell printf '%s\n' "$${TARE_BRANCH-$$(git symbolic-ref --short -q HEAD 2>/dev/null)}" | \
+	sed -En '/^dev\/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$$/{s/^dev.v//;s/-/~/;s/$$/~dev/p}'),0~dev)
 
 # The folder that keeps the image's two large downloads from one build to the next, and the releases of the dock, the
 # top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme, the store, Git Accounts and actionlint that the packages are made from; make iso CACHE= has none.

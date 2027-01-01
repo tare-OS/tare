@@ -2944,6 +2944,49 @@ STAND_IN
 	pass 'The packages in a folder of Debian testing: this tree as it is, what each needs, make packages there, refusals'
 }
 
+# The version that make gives the packages when it is told none: on a release's branch, dev/vX.Y.Z, one that apt sorts
+# after the release before it and before X.Y.Z itself. With 0~dev, the first update of a system installed from such a
+# build would put the last release's packages in the place of the branch's.
+test_packages_version() {
+	local root="$test_dir/packages-version" branch version
+	# Here the branch is a real one, of a repository of the test's own: test gives the other tests none.
+	version() {
+		env -u TARE_BRANCH make --no-print-directory -n -C "$root" -f "$PWD/Makefile" packages DEBIAN_FOLDER=1 "$@" |
+			sed -n "s|^packages/debian-testing\.sh '\(.*\)' dist/packages\$|\1|p"
+	}
+	mkdir "$root"
+	# No git repository, as where the source is an archive.
+	[[ $(version) == '0~dev' ]]
+	git init -q "$root"
+	while read -r branch version; do
+		git -C "$root" symbolic-ref HEAD "refs/heads/$branch"
+		diff -u <(echo "$branch $version") <(echo "$branch $(version)")
+	done <<-'BRANCHES'
+		dev/v0.4.0 0.4.0~dev
+		dev/v0.10.12 0.10.12~dev
+		dev/v0.5.0-rc.1 0.5.0~rc.1~dev
+		main 0~dev
+		dev/next 0~dev
+		dev/v0.4 0~dev
+		dev/v0.4.0x 0~dev
+		feat/dev/v0.4.0 0~dev
+		dev/v0.4.0';touch${IFS}run-as-code;' 0~dev
+	BRANCHES
+	[[ ! -e $root/run-as-code ]]
+	# A version that is given is the one they get, on a release's branch too. No branch is out on a checkout of a commit.
+	git -C "$root" symbolic-ref HEAD refs/heads/dev/v0.4.0
+	[[ $(version TARE_VERSION=1.2.3) == 1.2.3 ]]
+	[[ $(TARE_VERSION=1.2.3 version) == 1.2.3 ]]
+	git -C "$root" -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit -q --allow-empty -m test
+	git -C "$root" checkout -q --detach
+	[[ $(version) == '0~dev' ]]
+	dpkg --compare-versions 0.3.0 lt 0.4.0~dev
+	dpkg --compare-versions 0.4.0~dev lt 0.4.0
+	dpkg --compare-versions 0.5.0~rc.1~dev lt 0.5.0~rc.1
+	unset -f version
+	pass "The packages' version: a development one of the release on its branch, 0~dev on another, or the one given"
+}
+
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
 	local new_dock new_topbar new_tiling new_coverflow new_theme other
