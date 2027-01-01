@@ -757,6 +757,18 @@ lend_github
 install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint
 [ -z "$github_lent" ] || rm -f "$github_source" "$github_key"
 
+# The installer makes the first account before this, so its picture is Debian's, copied from /etc/skel before
+# tare-release put Tare's there. It gets Tare's as a later account does: the link that is in /etc/skel. Only where it
+# is still Debian's own file, which tare-release moved aside. In the system image the package was there first, and
+# the account has Tare's already.
+if [ -f /etc/skel-face.debian ] && [ -L /etc/skel/.face ]; then
+	while IFS=: read -r _ _ uid gid _ home _; do
+		if [ -L "$home/.face" ] || ! cmp -s /etc/skel-face.debian "$home/.face"; then continue; fi
+		{ cp -P --remove-destination /etc/skel/.face "$home/.face" && chown -h "$uid:$gid" "$home/.face"; } ||
+			echo "debian-late: the account's picture could not be made Tare's" >&2
+	done </etc/passwd
+fi
+
 # The package tare-sources brings Tare's sources that are there up to date as it is set up: each gets its name and has
 # its key inside it, with no key file left. In the system image that was before this run wrote VS Code's and Claude's
 # sources again, above, so it is done here.

@@ -22,8 +22,8 @@ Description: Tare's name for the system
  Tare is a GNOME desktop built on Debian testing. This package gives the
  system its name: the file that programs read it from, the text at the
  console's login, the vendor that dpkg reports, and the name of GRUB, the boot
- loader. Debian's own files are moved aside, and come back when the package is
- removed.
+ loader. Each new account has Tare's picture until it chooses one. Debian's own
+ files are moved aside, and come back when the package is removed.
 
 Package: tare-branding
 Architecture: all

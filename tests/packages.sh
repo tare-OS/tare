@@ -484,10 +484,10 @@ test_packages_release() {
 	build_packages
 	release=$test_dir/packages/tare-release_0.1.0~test_all.deb
 	[[ $(dpkg-deb -f "$release" Architecture) == all ]]
-	diff -u <(printf '%s\n' ./etc/default/grub.d/tare-release.cfg ./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net \
+	diff -u <(printf '%s\n' ./etc/default/grub.d/tare-release.cfg ./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net ./etc/skel/.face \
 		./usr/lib/os-release ./usr/libexec/tare/grub-name ./usr/share/doc/tare-release/changelog.gz \
 		./usr/share/doc/tare-release/copyright ./usr/share/tare/grub-release.cfg ./usr/share/tare/issue \
-		./usr/share/tare/issue.net) <(package_files tare-release)
+		./usr/share/tare/issue.net ./usr/share/tare/tare-face.svg) <(package_files tare-release)
 	# One plain file in /etc, the only one dpkg keeps when the package is removed; the others there are links.
 	[[ $(dpkg-deb --fsys-tarfile "$release" | tar -tv | awk '/^-/ && $NF ~ /^\.\/etc\// {print $NF}') == ./etc/dpkg/origins/tare ]]
 	[[ $(dpkg-deb --info "$release" conffiles) == /etc/dpkg/origins/tare ]]
@@ -583,6 +583,28 @@ EOF
 	[[ $(grub_name) == Tare && $(grub_name menu) == Tare ]]
 	[[ $(ls "$fs/boot/efi/EFI") == debian && $(<"$fs/boot/efi/EFI/debian/grubx64.efi") == loader ]]
 
+	# The picture of new accounts is Tare's. Here desktop-base came after it, so its own, a conffile, goes aside, out of
+	# /etc/skel, of which a new home gets all. It is kept there through updates, and comes back.
+	for n in 1 2; do
+		deb=$root/desktop$n
+		mkdir -p "$deb/DEBIAN" "$deb/etc/skel"
+		printf '%s\n' 'Package: desktop-base' "Version: $n" 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
+			'Description: stand-in for desktop-base' >"$deb/DEBIAN/control"
+		echo /etc/skel/.face >"$deb/DEBIAN/conffiles"
+		echo "swirl $n" >"$deb/etc/skel/.face"
+		dpkg-deb --root-owner-group -b "$deb" "$deb.deb" >/dev/null
+	done
+	for n in 1 2; do
+		dpkg_in -i "$root/desktop$n.deb"
+		[[ $(ls -A "$fs/etc/skel") == .face && $(readlink "$fs/etc/skel/.face") == /usr/share/tare/tare-face.svg ]]
+		cmp "$(in_fs /etc/skel/.face)" logos/tare-face.svg
+		[[ $(<"$fs/etc/skel-face.debian") == "swirl $n" ]]
+	done
+	dpkg_in -r tare-release
+	[[ ! -L $fs/etc/skel/.face && $(<"$fs/etc/skel/.face") == 'swirl 2' && ! -e $fs/etc/skel-face.debian ]]
+	dpkg_in -i "$release"
+	[[ -L $fs/etc/skel/.face && $(<"$fs/etc/skel-face.debian") == 'swirl 2' ]]
+
 	# An install that fails while it unpacks gives Debian's files back: dpkg then runs the new package's postrm.
 	dpkg_in -P tare-release
 	dpkg-deb -e "$release" "$root/control"
@@ -594,6 +616,7 @@ EOF
 	[[ ! -e $fs/usr/lib/os-release && -s $fs/var/lib/dpkg/diversions ]]
 	fakeroot -- env DPKG_ROOT="$fs" PATH="$tools" sh "$root/control/postrm" abort-install
 	[[ $(state) == 'Debian2|Debian 2|debian|' && ! -s $fs/var/lib/dpkg/diversions ]]
+	[[ $(<"$fs/etc/skel/.face") == 'swirl 2' ]]
 	pass "The system's name: Tare's once unpacked, through updates of base-files, and Debian's again when removed"
 }
 

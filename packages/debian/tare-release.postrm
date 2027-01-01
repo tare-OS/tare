@@ -9,6 +9,14 @@ remove | abort-install)
 	for file in /usr/lib/os-release /etc/issue /etc/issue.net; do
 		dpkg-divert --package tare-release --quiet --remove --rename --divert "$file.debian" "$file"
 	done
+	# dpkg has taken /etc/skel away with Tare's picture where nothing else was in it, and a rename into it fails even
+	# when there is no picture to bring back.
+	rename=--no-rename
+	if [ -e "${DPKG_ROOT:-}/etc/skel-face.debian" ]; then
+		mkdir -p "${DPKG_ROOT:-}/etc/skel"
+		rename=--rename
+	fi
+	dpkg-divert --package tare-release --quiet --remove "$rename" --divert /etc/skel-face.debian /etc/skel/.face
 	;;
 esac
 

@@ -109,7 +109,9 @@ All four are `Architecture: all`, built from one source, `packages/debian/`, wit
 - `/etc/dpkg/origins/tare` (`Vendor: Tare`, `Parent: Debian`), with `/etc/dpkg/origins/default` pointing to it, and back to `debian` on removal.
 - `/etc/default/grub.d/tare-release.cfg`, the name GRUB goes by (below). It is a link to a file in `/usr/share/tare`, as the login text is, and not a plain file in `/etc`. dpkg puts a plain one in place only when it configures the package, after the new system name is already live, and never puts back one that was deleted. As a link it arrives with the name, and every update restores it.
 
-Debian's three files are moved aside with `dpkg-divert` in `preinst` and brought back in `postrm`.
+- `/etc/skel/.face`, the picture of new accounts, in the place of the Debian swirl of `desktop-base`. It is a link to `/usr/share/tare/tare-face.svg`, for the same reason as the login text, so an account has the link too, and no picture once the package is removed. The installer makes the first account before the package is there, so `debian-late.sh` gives it the link where its picture is still Debian's. Accounts on a system that is already installed keep theirs.
+
+Debian's four files are moved aside with `dpkg-divert` in `preinst` and brought back in `postrm`. The picture goes to `/etc/skel-face.debian`: beside its old name it would be copied to every new home. It is in this package and not in `tare-branding` because of `postrm`: dpkg remembers a removed package that has one, and `tare-branding`, installed again, would not choose its boot screen as on a first install.
 
 #### GRUB's name
 

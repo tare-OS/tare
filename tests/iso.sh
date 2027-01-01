@@ -1031,7 +1031,7 @@ EOF
 	printf '%s\n' '# Debian has these' 'ca_ES.UTF-8 UTF-8' 'ca_ES@valencia UTF-8' 'en_US.UTF-8 UTF-8' 'es_ES.UTF-8 UTF-8' \
 		'fr_BE.UTF-8 UTF-8' 'hi_IN UTF-8' 'nl_BE.UTF-8 UTF-8' 'pt_PT ISO-8859-1' 'pt_PT.UTF-8 UTF-8' >"$root/fs/usr/share/i18n/SUPPORTED"
 	late_script() {
-		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/var/log/|/var/lib/|/tmp/|/usr/share/swcatalog|/usr/libexec/|/usr/sbin/|/etc/ssl/|/sys/firmware/|/boot/efi/)#$root/fs\\1#g" \
+		sed -E "s#(/usr/local/|/usr/share/i18n/|/usr/lib/apt/|/etc/systemd/|/etc/apt/|/etc/dconf/|/usr/share/gdm/|/etc/default/|/etc/locale.gen|/etc/os-release|/etc/skel|/etc/passwd|/var/log/|/var/lib/|/tmp/|/usr/share/swcatalog|/usr/libexec/|/usr/sbin/|/etc/ssl/|/sys/firmware/|/boot/efi/)#$root/fs\\1#g" \
 			installers/debian-late.sh >"$root/late.sh"
 		cp "$root/setup-stand-in" "$root/fs/tmp/tare-install.sh"
 		: >"$root/log"
@@ -1065,10 +1065,22 @@ EOF
 	# At the end the pin goes. English in Portugal: the formats are Portugal's, and its locale is made when it is
 	# missing.
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-installer.pref"
+	# The first account was made before Tare's packages, with Debian's picture; another has chosen its own.
+	mkdir -p "$root/fs/etc/skel" "$root/homes/"{first,chosen,none}
+	ln -s /usr/share/tare/tare-face.svg "$root/fs/etc/skel/.face"
+	echo "Debian's" | tee "$root/fs/etc/skel-face.debian" >"$root/homes/first/.face"
+	echo 'their own' >"$root/homes/chosen/.face"
+	for name in first chosen none; do
+		echo "$name:x:$(id -u):$(id -g):$name:$root/homes/$name:/bin/bash"
+	done >"$root/fs/etc/passwd"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr gnome-backgrounds fonts-noto-color-emoji' \
 		TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-installer.pref ]]
+	# Debian's picture became Tare's, the chosen one stayed, and an account with none got none.
+	[[ $(readlink "$root/homes/first/.face") == /usr/share/tare/tare-face.svg ]]
+	[[ ! -L $root/homes/chosen/.face && $(<"$root/homes/chosen/.face") == 'their own' ]]
+	[[ -z $(ls -A "$root/homes/none") ]]
 	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"
 	grep -Fqx 'apt-get purge -y orca firefox-esr gnome-backgrounds' "$root/log"
 	grep -Fqx 'apt-get autoremove --purge -y' "$root/log"
@@ -3449,8 +3461,9 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 32 && $(grep -c '^\$ ' "$out/bios-checks.log") == 63 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 63 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 33 && $(grep -c '^\$ ' "$out/bios-checks.log") == 65 ]]
+	grep -Fqx "== the first account's picture" "$out/bios-checks.log"
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 65 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
@@ -3635,7 +3648,7 @@ test_debian_trial_uefi() {
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 37 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 38 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -3753,7 +3766,7 @@ test_debian_trial_checks() {
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 32 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 33 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
