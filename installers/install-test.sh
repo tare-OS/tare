@@ -14,16 +14,40 @@
 #            pictures of the last screens (FIRMWARE-install.ppm when the install fails, FIRMWARE-first-boot.ppm
 #            of the new system, each as .png where pnmtopng is installed); with UEFI also FIRMWARE-grub.log;
 #            and FIRMWARE-checks.log, which starts with the image's SHA-256 and has each command the test asked
-#            of the new system with what that answered, where all is well too, and the test's last lines
+#            of the new system with what that answered, where all is well too, how long the install took ("N
+#            seconds from the end of partitioning to the restart") and the test's last lines. Four lists of the
+#            new system are there to compare two installs by, sorted: its packages with their versions
+#            (FIRMWARE-packages.txt), those marked as installed by hand (FIRMWARE-manual.txt), the files with
+#            capabilities (FIRMWARE-caps.txt) and the files that are not as their packages brought them, as
+#            dpkg --verify says it (FIRMWARE-verify.txt)
 # With no firmware named it is a BIOS, the quickest of the three. The machine has no network card unless
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
 #
-# The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot
-# screen, also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log with its last step done, Debian's sources
-# in apt's current format, VS Code's, Claude's and Firefox's catalogues for Tare Store, the desktop's settings as the first account gets them, and no word of a package's
-# script that a part of it failed, in the installer's log or in apt's. Whatever is not so is named together, each
-# with what was found in its place.
+# The system it installed has to be Tare's, and the test asks it: its name, its logos, GRUB's menu, the boot screen,
+# also in an initramfs that the system still builds anew, the wallpaper, Tare's packages all set up, the setup's log
+# with its last step done, Debian's sources in apt's current format, VS Code's, Claude's and Firefox's catalogues for
+# Tare Store, the desktop's settings as the first account gets them, the country's formats where the language is another
+# country's (English in Portugal), and no word of a package's script that a part of it failed, in the installer's log or
+# in apt's, nor of the installer's that a part of its /usr/lib/post-base-installer.d did, as the one that finds the
+# computer's firmware. Whatever is not so is named together, each with what was found in its place.
+# A virtual machine needs no firmware, so the test gives the installer one package to have found, as it finds them for
+# a computer that needs one: before the step of debian-hooks.sh that installs firmware (packages, or late with the
+# system on the image) it copies one of the disc's own firmware files to /var/cache/firmware, where the installer keeps
+# what it found. The new system then has to have that package at the version of the image's pool, which is testing's,
+# and not at the version of the installer's file. The package is the one with the fewest files that both the
+# installer's list (/firmware/Contents-firmware) and the pool's (/tare/pool) have, one whose two versions differ where
+# there is one, and never the microcode, which the installer installs by another way. An image with no such package,
+# as one built before the pool had firmware, is not asked.
+# An image with the system on it as one file (/live/filesystem.squashfs) has more to answer for: the installer's log
+# has to say that it copied that file, with no word of a base system made from packages, and that it built the
+# initramfs exactly once, and the new system has to have an ID, a name and a certificate with its key of its own, and no
+# longer the setting that kept apt from the network until the install's end. VS Code's and Claude's sources have to be
+# as tare-sources makes them: with their names, and with no key file left beside them.
+# The time the install took is from the end of debian-hooks.sh's step network, which runs as partitioning starts, with
+# nothing left to ask, to the machine's restart, to within some two seconds. A machine that was saved after that step
+# has neither that nor the copy in its log: the time is then not written, and the log not asked for the copy or for the
+# initramfs. Any other run whose log never had that step's end fails, as there is no time to go by.
 # With UEFI, GRUB also has to be under Tare's name, where the package tare-release moved it during the install
 # (/usr/libexec/tare/grub-name): in the folder tare of the EFI partition, with Debian's gone, as the firmware's
 # first boot entry and the one the system started from. FIRMWARE-grub.log has the firmware's entries and the
@@ -36,18 +60,26 @@
 # test ran there and what that said is in secureboot-grub.log, and the screens after the two restarts are
 # secureboot-grub-moved.ppm and secureboot-grub-again.ppm.
 #
+# TARE_TEST_NIC=1       gives the machine a network card, as above. Neither the setup's log in the new system nor the
+#   installer's log may then have a download of apt's from the network. The installer's own last step refreshes apt's
+#   lists for the new system, whatever the image: its lines, under the tag finish-install, are not counted.
+# TARE_TEST_LANGUAGE=pt installs in Portuguese in place of English, and the new system has to have that locale and the
+#   language's packages, Firefox's and LibreOffice's among them. Empty is English.
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
 #   script, and Tare's packages from this tree, in place of the image's: a change to any of them is tried without
 #   building the image again. The packages are those of the folder TARE_PACKAGES, as packages/build.sh,
-#   packages/icons.sh, packages/tare-sources.sh and packages/store.sh write them, and without it they are built here,
-#   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does.
+#   packages/icons.sh, packages/tare-sources.sh, packages/store.sh and packages/git-accounts.sh write them, and without it they are built here,
+#   with the version TARE_VERSION, or 0~dev, as build-debian-iso.sh does. An image with the system on it has them
+#   installed there already: the packages are then the image's, with none built or taken from the tree, and only the
+#   answers and the scripts are the tree's.
 # TARE_TEST_SAVE=STEP   stops the install just before that step of debian-hooks.sh (connect, network,
 #   packages or late), saves the machine as it is then, under the step's name, and ends.
 # TARE_TEST_FROM=STEP   starts from the machine saved before that step, in seconds, and goes on to the
-#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts and the packages are this
-#   tree's as they are now; the answers are the ones the machine was saved with, since the installer has read them.
+#   end, or to the step TARE_TEST_SAVE names. With TARE_TEST_FILES=tree the scripts are this tree's as they are now,
+#   and so are the packages, but on an image with the system on it, where they stay the image's; the answers are the
+#   ones the machine was saved with, since the installer has read them.
 # Both need qemu-img (the qemu-utils package), for a disk that keeps the machine's state, and the same ISO,
-# OUT_DIR and firmware as the run that saved.
+# OUT_DIR, firmware and language as the run that saved.
 # TARE_BOOT_PATIENCE is how long it waits, in percent of the usual, as for boot-test.sh: 100 with
 # /dev/kvm (40 minutes for the install, 5 with nothing new in the log or on the screen, 5 for the new system),
 # 600 without.
@@ -58,7 +90,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -76,6 +108,8 @@ iso=$1 out=$2 firmware=${3:-bios}
 for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 	command -v "$command" >/dev/null || fail "$command is required."
 done
+language=${TARE_TEST_LANGUAGE:-}
+[[ -z $language || $language == pt ]] || fail 'TARE_TEST_LANGUAGE is pt, or empty for English.'
 files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
 for step in $save $from; do
@@ -126,10 +160,44 @@ checks_log=$out/$firmware-checks.log
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
 rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png} \
 	"$out/$firmware-grub.log" "$out/$firmware-grub-moved".{ppm,png} "$out/$firmware-grub-again".{ppm,png} \
-	"$checks_log"
+	"$checks_log" "$out/$firmware-"{packages,manual,caps,verify}.txt
 # The image as it is now, before anything is started from it: the file of the checks names it by this.
 image_sum=$(sha256sum "$iso") || fail "Unable to read $iso for its SHA-256."
 image_sum=${image_sum%% *}
+# Whether it has the system on it, as one file for the installer to copy. xorriso says the path where it is there, and
+# ends with an error where it is not.
+has_system=
+if [[ $(xorriso -indev "$iso" -find /live/filesystem.squashfs 2>/dev/null || true) == *"'/live/filesystem.squashfs'"* ]]; then
+	has_system=1
+	say 'the image has the system on it, as one file'
+fi
+# The firmware a computer needs. The installer finds it among the packages of its own disc, which are Debian stable's,
+# and keeps each one it found as that file; debian-hooks.sh then installs testing's package of the name from the
+# image's pool. QEMU's machine needs none, so the test plays the find, with one package that the installer's disc and
+# the pool both have: the one with the fewest files, and in another version in the pool where there is one, so that
+# the new system shows which of the two it got. The test's script in the installer puts the installer's file of it
+# where the installer keeps what it finds (steps_script), and the new system has to have the pool's version. An image
+# with none of the installer's firmware in its pool has none to try. A processor's microcode is not such a package: the
+# installer's last stage installs that itself, from the pool, whatever the hooks do.
+firmware_file='' firmware_name='' firmware_version=''
+xorriso -osirrox on -indev "$iso" -extract /tare/pool "$work/pool" >/dev/null 2>&1 || true
+xorriso -osirrox on -indev "$iso" -extract /firmware/Contents-firmware "$work/Contents-firmware" >/dev/null 2>&1 || true
+if [[ -s $work/pool && -s $work/Contents-firmware ]]; then
+	# The pool's list is a name and a version a line; the installer's has a line for each file of its firmware, with
+	# the file of the package it is in. A package's file is NAME_VERSION_ARCHITECTURE.deb.
+	read -r firmware_file firmware_name firmware_version < <(awk '
+		!installer { version[$1] = $2; next }
+		{ files[$2]++ }
+		END {
+			for (file in files) {
+				name = own = file
+				sub(/_.*/, "", name)
+				sub(/^[^_]*_/, "", own)
+				sub(/_[^_]*$/, "", own)
+				if (name in version && name !~ /-microcode$/) print (own == version[name]), files[file], file, name, version[name]
+			}
+		}' "$work/pool" installer=1 "$work/Contents-firmware" | LC_ALL=C sort -k1,1n -k2,2n -k3,3 | sed -n '1s/^[^ ]* [^ ]* //p') || true
+fi
 
 # OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does. With Secure Boot it is the code
 # that has it, and the settings that start with Microsoft's keys and Secure Boot on. Files that are named and are
@@ -174,16 +242,23 @@ prepare() {
 		cp "$here/debian-preseed.cfg" "$work/image/preseed.cfg"
 		cp "$here/debian-hooks.sh" "$work/image/tare/debian-hooks.sh"
 		tree_files "$work/add/tare"
-		tree_packages "$work/add/install-test/packages"
-		added+=(tare/debian-late.sh tare/install.sh install-test/packages)
-		for name in "${tare_packages[@]}"; do
-			added+=("install-test/packages/$name.deb")
-		done
+		added+=(tare/debian-late.sh tare/install.sh)
+		if [[ -z $has_system ]]; then
+			tree_packages "$work/add/install-test/packages"
+			added+=(install-test/packages)
+			for name in "${tare_packages[@]}"; do
+				added+=("install-test/packages/$name.deb")
+			done
+		fi
 	fi
 	answers <"$work/image/preseed.cfg" >"$work/add/preseed.cfg"
 	cp "$work/image/tare/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
 	steps_script >"$work/add/tare/debian-hooks.sh"
 	echo "$save" >"$work/add/install-test/pause"
+	if [[ -n $firmware_file ]]; then
+		echo "$firmware_file" >"$work/add/install-test/firmware"
+		added+=(install-test/firmware)
+	fi
 	# The installer reads every file of this folder as it starts: the one that puts its log on the serial port.
 	startup=$(grep -Ex '(usr/)?lib/debian-installer-startup\.d' <<<"$listing" | head -n 1)
 	[[ -n $startup ]] || fail "The installer of $iso no longer has /lib/debian-installer-startup.d."
@@ -205,7 +280,8 @@ tree_files() {
 	cp "$here/debian-late.sh" "$here/install.sh" "$1/"
 }
 # This tree's packages, into the folder given, each as NAME.deb, which is how the image has them: taken from the
-# folder TARE_PACKAGES, or built first, once, as build-debian-iso.sh does either.
+# folder TARE_PACKAGES, or built first, once, as build-debian-iso.sh does either. Not for an image with the system on
+# it, which has them installed already.
 built_packages=${TARE_PACKAGES:-}
 tree_packages() {
 	local name built
@@ -217,6 +293,7 @@ tree_packages() {
 		"$here/../packages/icons.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/tare-sources.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 		"$here/../packages/store.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
+		"$here/../packages/git-accounts.sh" "${TARE_VERSION:-0~dev}" "$built_packages" >/dev/null || exit 1
 	fi
 	mkdir -p "$1"
 	for name in "${tare_packages[@]}"; do
@@ -230,12 +307,15 @@ tree_packages() {
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
 # A machine with no network card gets the answer of "Go on without a network": the installer's network step
 # then asks for the computer's name alone, and does not stop to say that it found no card.
+# The language is English, or the one TARE_TEST_LANGUAGE names.
 answers() {
+	local locale=en_US.UTF-8
+	[[ -z $language ]] || locale=pt_PT.UTF-8
 	cat
 	[[ -n ${TARE_TEST_NIC:-} ]] || printf '%s\n' '' 'd-i netcfg/enable boolean false'
 	printf '%s\n' '' '### install-test.sh: what the installer still asks, answered for a test with nobody at it' \
-		'd-i debian-installer/language string en' 'd-i debian-installer/country string PT' \
-		'd-i debian-installer/locale string en_US.UTF-8' 'd-i keyboard-configuration/xkb-keymap select pt' \
+		"d-i debian-installer/language string ${language:-en}" 'd-i debian-installer/country string PT' \
+		"d-i debian-installer/locale string $locale" 'd-i keyboard-configuration/xkb-keymap select pt' \
 		'd-i ethdetect/module_select select no ethernet card' \
 		"d-i netcfg/get_hostname string $host" "d-i netcfg/hostname string $host" \
 		'd-i time/zone string Europe/Lisbon' \
@@ -256,7 +336,10 @@ answers() {
 # machine's second drive, which the test puts in once it has saved the machine, or started it from a saved one:
 # the disc has the scripts and the packages to go on with, where they are the tree's, and the next step to wait
 # before, if any. The tree's packages, which the test brought to /install-test/packages, are in the place of the
-# image's while the last step runs: debian-hooks.sh takes them from the disc, which cannot be written.
+# image's while the last step runs: debian-hooks.sh takes them from the disc, which cannot be written. Not where the new
+# system came from the image, which its file 00tare-install says until that step has run: it has its packages, so
+# nothing reads them from the disc, and with a folder over a part of it debian-hooks.sh could not unmount the disc, as
+# it does for apt to install the language's packages from it.
 steps_script() {
 	cat <<'EOF'
 #!/bin/sh
@@ -297,10 +380,23 @@ if [ -n "$step" ] && [ "$step" = "$(cat /install-test/pause 2>/dev/null)" ]; the
 	until take_files; do sleep 1; done
 	say "going on with $step"
 fi
+# The firmware that the test has the installer find (/install-test/firmware names the file of its disc): where the
+# installer keeps what it finds, before the first of the two steps that install from there, and once.
+if [ "$step" = packages ] || [ "$step" = late ]; then
+	if [ -s /install-test/firmware ] && [ ! -e /install-test/firmware-found ]; then
+		: >/install-test/firmware-found
+		mkdir -p /var/cache/firmware
+		if cp "/cdrom/firmware/$(cat /install-test/firmware)" /var/cache/firmware/ 2>/dev/null; then
+			say "firmware found: $(cat /install-test/firmware)"
+		else
+			say "no firmware to find: $(cat /install-test/firmware)"
+		fi
+	fi
+fi
 say "$step"
 code=0
 placed=
-if [ "$step" = late ] && [ -d /install-test/packages ]; then
+if [ "$step" = late ] && [ -d /install-test/packages ] && [ ! -e /target/etc/apt/apt.conf.d/00tare-install ]; then
 	if mount -o bind /install-test/packages /cdrom/tare/packages; then
 		placed=1
 	else
@@ -323,7 +419,7 @@ files_disc() {
 	if [[ $files == tree ]]; then
 		cp "$here/debian-hooks.sh" "$work/disc/"
 		tree_files "$work/disc"
-		tree_packages "$work/disc/packages"
+		[[ -n $has_system ]] || tree_packages "$work/disc/packages"
 	fi
 	xorriso -as mkisofs -quiet -R -V INSTALLTEST -o "$out/files.iso" "$work/disc" 2>"$work/xorriso.log" ||
 		fail "Unable to write the disc of files: $(tail -n 3 "$work/xorriso.log")"
@@ -338,8 +434,9 @@ whole() {
 	read -r _ width height _ < <(head -n 3 "$1" | tr '\n' ' ')
 	[[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] && (($(stat -c %s "$1") == header + width * height * 3))
 }
-# tell COMMAND: the command, to QEMU's monitor.
+# tell COMMAND: the command, to QEMU's monitor, which is there as long as the machine is.
 tell() {
+	[[ -n $monitor ]] || return 1
 	{ printf '%s\n' "$1" >&"$monitor"; } 2>/dev/null
 }
 shoot() {
@@ -419,16 +516,21 @@ start() {
 running() {
 	kill -0 "$qemu_pid" 2>/dev/null
 }
-# The machine has ended, by itself or as asked.
+# The machine has ended, by itself or as asked. Its monitor's number is forgotten: the shell takes it for another
+# file, such as the terminal, and a command would be written there.
 ended() {
 	wait "$qemu_pid" 2>/dev/null || true
 	exec {monitor}>&-
-	qemu_pid=
+	qemu_pid='' monitor=''
 }
 
 if [[ -n $from ]]; then
-	[[ -s $state && $(<"$state") == "$firmware $iso" && -s $out/vmlinuz && -s $out/initrd.gz && -s $disk ]] ||
+	[[ -s $state && $(head -n 1 "$state") == "$firmware $iso" && -s $out/vmlinuz && -s $out/initrd.gz && -s $disk ]] ||
 		fail "$out has no machine saved from $iso with $firmware: run with TARE_TEST_SAVE=$from first."
+	# The installer has read its answers, the language among them. A state file with no language is of an older run.
+	saved_language=$(sed -n 2p "$state")
+	[[ -z $saved_language || $saved_language == "${language:-en}" ]] ||
+		fail "$out has a machine saved with the language $saved_language, and not ${language:-en}: give TARE_TEST_LANGUAGE as in the run that saved it."
 	qemu-img snapshot -l "$disk" | awk -v name="$from" '$2 == name {found = 1} END {exit !found}' ||
 		fail "$disk has no machine saved before $from: run with TARE_TEST_SAVE=$from first."
 	files_disc
@@ -448,7 +550,7 @@ else
 	elif [[ $firmware != bios ]]; then
 		cp "$ovmf_vars" "$vars"
 	fi
-	echo "$firmware $iso" >"$state"
+	printf '%s\n' "$firmware $iso" "${language:-en}" >"$state"
 	say "installing with $accel, the $files's answers and scripts and the test's own answers..."
 	start "${installer[@]}" -serial "file:$log"
 fi
@@ -456,8 +558,9 @@ fi
 # The install, followed in the installer's log: each stage of the installer and each step of debian-hooks.sh is
 # said as it starts. A step that fails ends the test, and so does an installer with nothing new in its log or on
 # its screen for too long: it has asked something the answers do not have, or it has stopped.
+# The end of the step network is when the install's own time starts, in partitioned.
 limit=$(patient 2400) quiet=$(patient 300)
-began=$SECONDS changed=$SECONDS lines=0 size=0 picture='' turn=0 done_late='' saved=''
+began=$SECONDS changed=$SECONDS lines=0 size=0 picture='' turn=0 done_late='' saved='' partitioned=''
 follow() {
 	local total line step code
 	[[ -e $log ]] || return 0
@@ -480,9 +583,16 @@ follow() {
 		"install-test: no place for the tree's packages")
 			stop install "the installer could not put the tree's packages in the place of the image's, after $(clock): $iso has no /tare/packages, or nothing could be mounted over it. Its log is $log."
 			;;
+		"install-test: firmware found: "*)
+			say "the installer has ${line##* } as firmware that the computer needs, after $(clock)"
+			;;
+		"install-test: no firmware to find: "*)
+			stop install "the installer's disc has no /firmware/${line##* }, which its list of firmware names, after $(clock): the new system could not show where it takes a computer's firmware from. Its log is $log."
+			;;
 		"install-test: "*" ended "*)
 			read -r _ step _ code <<<"$line"
 			[[ $step != late || $code != 0 ]] || done_late=1
+			[[ $step != network ]] || partitioned=$(date +%s)
 			[[ $code == 0 || $step == connect ]] ||
 				stop install "debian-hooks.sh $step failed with $code after $(clock): see $log."
 			;;
@@ -513,6 +623,7 @@ while running; do
 done
 ended
 follow
+restarted=$(date +%s)
 if [[ -n $saved ]]; then
 	qemu-img snapshot -l "$disk" | awk -v name="$save" '$2 == name {found = 1} END {exit !found}' ||
 		fail "$firmware: QEMU did not save the machine: $(tail -n 3 "$work/qemu.log")"
@@ -670,13 +781,54 @@ check() {
 kept() {
 	tee -a "$checks_log"
 }
-# A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages
-# were left out, or dpkg when one could not be set up. The scripts end with 0 all the same, so the line is all
-# there is to see.
-readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: Tare.s packages|dpkg: error processing package (gnome-shell-extension-)?tare-'
+# in_log WHAT has|lacks|once PATTERN [TAG]: a check like those, of the installer's log, which is this computer's file:
+# that it has a line with the pattern, or has none, or has exactly one. With lacks, lines logged under TAG, the word
+# after the time, are left out.
+in_log() {
+	local found count except="^[A-Z][a-z]+ +[0-9]+ [0-9:]+ ${4:-}(\[[0-9]+\])?: "
+	printf '\n== %s\n' "$1" >>"$checks_log"
+	if [[ -n ${4:-} ]]; then
+		found=$(grep -aE "$3" "$log" | grep -avE "$except" | head -n 3 || true)
+		asked "grep -aE '$3' $log | grep -avE '$except' | head -n 3" 0 "$found"
+	else
+		found=$(grep -aE "$3" "$log" | head -n 3 || true)
+		asked "grep -aE '$3' $log | head -n 3" 0 "$found"
+	fi
+	if [[ $2 == has ]]; then
+		[[ -n $found ]] || wrong+=("$1 (found: no such line in $log)")
+	elif [[ $2 == once ]]; then
+		count=$(grep -acE "$3" "$log" || true)
+		if ((count == 0)); then
+			wrong+=("$1 (found: no such line in $log)")
+		elif ((count > 1)); then
+			wrong+=("$1 (found: $count such lines in $log: $(one_line "$found"))")
+		fi
+	else
+		[[ -z $found ]] || wrong+=("$1 (found: $(one_line "$found"))")
+	fi
+}
+# keep_list NAME COMMAND [SECONDS]: what the command says in the new system, as OUT_DIR/FIRMWARE-NAME.txt. One that
+# fails is no fault of the install: it is said, and there is no file, which is not to be taken for an empty list.
+keep_list() {
+	local code=0 file=$out/$firmware-$1.txt
+	guest "$2" "${3:-}" || code=$?
+	if ((code)); then
+		say "the new system did not give its list for $file: the command ended with $code"
+		return 0
+	fi
+	printf '%s' "${output:+$output$'\n'}" >"$file"
+}
+# A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages were
+# left out or, on a system from the image, GRUB kept its name or no certificate was made, or dpkg when one could not
+# be set up, or debian-hooks.sh when tasksel could not install the language's packages. The scripts end with 0 all the
+# same, so the line is all there is to see. And the installer's own line on a part of its post-base-installer.d that
+# failed, which it goes on from: one of them finds the firmware and the microcode. Its like on apt-setup's part for
+# Debian's mirror is in every install without a network, and is no fault.
+readonly script_errors='(grub-name|boot-theme|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: (Tare.s packages|grub-name failed|the computer.s own certificate could not be made)|The language.s packages are not installed: tasksel|dpkg: error processing package (gnome-shell-extension-)?tare-|/usr/lib/post-base-installer\.d/[^ ]+ returned error code'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
+	local downloads='Get:[0-9]+ https?://'
 	local setting='GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop' place=/usr/share/backgrounds/tare/
 	# Each file that the three picture settings name, read as the first account by GNOME's image library, which
 	# says its size.
@@ -685,7 +837,11 @@ installed_checks() {
 	{
 		printf '# What install-test.sh asked of the system installed from %s with %s, and what it answered.\n' "$iso" "$firmware"
 		printf '# SHA-256 of the image: %s\n' "$image_sum"
-		printf "# Its answers, scripts and packages were the %s's.\n" "$files"
+		if [[ $files == tree && -n $has_system ]]; then
+			echo "# Its answers and scripts were the tree's, and its packages the image's."
+		else
+			printf "# Its answers, scripts and packages were the %s's.\n" "$files"
+		fi
 	} >"$checks_log"
 	# shellcheck disable=SC2016 # the new system's own variables
 	check 'its name' '. /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' \
@@ -709,6 +865,12 @@ installed_checks() {
 	check "the initramfs's switch" \
 		'grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]' \
 		"grep '^update_initramfs' /etc/initramfs-tools/update-initramfs.conf; dpkg --verify initramfs-tools"
+	# The firmware that the installer was given to find (firmware_name, above): the pool's, and not the installer's own
+	# older file of it.
+	# shellcheck disable=SC2016 # dpkg-query's own field
+	[[ -z $firmware_name ]] || check "the computer's firmware, from the image's packages" \
+		'[ "$(dpkg-query -W -f='\''${Version}'\'' '"$firmware_name"' 2>/dev/null)" = '\'"$firmware_version"\'' ]' \
+		"dpkg-query -W $firmware_name"
 	# shellcheck disable=SC2016
 	check 'the package tare-desktop-settings' \
 		'[ "$(dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings)" = '\''install ok installed'\'' ]' \
@@ -788,6 +950,23 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	check 'the sources' 'said=$(tare-sources list --json) && echo "$said" | grep -Eq '\''"title" *: *"Debian"'\''' \
 		'tare-sources list --json'
+	# The test's country is Portugal. In English, another country's language, the setup gives the system Portugal's formats
+	# (debian-late.sh): it reads the language from this file, which a system from the image has again only by the link
+	# that debian-hooks.sh copied makes. In Portuguese the language's own locale has them, and nothing is set.
+	[[ -n $language ]] || check "the country's formats" "grep -Eqx 'LC_TIME=\"?pt_PT\.UTF-8\"?' /etc/default/locale" \
+		"grep -E '^(LANG|LC_TIME)=' /etc/default/locale"
+	[[ -z $has_system ]] || system_checks
+	# With a network card there is a network, and the image still installs from itself alone. What apt takes from the
+	# disc has a Get: line too, with another address. The setup's own runs of apt are in its log alone.
+	# Not counted is what the installer does after all of Tare's: its finish-install.d/10apt-cdrom-setup turns the disc's
+	# line off and runs apt-get update in the new system, which with a network fetches the lists. An install from any
+	# image does that. Its lines are the ones under the tag finish-install.
+	if [[ -n ${TARE_TEST_NIC:-} ]]; then
+		check "nothing from the network, in the setup's log" "[ -s $setup ] && ! grep -Eq '$downloads' $setup" \
+			"grep -E '$downloads' $setup | head -n 3; ls -l $setup"
+		in_log "nothing from the network, in the installer's log" lacks "$downloads" finish-install
+	fi
+	[[ -z $language ]] || language_checks
 	[[ $firmware != bios ]] || return 0
 	# With UEFI, GRUB under Tare's name, where tare-release moved it as the installer set it up, and GRUB's answer
 	# that keeps its copy in the path for removable disks, which the move goes by.
@@ -796,6 +975,45 @@ installed_checks() {
 	check "GRUB's copy for removable disks" \
 		"debconf-show grub-efi-amd64 | grep -q 'grub2/force_efi_extra_removable: true'" \
 		'debconf-show grub-efi-amd64 | grep extra_removable'
+}
+
+# What only an image with the system on it has to answer for: that the installer copied the system, in the words of its
+# own live-installer, and made no base system from packages. A machine saved after the copy has no word of either in
+# its log. What the copy brought and must not stay, or must not be the same on every computer, comes after.
+system_checks() {
+	if [[ $from != @(packages|late) ]]; then
+		in_log 'the copy of the system' has 'Using squashfs support for /cdrom/live/filesystem\.squashfs'
+		in_log 'no package run for the base system' lacks 'debootstrap:'
+		# The hooks keep the installer from building it until the end, when all that goes in it is there. Each build
+		# takes some ten seconds. An install the old way has one more, the kernel's own.
+		in_log 'the initramfs built once' once 'update-initramfs: Generating'
+	fi
+	check "the image's apt setting" '[ ! -e /etc/apt/apt.conf.d/00tare-install ]' 'ls -l /etc/apt/apt.conf.d'
+	check "the computer's own ID" "grep -Eqx '[0-9a-f]{32}' /etc/machine-id" 'cat /etc/machine-id'
+	check "the computer's own name" "[ \"\$(hostname)\" = $host ]" hostname
+	# The image is made without the key and the certificate that the package ssl-cert makes, ssl-cert-snakeoil.key and
+	# ssl-cert-snakeoil.pem: a key that many computers have is no secret. Both have to be there, made anew.
+	check "the computer's own certificate" \
+		'[ ! -x /usr/sbin/make-ssl-cert ] || { [ -s /etc/ssl/private/ssl-cert-snakeoil.key ] && [ -s /etc/ssl/certs/ssl-cert-snakeoil.pem ]; }' \
+		'ls -l /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem'
+	# debian-late.sh writes these two again, each with its key in a file, and tare-sources then gives them their name and
+	# puts the key inside them. Where a key could not be had, the source is not written again: the one the image already
+	# had stays as it was, brought up to date when the image was made, and one it did not have is not there, which is no
+	# fault here.
+	# shellcheck disable=SC2016 # the new system's own variables
+	check "Tare's sources brought up to date" \
+		'for file in /etc/apt/sources.list.d/vscode.sources /etc/apt/sources.list.d/claude-desktop.sources; do [ ! -e "$file" ] || grep -q "^X-Tare-Name:" "$file" || exit 1; done; [ ! -e /etc/apt/keyrings/packages.microsoft.asc ] && [ ! -e /etc/apt/keyrings/downloads.claude.ai.asc ]' \
+		'grep -E "^(X-Tare-Name|Signed-By):" /etc/apt/sources.list.d/vscode.sources /etc/apt/sources.list.d/claude-desktop.sources; ls /etc/apt/keyrings/packages.microsoft.asc /etc/apt/keyrings/downloads.claude.ai.asc'
+}
+# With TARE_TEST_LANGUAGE: the locale, and the packages of the language: Debian's own, and Firefox's and LibreOffice's.
+# Firefox's is named after the region or after the language, as Mozilla has it.
+language_checks() {
+	# shellcheck disable=SC2016 # dpkg-query's own fields
+	local query='dpkg-query -W -f='\''${Package} ${Status}\n'\''' installed="grep -q ' install ok installed\$'"
+	check 'the language' "grep -Eqx 'LANG=\"?pt_PT\.UTF-8\"?' /etc/default/locale" 'cat /etc/default/locale'
+	check "the language's packages" \
+		"$query task-portuguese | $installed && $query libreoffice-l10n-pt | $installed && $query firefox-l10n-pt-pt firefox-l10n-pt | $installed" \
+		"$query task-portuguese libreoffice-l10n-pt firefox-l10n-pt-pt firefox-l10n-pt"
 }
 
 # The GRUB check, with Secure Boot. GRUB's folder in the EFI partition, and so its name in the firmware's boot
@@ -858,7 +1076,23 @@ failed_units=$(xargs <<<"$output")
 drawn
 keep first-boot || true
 took=$((SECONDS - began))
+# The lists that two installs are compared by, from an image with the system on it and from one without. No system is
+# without packages: an empty list of them, or one whose command failed on the way, is refused before it is sorted.
+# shellcheck disable=SC2016 # dpkg-query's own fields
+keep_list packages 'listed=$(dpkg-query -W -f='\''${Package} ${Version}\n'\'') && [ -n "$listed" ] && printf "%s\n" "$listed" | sort'
+# shellcheck disable=SC2016 # the new system's own variables
+keep_list manual 'listed=$(apt-mark showmanual) && [ -n "$listed" ] && printf "%s\n" "$listed" | sort'
+keep_list caps 'command -v getcap >/dev/null && getcap -r /usr 2>/dev/null | sort'
+# It reads every file of every package. That it finds some changed is no failure of the command, nor is that it finds
+# none.
+# shellcheck disable=SC2016
+keep_list verify 'listed=$(dpkg --verify) || [ $? -eq 1 ] || exit 2; [ -z "$listed" ] || printf "%s\n" "$listed" | sort' 300
 installed_checks
+if [[ -z $partitioned && $from != @(packages|late) ]]; then
+	wrong+=("the time the install took (found: the end of debian-hooks.sh's step network was not seen in $log)")
+fi
+[[ -z $partitioned ]] ||
+	printf '\ninstall-test: %d seconds from the end of partitioning to the restart\n' $((restarted - partitioned)) >>"$checks_log"
 if ((${#wrong[@]})); then
 	list=$(printf '%s; ' "${wrong[@]}")
 	echo >>"$checks_log"

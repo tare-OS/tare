@@ -1,13 +1,13 @@
 name: Store
 
-# The three packages that are compiled: Tare Store's, tare-store, and the icon service's, tare-icons, each from the
-# release that packages/sources.conf pins, and tare-sources, from the folder packages/tare-sources. Tare's other
-# packages are files that any system packs; these are programs in C, linked to the libraries of the system that builds
-# them. So they are built apart, in Debian testing, which Tare is made of and the runners' Ubuntu is not. The Check,
-# Image and Release workflows call this one, and the run that called it gets the packages as its artifact "store". The
-# job can only read: what it downloads and compiles is the source of the first two, by the checksums that are pinned,
-# and the signing keys of the sources that tare-sources predefines, by the fingerprints in
-# packages/tare-sources/data/keys.
+# The four packages that are compiled: Tare Store's, tare-store, Git Accounts', tare-git-accounts, and the icon
+# service's, tare-icons, each from the release that packages/sources.conf pins, and tare-sources, from the folder
+# packages/tare-sources. Tare's other packages are files that any system packs; these are programs in C, linked to the
+# libraries of the system that builds them. So they are built apart, in Debian testing, which Tare is made of and the
+# runners' Ubuntu is not. The Check, Image and Release workflows call this one, and the run that called it gets the
+# packages as its artifact "store". The job can only read: what it downloads and compiles is the source of the first
+# three, by the checksums that are pinned, and the signing keys of the sources that tare-sources predefines, by the
+# fingerprints in packages/tare-sources/data/keys.
 on:
   workflow_call:
     inputs:
@@ -53,9 +53,11 @@ jobs:
       - name: Install what the builds need
         run: |
           packages/store.sh unpack "$RUNNER_TEMP/store"
+          packages/git-accounts.sh unpack "$RUNNER_TEMP/git-accounts"
           packages/icons.sh unpack "$RUNNER_TEMP/icons"
           packages/tare-sources.sh unpack "$RUNNER_TEMP/sources"
           apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/store"
+          apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/git-accounts"
           apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/icons"
           apt-get build-dep -y -q --no-install-recommends "$RUNNER_TEMP/sources"
       - name: Build the packages
@@ -68,6 +70,7 @@ jobs:
             VERSION=${VERSION/-/'~'}
           fi
           packages/store.sh "$VERSION" dist/packages
+          packages/git-accounts.sh "$VERSION" dist/packages
           packages/icons.sh "$VERSION" dist/packages
           packages/tare-sources.sh "$VERSION" dist/packages
       # The package's build runs the tests too, but without the checks of memory and undefined behaviour.

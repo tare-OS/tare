@@ -166,7 +166,8 @@ check() {
 	url=${TARE_REPOSITORY_URL:-https://$address}/dists/$suite
 	mkdir -- "$work/live"
 	for file in InRelease Release; do
-		curl -fsSL --proto '=https,file' --retry 3 -o "$work/live/$file" "$url/$file" 2>"$work/curl.log" ||
+		curl -fsSL --proto '=https,file' --retry 3 --retry-all-errors -o "$work/live/$file" "$url/$file" \
+			2>"$work/curl.log" ||
 			fail "Unable to download $url/$file: $(tail -n 1 "$work/curl.log")"
 	done
 	signed_index "$work/live" "$url"

@@ -4,10 +4,11 @@
 : "${test_dir:?run these with: bash test}"
 
 # Stand-ins for the releases that the packages are made from: the dock, the top bar, Tiling Assistant and Coverflow
-# Alt-Tab, each a zip as its release has it, Tare Theme, and the source of Tare Store. They are made once for a run, in $test_dir/sources, which
+# Alt-Tab, each a zip as its release has it, Tare Theme, and the sources of Tare Store and Git Accounts. They are made once for a run, in $test_dir/sources, which
 # is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
 # the store or the icon service. These are their versions.
 readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 theme_stand_in=9.3.0 store_stand_in=9.5.0
+readonly accounts_stand_in=9.6.0 actionlint_stand_in=9.7.0
 # Tiling Assistant and Coverflow Alt-Tab, which are other projects': their names to GNOME, and where a new account's home
 # is copied from.
 readonly tiling='tiling-assistant@leleat-on-github' coverflow='CoverflowAltTab@palatis.blogspot.com'
@@ -148,6 +149,46 @@ store_archive() {
 	rm -r "$dir"
 }
 
+# accounts_archive FILE VERSION: the same of Git Accounts, for packages/git-accounts.sh. Its package, tare-git-accounts,
+# depends on two others, and its changelog has no epoch, as the real one has none.
+accounts_archive() {
+	local file=$1 version=$2 dir source
+	dir=$(mktemp -d -p "$test_dir")
+	source=$dir/tare-git-accounts-$version
+	mkdir -p "$source/build-aux/debian/source"
+	printf '%s\n' "project('tare-git-accounts', 'c'," "  version : '$version'," ')' >"$source/meson.build"
+	echo 'the app' >"$source/tare-git-accounts"
+	# shellcheck disable=SC2016 # debhelper fills these in, not the shell
+	printf '%s\n' 'Source: tare-git-accounts' 'Section: gnome' 'Priority: optional' 'Maintainer: Nobody <nobody@tare.test>' \
+		'Build-Depends: debhelper-compat (= 13)' 'Standards-Version: 4.7.2' 'Rules-Requires-Root: no' '' \
+		'Package: tare-git-accounts' 'Architecture: any' 'Depends: gh, git, ${misc:Depends}' \
+		'Description: stand-in for Git Accounts' ' It has one file.' >"$source/build-aux/debian/control"
+	printf '%s\n' '#!/usr/bin/make -f' '%:' $'\tdh $@ --buildsystem=none' >"$source/build-aux/debian/rules"
+	chmod +x "$source/build-aux/debian/rules"
+	echo 'tare-git-accounts usr/bin' >"$source/build-aux/debian/install"
+	echo '3.0 (quilt)' >"$source/build-aux/debian/source/format"
+	printf '%s\n' "tare-git-accounts ($version-1) unstable; urgency=medium" '' '  * Git Accounts, as its release has it.' '' \
+		' -- Nobody <nobody@tare.test>  Thu, 01 Jan 2026 00:00:00 +0000' >"$source/build-aux/debian/changelog"
+	tar -C "$dir" --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$file" "${source##*/}"
+	rm -r "$dir"
+}
+
+# actionlint_archive FILE: the archive of a release of actionlint, as far as packages/build.sh reads one. With NO_FILE
+# set, it has not that file.
+actionlint_archive() {
+	local dir
+	dir=$(mktemp -d -p "$test_dir")
+	mkdir "$dir/man" "$dir/docs"
+	printf '%s\n' '#!/bin/sh' 'echo "the linter"' >"$dir/actionlint"
+	chmod 755 "$dir/actionlint"
+	printf '%s\n' '.TH ACTIONLINT 1' '.SH NAME' 'actionlint \- the linter' >"$dir/man/actionlint.1"
+	echo 'The licence of actionlint' >"$dir/LICENSE.txt"
+	echo 'More of it' >"$dir/docs/usage.md"
+	[[ -z ${NO_FILE-} ]] || rm "$dir/$NO_FILE"
+	tar -C "$dir" --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$1" .
+	rm -r "$dir"
+}
+
 # pins DIR: a sources.conf that pins the stand-ins as they are in DIR.
 pins() {
 	printf '%s\n' "dock_version=$dock_stand_in" "dock_sha256=$(checksum "$1/tare-dock-$dock_stand_in.zip")" \
@@ -156,7 +197,10 @@ pins() {
 		shell_version=51 "coverflow_version=$coverflow_stand_in" \
 		"coverflow_sha256=$(checksum "$1/coverflow-alt-tab-$coverflow_stand_in.zip")" \
 		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")" \
-		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")"
+		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")" \
+		"git_accounts_version=$accounts_stand_in" \
+		"git_accounts_sha256=$(checksum "$1/tare-git-accounts-$accounts_stand_in.tar.xz")" \
+		"actionlint_version=$actionlint_stand_in" "actionlint_sha256=$(checksum "$1/actionlint-$actionlint_stand_in.tar.gz")"
 }
 
 # source_keys: in $test_dir/source-keys, the signing keys that stand in for those of the sources that tare-sources
@@ -177,12 +221,24 @@ source_keys() {
 	stop_gpg "$dir/gnupg"
 }
 
+# once NAME FUNCTION: the function, run by the first test of a run that gets here; one that comes meanwhile waits for it.
+once() {
+	(
+		flock 9
+		[[ ! -e $test_dir/$1.made ]] || exit 0
+		"$2"
+		: >"$test_dir/$1.made"
+	) 9>"$test_dir/$1.lock"
+}
+
 # stand_in_sources: all of them, where the run has not made them yet, and beside their folder the sources.conf that pins
 # them. The dock is for GNOME Shell 45 and later, the top bar for 46 and later, Tiling Assistant for 50 and
 # 51, Coverflow Alt-Tab for 51 alone.
 stand_in_sources() {
+	once sources make_stand_in_sources
+}
+make_stand_in_sources() {
 	local dir=$test_dir/sources
-	[[ ! -e $dir.conf ]] || return 0
 	mkdir -p "$dir"
 	extension_zip "$dir/tare-dock-$dock_stand_in.zip" tare-dock tare-dock@tare-os "$dock_stand_in" '["51", "45", "46"]'
 	extension_zip "$dir/tare-topbar-$topbar_stand_in.zip" tare-topbar tare-topbar@tare-os "$topbar_stand_in" '["46", "51"]'
@@ -190,6 +246,8 @@ stand_in_sources() {
 	extension_zip "$dir/coverflow-alt-tab-$coverflow_stand_in.zip" coverflow-alt-tab "$coverflow" "$coverflow_stand_in" '["51"]'
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
+	accounts_archive "$dir/tare-git-accounts-$accounts_stand_in.tar.xz" "$accounts_stand_in"
+	actionlint_archive "$dir/actionlint-$actionlint_stand_in.tar.gz"
 	source_keys
 	pins "$dir" >"$dir.conf"
 }
@@ -222,11 +280,13 @@ packages_tree() {
 
 # The packages, built once for all the tests of a run, in $test_dir/packages, from such a copy.
 build_packages() {
-	[[ ! -d $test_dir/packages ]] || return 0
-	[[ ! -d $test_dir/tree ]] || rm -r "$test_dir/tree"
+	once packages make_test_packages
+}
+make_test_packages() {
 	packages_tree "$test_dir/tree"
 	TARE_PACKAGES_DIR=$test_dir/tree packages/build.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	TARE_PACKAGES_DIR=$test_dir/tree packages/store.sh 0.1.0~test "$test_dir/packages" >/dev/null
+	TARE_PACKAGES_DIR=$test_dir/tree packages/git-accounts.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	TARE_PACKAGES_DIR=$test_dir/tree packages/icons.sh 0.1.0~test "$test_dir/packages" >/dev/null
 	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR=$test_dir/tree \
 		packages/tare-sources.sh 0.1.0~test "$test_dir/packages" >/dev/null
@@ -246,6 +306,7 @@ packages_for_shells() {
 	pins "$dir/sources" >"$dir/tree/sources.conf"
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/build.sh 0.1.0 "$2" >/dev/null
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/store.sh 0.1.0 "$2" >/dev/null
+	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/git-accounts.sh 0.1.0 "$2" >/dev/null
 	TARE_SOURCES="$dir/sources" TARE_PACKAGES_DIR="$dir/tree" packages/icons.sh 0.1.0 "$2" >/dev/null
 	KEYS_DIR=$test_dir/source-keys/keys TARE_PACKAGES_DIR="$dir/tree" packages/tare-sources.sh 0.1.0 "$2" >/dev/null
 }
@@ -261,11 +322,13 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The ten, and nothing else: five with Tare's version, five with their own before it. tare-sources, the icon
-	# service's and the store's are for the architecture that built them.
-	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
+	# The twelve, and nothing else: five with Tare's version, seven with their own before it. tare-sources, the icon
+	# service's, the store's and that of Git Accounts are for the architecture that built them, and actionlint for amd64.
+	diff -u <(printf '%s\n' "actionlint_$actionlint_stand_in~tare0.1.0~test_amd64.deb" \
+		"gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
+		"tare-git-accounts_$accounts_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		tare-release_0.1.0~test_all.deb "tare-sources_0.1.0~test_$(dpkg --print-architecture).deb" "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
@@ -281,7 +344,7 @@ test_packages_keyring() {
 		<(package_files tare-archive-keyring)
 	[[ $(dpkg-deb -f "$test_dir/packages"/tare-archive-keyring_*.deb Architecture) == all ]]
 	# xz, whatever the build machine's default is.
-	ar t "$test_dir/packages"/tare-archive-keyring_*.deb | grep -Fqx data.tar.xz
+	ar t "$test_dir/packages"/tare-archive-keyring_*.deb | grep_all -Fx data.tar.xz
 
 	# A key alone does not turn the source on while the address is a placeholder. Debian's CD key stands in for Tare's.
 	packages_tree "$root/tree"
@@ -370,7 +433,10 @@ dpkg_in() {
 	fakeroot -- env LC_ALL=C PATH="$tools" dpkg --root="$fs" --log=/dev/null --force-script-chrootless \
 		--force-not-root "$@" >"$fs.log" 2>"$fs.err" || code=$?
 	# Where needrestart is installed, as on GitHub's machines, dpkg also runs its hook, which misses touch in $tools.
-	sed -i -e '/^libfakeroot internal error: /d' \
+	# That hook may still be at work when dpkg, and fakeroot with it, has ended: fakeroot then says so in three more
+	# lines of its own, now and then, which change nothing either.
+	sed -i -e '/^libfakeroot internal error: /d' -e '/^libfakeroot, when sending message: /d' \
+		-e '/^fakeroot internal error #[0-9]*: /d' -e '/^semop([0-9]*): encountered an error: /d' \
 		-e '/^\/usr\/lib\/needrestart\/dpkg-status: [0-9]*: touch: not found$/d' "$fs.err"
 	if ((code != 0)); then
 		cat "$fs.log" "$fs.err" >&2
@@ -420,7 +486,7 @@ test_packages_release() {
 	# One plain file in /etc, the only one dpkg keeps when the package is removed; the others there are links.
 	[[ $(dpkg-deb --fsys-tarfile "$release" | tar -tv | awk '/^-/ && $NF ~ /^\.\/etc\// {print $NF}') == ./etc/dpkg/origins/tare ]]
 	[[ $(dpkg-deb --info "$release" conffiles) == /etc/dpkg/origins/tare ]]
-	dpkg-deb --fsys-tarfile "$release" | tar -tv | grep -q '^-rwxr-xr-x .* \./usr/libexec/tare/grub-name$'
+	dpkg-deb --fsys-tarfile "$release" | tar -tv | grep_all '^-rwxr-xr-x .* \./usr/libexec/tare/grub-name$'
 	dpkg-deb -x "$release" "$root/files"
 	[[ $(readlink "$root/files/etc/issue") == /usr/share/tare/issue ]]
 	[[ $(readlink "$root/files/etc/issue.net") == /usr/share/tare/issue.net ]]
@@ -477,7 +543,7 @@ EOF
 	dpkg_in --unpack "$release"
 	warned /usr/lib/os-release /etc/issue /etc/issue.net
 	# Cut off before configure: the name is Tare's already, and so is GRUB's setting, for both of its readers.
-	grep -A1 '^Package: tare-release$' "$fs/var/lib/dpkg/status" | grep -qx 'Status: install ok unpacked'
+	grep -A1 '^Package: tare-release$' "$fs/var/lib/dpkg/status" | grep_all -x 'Status: install ok unpacked'
 	[[ $(state) == '"Tare"|Tare \n \l|debian|Debian1' ]]
 	[[ $(grub_name) == Tare ]]
 	[[ $(grub_name menu) == Tare ]]
@@ -917,7 +983,7 @@ test_packages_branding() {
 	# GNOME knows a picture by its first bytes, not by its name: an SVG whose tag starts after the first 256 is an
 	# XML file to it, which it does not draw. So no SVG of the package has a longer comment before its tag.
 	while IFS= read -r file; do
-		head -c 256 "$files/$file" | grep -q '<svg'
+		head -c 256 "$files/$file" | grep_all '<svg'
 	done < <(package_files tare-branding | grep '\.svg$')
 	[[ $(package_files tare-branding | grep -c '\.svg$') == 8 ]]
 	# The white emblem has no brass, the symbolic one a single colour.
@@ -1195,9 +1261,10 @@ test_packages_extensions() {
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
 	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 tiling_version \
-		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256) \
+		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256 \
+		git_accounts_version git_accounts_sha256 actionlint_version actionlint_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
-	if grep -Evx '#.*|[a-z]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
+	if grep -Evx '#.*|[a-z_]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
 	# field NAME FIELD: that field of the built package.
 	field() { dpkg-deb -f "$test_dir/packages/gnome-shell-extension-tare-$1"_*.deb "$2"; }
 	[[ $(field dock Version) == "$dock_stand_in+tare0.1.0~test" && $(field topbar Version) == "$topbar_stand_in+tare0.1.0~test" ]]
@@ -1257,6 +1324,7 @@ EOF
 	cp "$test_dir/sources/tiling-assistant-$tiling_stand_in.zip" "$root/web/$tiling.shell-extension.zip"
 	cp "$test_dir/sources/coverflow-alt-tab-$coverflow_stand_in.zip" "$root/web/?format=zip"
 	cp "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" "$root/web/"
+	cp "$test_dir/sources/actionlint-$actionlint_stand_in.tar.gz" "$root/web/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz"
 	# build OUT: a build of that tree, with the archives of $sources and that curl.
 	build() {
 		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$1"
@@ -1271,12 +1339,13 @@ EOF
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_stand_in/$tiling.shell-extension.zip" \
 		"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_stand_in/?format=zip" \
-		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
-	diff -u <(cd "$test_dir/sources" && sha256sum -- coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
+		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz" \
+		"https://github.com/rhysd/actionlint/releases/download/v$actionlint_stand_in/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz") "$root/asked"
+	diff -u <(cd "$test_dir/sources" && sha256sum -- actionlint* coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
 	# With every archive there already, no download is said.
 	build "$root/again" >"$root/said"
 	if grep -q Downloading "$root/said"; then return 1; fi
-	[[ $(wc -l <"$root/asked") == 5 ]]
+	[[ $(wc -l <"$root/asked") == 6 ]]
 	for file in "$root/next"/*.deb; do
 		cmp "$file" "$root/again/${file##*/}"
 	done
@@ -1320,7 +1389,7 @@ EOF
 		stops "$sources/$file does not have the SHA-256 checksum that packages/sources.conf pins for $name: it is not used."
 		[[ $(<"$sources/$file") == 'another archive' ]]
 	done
-	[[ $(wc -l <"$root/asked") == 5 ]]
+	[[ $(wc -l <"$root/asked") == 6 ]]
 	# A download with another checksum is not kept at all, and neither is one that fails.
 	fresh
 	rm "$sources/tare-topbar-$topbar_stand_in.zip"
@@ -1329,7 +1398,8 @@ EOF
 	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-topbar."
 	rm "$root/web/tare-topbar@tare-os.zip"
 	stops "Unable to download $file."
-	diff -u <(printf '%s\n' "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" "tare-store-$store_stand_in.tar.xz" \
+	diff -u <(printf '%s\n' "actionlint-$actionlint_stand_in.tar.gz" "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" \
+		"tare-git-accounts-$accounts_stand_in.tar.xz" "tare-store-$store_stand_in.tar.xz" \
 		"tare-theme-$theme_stand_in.tar.gz" "tiling-assistant-$tiling_stand_in.zip") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
 	file=$sources/tare-dock-$dock_stand_in.zip
@@ -1400,7 +1470,7 @@ test_packages_theme() {
 	for name in 'extensions/tare-dock@tare-os/*' "$topbar/"{'*',stylesheet.css,'locale/*','src/tray/*'} \
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
-		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' \
+		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' 'actionlint/*' \
 		"extensions/$tiling/*" "extensions/$coverflow/"{'*',lib.js,effects/glitch_effect.glsl} \
 		"extensions/$coverflow/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
@@ -1409,13 +1479,14 @@ test_packages_theme() {
 			return 1
 		}
 	done
-	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause CC-BY-SA-4.0 MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause BSD-3-clause-Go Apache-2.0 CC-BY-SA-4.0 MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	# A part can be under more than one of them, as the program actionlint is with the libraries in it.
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
-		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
+		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sed 's/ and /\n/g' | sort -u)
 	[[ $(package_files tare-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
-	package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
-	if package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
-	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep -q '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
+	package_files tare-theme | grep_all -Fx ./usr/share/icons/Tare/cursors/default
+	if package_files tare-theme | grep_all -Fx ./usr/share/icons/Tare/index.theme; then return 1; fi
+	dpkg-deb --fsys-tarfile "$icons" | tar -tv | grep_all '^l.* \./usr/share/icons/Tare-yellow/scalable/apps/other-name\.svg -> app\.svg$'
 	diff -u <(printf '%s\n' ./usr/share/doc/tare-theme/LICENSE ./usr/share/doc/tare-theme/NOTICE \
 		./usr/share/doc/tare-theme/changelog.gz ./usr/share/doc/tare-theme/copyright \
 		./usr/share/doc/tare-theme/licenses/MPL-2.0.txt.gz ./usr/share/tare/icons/folders ./usr/share/tare/icons/shades) \
@@ -1503,6 +1574,20 @@ test_packages_theme() {
 	pass "Tare Theme: the themes, folders made from Adwaita and gone with the package, and the default only while installed"
 }
 
+# units_in_a_root: whether a package built here switches its user units on in the tests' throwaway root. Ubuntu's
+# debhelper, from 13.31, has a package do that only where dpkg works on the running system (an empty DPKG_ROOT), so
+# there the tests cannot see what they ask of the units, and say so once. Debian's debhelper has no such condition, and
+# the packages that go on the image are built with that one, also on such a computer (packages/debian-testing.sh).
+# shortcut: those checks are not run on such a computer at all; run the two tests in the Debian testing folder too
+# when the units' packaging is changed on one.
+units_in_a_root() {
+	! grep -qs DPKG_ROOT /usr/share/debhelper/autoscripts/postinst-systemd-user-enable && return 0
+	[[ -e $test_dir/units-said ]] ||
+		echo " This computer's debhelper keeps user units off in a throwaway root: what the tests ask of them is not run here." >&2
+	: >"$test_dir/units-said"
+	return 1
+}
+
 # systemd_stand_in DIR: deb-systemd-helper for PATH, in DIR: Debian's own, which makes the links of a service that is
 # switched on, in the folder DPKG_ROOT alone. With no DPKG_ROOT, which would be this computer, it does nothing and
 # fails. deb-systemd-invoke, which talks to the users' running systemd, is not there at all.
@@ -1531,8 +1616,9 @@ test_packages_settings_files() {
 	dpkg-deb -x "$settings" "$fs"
 	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
 	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
-	# The dock, the top bar and the theme come with it, and each of them can be taken away again.
-	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons' ]]
+	# The dock, the top bar, the theme, Git Accounts and actionlint come with it, also to a computer that had it before them, and each of
+	# them can be taken away again.
+	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts, actionlint' ]]
 	# Coverflow Alt-Tab's and Tiling Assistant's, all in the folder that a new account's home is copied from.
 	for name in "$coverflow/coverflow-alt-tab" "$tiling/tiling-assistant"; do
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
@@ -1573,14 +1659,14 @@ test_packages_settings_files() {
 	ln -s "$fs/usr/share/tare/apt-png-catalog-icons.conf" "$root/apt/60tare-png-catalog-icons"
 	printf '%s\n' "Dir::Etc::parts \"$root/apt\";" 'Dir::Etc::main "/dev/null";' >"$root/apt.conf"
 	APT_CONFIG=$root/apt.conf apt-config dump --format '%v%n' APT::Update::Post-Invoke-Success |
-		grep -Fqx 'if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi'
+		grep_all -Fx 'if [ -x /usr/libexec/tare/png-catalog-icons ]; then /usr/libexec/tare/png-catalog-icons || true; fi'
 	# GNOME's defaults, as dconf reads them, with none of those that depend on the computer.
 	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
 	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the top
-	# bar solid, in the colour of what is behind it; the window buttons, Super+D and the yellow accent.
+	# bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E, Super+R and the yellow accent.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
@@ -1599,6 +1685,15 @@ button-layout='appmenu:minimize,maximize,close'
 [org/gnome/desktop/wm/keybindings]
 show-desktop=['<Super>d']
 
+[org/gnome/settings-daemon/plugins/media-keys]
+home=['<Super>e']
+custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal/']
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/tare-terminal]
+name='Terminal'
+command='xdg-terminal-exec'
+binding='<Super>r'
+
 [org/gnome/desktop/interface]
 accent-color='yellow'
 EOF
@@ -1612,7 +1707,7 @@ EOF
 	# The other two are the ones the packages have, each in the folder of its name.
 	for name in dock topbar; do
 		package_files "gnome-shell-extension-tare-$name" |
-			grep -Fqx "./usr/share/gnome-shell/extensions/tare-$name@tare-os/metadata.json"
+			grep_all -Fx "./usr/share/gnome-shell/extensions/tare-$name@tare-os/metadata.json"
 	done
 	cmp "$fs/usr/share/tare/install.sh" installers/install.sh
 
@@ -1623,6 +1718,8 @@ EOF
 	mkdir -p "$fs/var/lib/dpkg"
 	dpkg_in --force-depends -i "$settings"
 	if grep -F 'not found' "$fs.err"; then return 1; fi
+	# The rest is of the service as the package switches it on, which cannot be seen here.
+	units_in_a_root || return 0
 	[[ $(readlink "$fs/$wanted") == "/$service" ]]
 	# A deleted tare-boot.cfg stays deleted through an update, a gtk.css for new accounts that was changed stays as it
 	# is, without a question, which nobody is there to answer, and the service stays off for who switched it off.
@@ -2167,7 +2264,7 @@ test_packages_store() {
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-store/changelog.gz | gzip -dc | sed -n 1p)
 	[[ $line == "tare-store ($version) forky; urgency=medium" ]]
 	# make packages builds it after the others, from the same folder of archives.
-	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
 	# The real file pins a release of the store.
 	grep -Eqx 'store_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
 	grep -Eqx 'store_sha256=[0-9a-f]{64}' packages/sources.conf
@@ -2233,7 +2330,7 @@ EOF
 	# What the build needs is the packaging's to say: a package of it that is not installed is named, also at a
 	# terminal, where dpkg colours what it says.
 	STORE_NEEDS=tare-no-such-package archive
-	DPKG_COLORS=always stops "The store's build needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
+	DPKG_COLORS=always stops "The build of Tare Store needs these packages of Debian testing, which are not installed: tare-no-such-package. make setup installs them."
 	# Without a pin there is nothing to build, and a version that is none is refused as packages/build.sh refuses it.
 	archive
 	grep -v '^store_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
@@ -2257,6 +2354,70 @@ EOF
 		grep -Fqx '    uses: ./.github/workflows/store.yml' ".github/workflows/$file.yml"
 	done
 	pass "Tare Store: one package from its release's source, with its version and Tare's, and bad archives refused"
+}
+
+# Git Accounts as a package: built by packages/git-accounts.sh, which is packages/store.sh for another project, from the
+# source archive of its release, under its version and then Tare's, with no epoch, since its changelog has none. What
+# stops such a build is checked with the store's. The archive is a stand-in with nothing to compile.
+test_packages_git_accounts() {
+	local root="$test_dir/packages-git-accounts" architecture deb line version="$accounts_stand_in+tare0.1.0~test"
+	architecture=$(dpkg --print-architecture)
+	mkdir -p "$root"
+	build_packages
+	deb=$test_dir/packages/tare-git-accounts_${version}_$architecture.deb
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-git-accounts Version: $version Architecture: $architecture" ]]
+	[[ $(dpkg-deb -f "$deb" Depends) == 'gh, git' ]]
+	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-git-accounts/changelog.gz | gzip -dc | sed -n 1p)
+	[[ $line == "tare-git-accounts ($version) forky; urgency=medium" ]]
+	# make packages builds it from the same folder of archives, and the real file pins a release of it.
+	# Read to its end: make fails where grep -q leaves before its last line.
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages"
+	grep -Eqx 'git_accounts_version=[0-9]+(\.[0-9]+)*' packages/sources.conf
+	grep -Eqx 'git_accounts_sha256=[0-9a-f]{64}' packages/sources.conf
+	# It says what stops it under its own name, here a file without its pin, and the store's script builds no third project.
+	packages_tree "$root/tree"
+	grep -v '^git_accounts_' "$test_dir/sources.conf" >"$root/tree/sources.conf"
+	if TARE_PACKAGES_DIR=$root/tree packages/git-accounts.sh 0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo 'git-accounts: packages/sources.conf does not pin tare-git-accounts.') "$root/err"
+	if TARE_PROJECT=another TARE_PACKAGES_DIR=$root/tree packages/store.sh 0.1.1 "$root/bad" 2>"$root/err"; then return 1; fi
+	diff -u <(echo "store: TARE_PROJECT names no project that this builds: 'another'.") "$root/err"
+	[[ ! -e $root/bad ]]
+	# The workflow that compiles the store compiles this one too, with what apt reads in its packaging.
+	for line in "packages/git-accounts.sh unpack \"\$RUNNER_TEMP/git-accounts\"" \
+		"apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/git-accounts\"" \
+		"packages/git-accounts.sh \"\$VERSION\" dist/packages"; do
+		grep -Fq "$line" .github/workflows/store.yml
+	done
+	pass "Git Accounts: one package from its release's source, built as the store's is, with its version and Tare's"
+}
+
+# actionlint as a package: the program as its release has it, its manual page and its licence, in a version below any that
+# Debian would give the same release, and a build that stops at an archive without one of the three.
+test_packages_actionlint() {
+	local root="$test_dir/packages-actionlint" deb file version="$actionlint_stand_in~tare0.1.0~test"
+	mkdir -p "$root"
+	build_packages
+	deb=$test_dir/packages/actionlint_${version}_amd64.deb
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: actionlint Version: $version Architecture: amd64" ]]
+	# It is one program that needs no library, and has ShellCheck look at the scripts in the workflows.
+	[[ -z $(dpkg-deb -f "$deb" Depends) && $(dpkg-deb -f "$deb" Recommends) == shellcheck ]]
+	dpkg --compare-versions "$version" lt "$actionlint_stand_in-1"
+	dpkg --compare-versions "$version" lt "$actionlint_stand_in~tare0.1.0"
+	diff -u <(printf '%s\n' ./usr/bin/actionlint ./usr/share/doc/actionlint/LICENSE.txt ./usr/share/doc/actionlint/changelog.gz \
+		./usr/share/doc/actionlint/copyright ./usr/share/lintian/overrides/actionlint ./usr/share/man/man1/actionlint.1.gz) \
+		<(package_files actionlint)
+	dpkg-deb -x "$deb" "$root/fs"
+	[[ $("$root/fs/usr/bin/actionlint") == 'the linter' && $(stat -c %a "$root/fs/usr/bin/actionlint") == 755 ]]
+	cp -R "$test_dir/sources" "$root/sources"
+	packages_tree "$root/tree"
+	for file in actionlint man/actionlint.1 LICENSE.txt; do
+		NO_FILE=$file actionlint_archive "$root/sources/actionlint-$actionlint_stand_in.tar.gz"
+		pins "$root/sources" >"$root/tree/sources.conf"
+		if TARE_SOURCES=$root/sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$root/out" >"$root/err" 2>&1; then return 1; fi
+		diff -u <(echo "build: $root/sources/actionlint-$actionlint_stand_in.tar.gz has no $file.") <(tail -n 1 "$root/err")
+		[[ ! -e $root/out ]]
+	done
+	pass 'actionlint: the program as its release has it, below any version of Debian, and an archive without it refused'
 }
 
 # The icon service as a package: built by packages/icons.sh from the folder service of Tare Theme's release, with the
@@ -2286,33 +2447,35 @@ test_packages_icons() {
 	# The real packaging is linked to its libraries, and names all that the build asks Meson for.
 	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}" "$control"
 	for line in libcairo2-dev libglib2.0-dev librsvg2-dev meson pkgconf zlib1g-dev; do
-		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep_all "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
 	done
 	# make packages builds it too, from the same folder of archives, and make setup installs what that needs.
-	make -n packages | grep -Fqx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/icons.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "TARE_SOURCES=dist/cache/sources packages/icons.sh unpack \"\$dir/icons\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/icons\"" <<<"$line"
 
 	# Installed, both units are on for every user, and one that was switched off stays off; purged, nothing is left.
-	fs=$root/dpkg tools=$root/tools
-	export MOCK=$root
-	dpkg_tools "$tools"
-	systemd_stand_in "$tools"
-	mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$root/depends_1/usr/share"
-	: >"$fs/var/lib/dpkg/status"
-	echo 'its own' >"$root/depends_1/usr/share/depends"
-	stand_in_package "$root" depends 1 'Provides: libcairo2 (= 1.18.0), librsvg2-2'
-	dpkg_in -i "$root/depends_1.deb"
-	dpkg_in -i "$deb"
-	for unit in path service; do
-		[[ $(readlink "$fs/$wants/tare-icons-sync.$unit") == /usr/lib/systemd/user/tare-icons-sync.$unit ]]
-	done
-	rm "${fs:?}/${wants:?}/tare-icons-sync.path"
-	dpkg_in -i "$deb"
-	[[ ! -e $fs/$wants/tare-icons-sync.path && -L $fs/$wants/tare-icons-sync.service ]]
-	dpkg_in -P tare-icons
-	[[ -z $(find "$fs/etc/systemd/user" "$fs/usr" -name 'tare-icons*') ]]
+	if units_in_a_root; then
+		fs=$root/dpkg tools=$root/tools
+		export MOCK=$root
+		dpkg_tools "$tools"
+		systemd_stand_in "$tools"
+		mkdir -p "$fs/var/lib/dpkg" "$fs/var/lib/systemd" "$fs/etc/systemd/user" "$root/depends_1/usr/share"
+		: >"$fs/var/lib/dpkg/status"
+		echo 'its own' >"$root/depends_1/usr/share/depends"
+		stand_in_package "$root" depends 1 'Provides: libcairo2 (= 1.18.0), librsvg2-2'
+		dpkg_in -i "$root/depends_1.deb"
+		dpkg_in -i "$deb"
+		for unit in path service; do
+			[[ $(readlink "$fs/$wants/tare-icons-sync.$unit") == /usr/lib/systemd/user/tare-icons-sync.$unit ]]
+		done
+		rm "${fs:?}/${wants:?}/tare-icons-sync.path"
+		dpkg_in -i "$deb"
+		[[ ! -e $fs/$wants/tare-icons-sync.path && -L $fs/$wants/tare-icons-sync.service ]]
+		dpkg_in -P tare-icons
+		[[ -z $(find "$fs/etc/systemd/user" "$fs/usr" -name 'tare-icons*') ]]
+	fi
 
 	# run ARGUMENT...: the script for a tree and a folder of archives of this test's.
 	packages_tree "$root/tree"
@@ -2458,7 +2621,7 @@ test_packages_sources() {
 	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}, apt, debconf, gpg, gpgconf, pkexec" "$control"
 	grep -Fqx 'Architecture: any' "$control"
 	for line in libglib2.0-dev libjson-glib-dev meson pkgconf apt-utils gpg gpg-agent gpgconf procps; do
-		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep -q "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
+		sed -n '/^Build-Depends:/,/^Standards/p' "$control" | grep_all "[ ]$line\( (>= [0-9.]*)\)\{0,1\},\{0,1\}\$"
 	done
 	grep -Fqx 'export DEB_BUILD_MAINT_OPTIONS = hardening=+all' packages/tare-sources/debian/rules
 	grep -Fqx $'\tdh_auto_configure -- -Ddefinitions=$(CURDIR)/definitions' packages/tare-sources/debian/rules
@@ -2478,7 +2641,7 @@ test_packages_sources() {
 		"  install_mode: 'rw-r--r--')") <(sed -n "/^install_data('data\/dev\.tareos\.sources\.policy',\$/,/)\$/p" "$build")
 	grep -Fqx "install_man('doc/tare-sources.1')" "$build"
 	# make packages builds it too, and make setup installs what that needs.
-	make -n packages | grep -Fqx "packages/tare-sources.sh '0~dev' dist/packages"
+	make -n packages DEBIAN_FOLDER= | grep_all -Fx "packages/tare-sources.sh '0~dev' dist/packages"
 	line=$(make -n setup)
 	grep -Fq "packages/tare-sources.sh unpack \"\$dir/sources\"" <<<"$line"
 	grep -Fq "sudo apt-get build-dep -y --no-install-recommends \"\$dir/sources\"" <<<"$line"
@@ -2503,6 +2666,29 @@ test_packages_sources() {
 	if KEYS_DIR=$root/keys "$sources/make-definitions.sh" "$root/missing" 2>"$root/err"; then return 1; fi
 	diff -u <(echo "make-definitions: vscode: $root/keys/vscode, for the key $fingerprint, is not there.") "$root/err"
 	[[ ! -e $root/missing ]]
+	# It downloads each key from the address in data/keys, and a server that drops the connection once does not stop it.
+	# curl is a stand-in, whose every first try is dropped: as the real one does, it tries again only with
+	# --retry-all-errors, as --retry alone is for a timeout and some answers of a server.
+	mkdir "$root/bin"
+	cat >"$root/bin/curl" <<'EOF'
+#!/bin/sh
+for address; do :; done
+echo "$address" >>"$MOCK/asked"
+case " $* " in
+*' --retry-all-errors '*) ;;
+*)
+	echo 'curl: (56) Recv failure: Connection reset by peer' >&2
+	exit 56
+	;;
+esac
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/${address##*/}" "$2"
+EOF
+	chmod +x "$root/bin/curl"
+	cp -R "$keys" "$root/web"
+	MOCK=$root PATH=$root/bin:$PATH "$sources/make-definitions.sh" "$root/downloaded"
+	diff -u <(awk '{print $3}' "$list") "$root/asked"
+	diff -r "$root/made" "$root/downloaded"
 
 	# run ARGUMENT...: the script for a tree of this test's.
 	run() {
@@ -2549,12 +2735,82 @@ test_packages_sources() {
 	pass "tare-sources: one package with Tare's version, its sources with their keys, and bad keys refused"
 }
 
-# The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme and
-# the store, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
+# The pins: make pins writes in sources.conf the latest release of the dock, the top bar, Tiling Assistant, the theme,
+# the store and Git Accounts, each with the SHA-256 that GitHub gives for its archive, and of Coverflow Alt-Tab, which is on
 # extensions.gnome.org alone, with that of the zip, the one archive it downloads, and only for a newer pin. Its check,
 # which a release's pull request has to pass, downloads none and stops at an older pin. A release that either cannot
 # take leaves the file as it was. GitHub is a curl of the test's, which answers for each project with the file of its
-# name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there.
+# name in web, and so is extensions.gnome.org, with coverflow.json and coverflow.zip there. It answers in a file alone,
+# with -o: of an answer taken from its output, a connection that drops would leave the first part before the next try.
+# packages/debian-testing.sh: the packages built in a folder of Debian testing, with a stand-in for mmdebstrap that
+# keeps what it was given and makes one package where the real one would bring them out.
+test_packages_folder() {
+	local root="$test_dir/packages-folder" output code name
+	mkdir -p "$root/bin" "$root/seen"
+	cat >"$root/bin/mmdebstrap" <<'STAND_IN'
+#!/bin/bash
+printf '%s\n' "$@" >"$MOCK/seen/arguments"
+[[ -z ${MOCK_FAIL:-} ]] || { echo 'E: no such suite' >&2; exit 1; }
+for argument; do
+	case $argument in
+	--customize-hook=copy-in\ *) read -r _ tree _ <<<"${argument#*=}" && cp -R "$tree" "$MOCK/seen/tree" ;;
+	--customize-hook=upload\ *) read -r _ file _ <<<"${argument#*=}" && cp "$file" "$MOCK/seen/run" ;;
+	--customize-hook=copy-out\ *)
+		read -r _ _ out <<<"${argument#*=}"
+		mkdir -p "$out/packages" && echo package >"$out/packages/tare-release_1.2~rc.1_all.deb"
+		;;
+	esac
+done
+STAND_IN
+	printf '%s\n' '#!/bin/sh' >"$root/bin/newuidmap"
+	chmod +x "$root/bin/mmdebstrap" "$root/bin/newuidmap"
+	echo key >"$root/keyring"
+	run() {
+		MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/keyring SOURCE_DATE_EPOCH=1700000000 \
+			packages/debian-testing.sh "$@"
+	}
+	# Debian testing, checked against Debian's own keyring, with make and the tools that build packages in it.
+	run '1.2~rc.1' "$root/out" 2>"$root/err"
+	[[ $(<"$root/out/tare-release_1.2~rc.1_all.deb") == package && $(ls "$root/out") == 'tare-release_1.2~rc.1_all.deb' ]]
+	grep -Fqx "debian-testing: Made 1 packages in $root/out" "$root/err"
+	grep -Fqx -- '--mode=unshare' "$root/seen/arguments"
+	grep -Fqx "deb [signed-by=$root/keyring] http://deb.debian.org/debian testing main" "$root/seen/arguments"
+	grep -Eq -- '^--include=make,.*,debhelper,dpkg-dev,' "$root/seen/arguments"
+	# This tree goes in as it is, without what git leaves out, such as dist, and without git's own folder.
+	[[ -x $root/seen/tree/packages/build.sh && -s $root/seen/tree/Makefile ]]
+	[[ ! -e $root/seen/tree/dist && ! -e $root/seen/tree/.git ]]
+	# In the folder: what each compiled package needs, then make's own way to build them all, there and not in one
+	# more folder, with the version and the date given.
+	grep -Fqx "make packages TARE_VERSION='1.2~rc.1' CACHE= DEBIAN_FOLDER=" "$root/seen/run"
+	grep -Fq 'SOURCE_DATE_EPOCH=1700000000' "$root/seen/run"
+	bash -n "$root/seen/run"
+	# Every package that make setup reads the needs of is one whose needs are installed in the folder.
+	diff -u <(make -n setup | sed -n 's#.*packages/\([a-z-]*\)\.sh unpack.*#\1#p' | LC_ALL=C sort -u) \
+		<(sed -n 's/^for name in \(.*\); do$/\1/p' "$root/seen/run" | tr ' ' '\n' | LC_ALL=C sort -u)
+	# make packages takes this way when told to, as it does by itself where the computer is not Debian, and its own
+	# way otherwise.
+	[[ $(make -n packages DEBIAN_FOLDER=1 | sed -n 2p) == "packages/debian-testing.sh '0~dev' dist/packages" ]]
+	if make -n packages DEBIAN_FOLDER= | grep_all debian-testing; then return 1; fi
+	# Refusals: what is not a version, a folder that mmdebstrap cannot make, a keyring that is not there. None leaves
+	# a folder of packages.
+	rm -r "$root/out"
+	for name in "1'; touch $root/run-as-code" '1 0' ''; do
+		code=0
+		output=$(run "$name" "$root/out" 2>&1) || code=$?
+		[[ $code == 1 && $output == "debian-testing: $name is not a version." && ! -e $root/out && ! -e $root/run-as-code ]]
+	done
+	code=0
+	output=$(MOCK_FAIL=1 run 1.0 "$root/out" 2>&1) || code=$?
+	[[ $code == 1 && ! -e $root/out ]]
+	diff -u <(printf 'debian-testing: %s\n' 'Building the packages in a folder of Debian testing...' | cat - <(echo 'E: no such suite') \
+		<(echo 'debian-testing: The packages could not be built in a folder of Debian testing: its last lines are above.')) <(echo "$output")
+	code=0
+	output=$(MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/none packages/debian-testing.sh 1.0 "$root/out" 2>&1) || code=$?
+	[[ $code == 1 && $output == "debian-testing: $root/none is missing: Debian's archive keyring (debian-archive-keyring) is required." ]]
+	unset -f run
+	pass 'The packages in a folder of Debian testing: this tree as it is, what each needs, make packages there, refusals'
+}
+
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
 	local new_dock new_topbar new_tiling new_coverflow new_theme other
@@ -2567,15 +2823,15 @@ for address; do
 	[ "$address" != @- ] || cat >"$MOCK/header"
 done
 case $address in
-https://extensions.gnome.org/extension-info/*) name=coverflow ;;
-https://extensions.gnome.org/*'?format=zip')
-	while [ "$1" != -o ]; do shift; done
-	cp "$MOCK/web/coverflow.zip" "$2" 2>/dev/null
-	exit
+https://extensions.gnome.org/extension-info/*) file=coverflow.json ;;
+https://extensions.gnome.org/*'?format=zip') file=coverflow.zip ;;
+*)
+	file=${address%/releases/latest}
+	file=${file##*/}.json
 	;;
-*) name=${address%/releases/latest} ;;
 esac
-cat "$MOCK/web/${name##*/}.json" 2>/dev/null
+while [ "$1" != -o ]; do shift; done
+cp "$MOCK/web/$file" "$2" 2>/dev/null
 EOF
 	chmod +x "$root/bin/curl"
 	packages_tree "$root/tree"
@@ -2614,8 +2870,10 @@ EOF
 	coverflow_release 51 97
 	echo 'the zip of 97' >"$root/web/coverflow.zip"
 	new_coverflow=$(checksum "$root/web/coverflow.zip")
-	# The store is its latest release too, in every case below.
+	# The store is its latest release too, and so are Git Accounts and actionlint, in every case below.
 	release tare-store "v$store_stand_in" "tare-store-$store_stand_in.tar.xz" "$store_sha256"
+	release tare-git-accounts "v$accounts_stand_in" "tare-git-accounts-$accounts_stand_in.tar.xz" "$git_accounts_sha256"
+	release actionlint "v$actionlint_stand_in" "actionlint_${actionlint_stand_in}_linux_amd64.tar.gz" "$actionlint_sha256"
 	before=$(<"$conf")
 	# The check says which, and writes nothing.
 	if run check >"$root/out" 2>"$root/err"; then return 1; fi
@@ -2629,7 +2887,7 @@ EOF
 	diff -u <(
 		printf "$api/%s/releases/latest\n" tare-OS/tare-dock tare-OS/tare-topbar ubuntu/Tiling-Assistant
 		echo "$info"
-		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store
+		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store tare-OS/tare-git-accounts rhysd/actionlint
 	) <(sed 's/.* //' "$root/asked")
 	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
 	# Without check it writes the four, says so, and leaves the rest of the file. It downloads the one zip, once.
@@ -2642,7 +2900,9 @@ EOF
 	diff -u <(printf '%s\n' '# The releases.' "dock_version=$dock_stand_in" "dock_sha256=$dock_sha256" \
 		topbar_version=9.2.1 "topbar_sha256=$new_topbar" tiling_version=95 "tiling_sha256=$new_tiling" \
 		shell_version=51 coverflow_version=97 "coverflow_sha256=$new_coverflow" theme_version=9.4.0 "theme_sha256=$new_theme" \
-		"store_version=$store_stand_in" "store_sha256=$store_sha256") "$conf"
+		"store_version=$store_stand_in" "store_sha256=$store_sha256" \
+		"git_accounts_version=$accounts_stand_in" "git_accounts_sha256=$git_accounts_sha256" \
+		"actionlint_version=$actionlint_stand_in" "actionlint_sha256=$actionlint_sha256") "$conf"
 	[[ $(sed 's/.* //' "$root/asked" | grep -Fcx "$zip") == 1 && $(grep -Fc 'format=zip' "$root/asked") == 1 ]]
 	# Then the check passes, and a second run has nothing to write.
 	run check >"$root/out" 2>"$root/err"
@@ -2658,9 +2918,9 @@ EOF
 	run check
 	token=''
 	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
-	[[ $(grep -Fc -- '-H @-' "$root/asked") == 5 ]]
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 7 ]]
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
-	if grep -F extensions.gnome.org "$root/asked" | grep -Fq -- '@-'; then return 1; fi
+	if grep -F extensions.gnome.org "$root/asked" | grep_all -F -- '@-'; then return 1; fi
 
 	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
 	# the file stays as it was.
@@ -2712,7 +2972,7 @@ EOF
 
 	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
 	# Read to its end: make fails where grep -q leaves before its last line.
-	make -n pins | grep -Fx packages/pins.sh >/dev/null
+	make -n pins | grep_all -Fx packages/pins.sh
 	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/check.yml
 	grep -Fqx '        run: packages/pins.sh check' .github/workflows/check.yml
 	pass "The pins: the latest dock, top bar and theme written by make pins, and a release stopped at an older one"
@@ -2855,9 +3115,10 @@ test_packages_repository() {
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$debs" "$root/site" >>"$root/out" 2>&1
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/InRelease" 2>/dev/null
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/Release.gpg" "$release" 2>/dev/null
-	# These twelve files and no other.
+	# These thirteen files and no other.
 	diff -u <(printf '%s\n' dists/forky/InRelease dists/forky/Release dists/forky/Release.gpg "dists/forky/$packages" \
-		"dists/forky/$packages.gz" "pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
+		"dists/forky/$packages.gz" "pool/main/actionlint_$actionlint_stand_in~tare0.1.1_amd64.deb" \
+		"pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
 		"pool/main/gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.1_all.deb" \
 		pool/main/tare-archive-keyring_0.1.1_all.deb pool/main/tare-branding_0.1.1_all.deb \
 		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-release_0.1.1_all.deb \
@@ -3048,7 +3309,7 @@ test_packages_repository() {
 	# made in the HOME that the script was given.
 	mapfile -d '' -t leaks < <(find "$root/site" "$root/again" "$root/out" "$root/calls" "$root/traced" "$root/traced-too" \
 		-type f -print0)
-	((${#leaks[@]} == 28))
+	((${#leaks[@]} == 30))
 	if grep -lF 'PRIVATE KEY' "${leaks[@]}"; then return 1; fi
 	if grep -lFf "$root/secret-lines" "${leaks[@]}"; then return 1; fi
 	if grep -laF '(private-key' "${leaks[@]}"; then return 1; fi

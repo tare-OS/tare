@@ -321,6 +321,12 @@ firefox firefox-l10n-pt-pt" ]]
 	[[ $(cd "$root/fs" && find . -type f -exec md5sum {} + | sort) == "$before" ]]
 	if grep -q '^flatpak remote-add ' "$root/log"; then return 1; fi
 	grep -Fqx 'desktop-settings --strict' "$root/log"
+	# That run updated apt's lists. With TARE_NO_UPDATE=1 the same run leaves them as they are, and finishes as well.
+	[[ $(grep -c '^apt-get .*update' "$root/log") == 1 ]]
+	: >"$root/log"
+	output=$(TARE_NO_UPDATE=1 "${run[@]}" 2>&1)
+	if grep '^apt-get .*update' "$root/log"; then return 1; fi
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	# A gtk.css or an extension for new accounts that somebody took away is their choice: no account gets it, and nothing
 	# fails.
 	rm "$root/fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/fs/home/ana/.config/gtk-4.0/gtk.css"

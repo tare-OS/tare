@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and the
-# store, which Tare's packages are made from, or check that they are the pinned ones.
+# Tare: pin the latest releases of the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme, the store,
+# Git Accounts and actionlint, which Tare's packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
-#   With no argument it writes, for each of the six, the version of its latest release and the SHA-256 of that
+#   With no argument it writes, for each of the eight, the version of its latest release and the SHA-256 of that
 #   release's archive in sources.conf beside this script, and says what it changed. The rest of the file stays.
-#   check  writes nothing. It ends with 1, and a line for each of the six that is not its latest release.
+#   check  writes nothing. It ends with 1, and a line for each of the eight that is not its latest release.
 # The latest release is the one GitHub calls so, which is never a prerelease. The SHA-256 is the one GitHub gives for
 # the archive, so no archive is downloaded: packages/build.sh, packages/icons.sh and packages/store.sh download it, and
 # stop unless it has that checksum. Coverflow Alt-Tab is on extensions.gnome.org alone, which gives no checksum: a
@@ -47,15 +47,17 @@ trap 'rm -rf -- "$work"' EXIT
 cp -- "$conf" "$work/sources.conf"
 
 # latest OWNER/NAME: what GitHub says of the latest release of that project, as JSON. No redirect is followed: the
-# token is for GitHub's API alone.
+# token is for GitHub's API alone. The answer goes through a file, which curl empties before it tries again: taken from
+# curl's output, it would have the part that came before a connection dropped too.
 latest() {
-	local arguments=(-fsS --proto '=https' --retry 3 -H 'Accept: application/vnd.github+json')
+	local arguments=(-fsS --proto '=https' --retry 3 --retry-all-errors -H 'Accept: application/vnd.github+json'
+		-o "$work/answer")
 	if [[ -n $token ]]; then
 		printf 'Authorization: Bearer %s\n' "$token" |
 			curl "${arguments[@]}" -H @- "https://api.github.com/repos/$1/releases/latest"
 	else
 		curl "${arguments[@]}" "https://api.github.com/repos/$1/releases/latest"
-	fi
+	fi && cat -- "$work/answer"
 }
 
 # pin KEY OWNER/NAME ARCHIVE: the latest release of that project, for the two lines of sources.conf that start with KEY.
@@ -88,7 +90,8 @@ pin_gnome() {
 	local pinned_sha=$1_sha256
 	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} && -n ${shell_version:-} ]] ||
 		fail "packages/sources.conf does not pin $name."
-	info=$(curl -fsS --proto '=https' --retry 3 "$site/extension-info/?uuid=$2") ||
+	info=$(curl -fsS --proto '=https' --retry 3 --retry-all-errors -o "$work/answer" "$site/extension-info/?uuid=$2" &&
+		cat -- "$work/answer") ||
 		fail "Unable to read the latest release of $name."
 	version=$(jq -r --arg shell "$shell_version" '.shell_version_map[$shell].version // ""' <<<"$info" 2>/dev/null) ||
 		fail "Unable to read the latest release of $name."
@@ -97,7 +100,7 @@ pin_gnome() {
 	[[ $version != "${!pinned_version}" ]] || return 0
 	behind+=("$name ${!pinned_version} $version")
 	[[ $mode != check ]] || return 0
-	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$work/$name.zip" \
+	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o "$work/$name.zip" \
 		"$site/api/v1/extensions/$2/versions/$version/?format=zip" || fail "Unable to download $name $version."
 	sha=$(sha256sum <"$work/$name.zip")
 	sed -i "s/^${key}_version=.*/${key}_version=$version/; s/^${key}_sha256=.*/${key}_sha256=${sha%% *}/" "$work/sources.conf"
@@ -108,6 +111,8 @@ pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-exten
 pin_gnome coverflow CoverflowAltTab@palatis.blogspot.com
 pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
 pin store tare-OS/tare-store tare-store-VERSION.tar.xz
+pin git_accounts tare-OS/tare-git-accounts tare-git-accounts-VERSION.tar.xz
+pin actionlint rhysd/actionlint actionlint_VERSION_linux_amd64.tar.gz
 
 if [[ $mode == check ]]; then
 	((${#behind[@]})) || exit 0

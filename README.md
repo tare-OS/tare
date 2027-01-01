@@ -14,7 +14,7 @@ Tare is a GNOME desktop distribution built on Debian testing. Its installer asks
 
 ## Install
 
-1. Download `tare-amd64.iso` and `tare-amd64.iso.sha256` from the [latest release](https://github.com/tare-OS/tare/releases/latest).
+1. Download [`tare-amd64.iso`](https://download.tareos.dev/tare-amd64.iso), and `tare-amd64.iso.sha256` from the [latest release](https://github.com/tare-OS/tare/releases/latest).
 2. Check the download, in the folder that has both files:
 
    ```bash

@@ -23,9 +23,24 @@ stop_gpg() {
 	gpgconf --homedir "$1" --kill all
 	gpgconf --homedir "$1" --remove-socketdir
 }
-# However the run ends, also in the middle of a test, no agent of a test is left.
+# stop_tree PID: stop that process and all it started. A test in the background does not get the terminal's Ctrl-C.
+stop_tree() {
+	local child children=()
+	read -ra children 2>/dev/null <"/proc/$1/task/$1/children" || true
+	for child in "${children[@]}"; do
+		stop_tree "$child"
+	done
+	kill "$1" 2>/dev/null || true
+}
+# The tests that are running: the name of each, by its process.
+declare -A running=()
+# However the run ends, also in the middle of a test, no test and no agent of one is left.
 clean_up() {
-	local home
+	local home pid
+	for pid in "${!running[@]}"; do
+		stop_tree "$pid"
+	done
+	wait
 	while IFS= read -r -d '' home; do
 		stop_gpg "$home" 2>/dev/null || true
 	done < <(find "$test_dir" -type d -name gnupg -print0)
@@ -37,9 +52,11 @@ failed_check() {
 	printf ' %s %s, line %s: %s\n' "$fail_tag" "$1" "$2" "$3" >&2
 }
 trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
+# How many tests run at a time: TARE_TEST_JOBS, or as many as there are processors.
 # Keep the developer's own settings out of the checks. Under make test, the make variables would
 # turn the tests' own make runs into sub-makes that print "Entering directory", and under make iso CACHE=DIR
 # those runs would take that folder for the Makefile's own.
+jobs=${TARE_TEST_JOBS:-$(nproc)}
 unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME MAKELEVEL MAKEFLAGS MFLAGS ZDOTDIR CACHE "${!TARE_@}"
 # The dock, the top bar and the theme that three of the packages are made from are stand-ins, which tests/packages.sh
 # makes in this folder: a build of a test finds each of them there and downloads nothing.
@@ -50,6 +67,15 @@ pass() {
 	echo "$1" >>"$test_dir/passed"
 }
 
+# grep_all ARGUMENT...: whether grep finds it in what is piped to it, as grep -q says, but read to the end. grep -q, and
+# grep with its output in /dev/null, stop at the first match: a command that is still writing then fails, and with
+# pipefail the check with it, now and then and the more so beside other tests.
+grep_all() {
+	local found code=0
+	found=$(grep "$@") || code=$?
+	return "$code"
+}
+
 # The tests themselves.
 # shellcheck source=tests/iso.sh
 source tests/iso.sh
@@ -58,13 +84,21 @@ source tests/setup.sh
 # shellcheck source=tests/packages.sh
 source tests/packages.sh
 
-all_tests=(test_tare_names test_lint_tools test_setup test_setup_failures test_setup_downloads
-	test_debian_install test_debian_iso test_debian_boot test_debian_trial
+all_tests=(test_tare_names test_lint_tools test_downloads test_setup test_setup_failures test_setup_downloads
+	test_debian_install test_debian_iso test_debian_iso_packages test_debian_iso_tools test_debian_iso_system test_debian_iso_refusals
+	test_system_image test_debian_boot test_debian_trial test_debian_trial_uefi test_debian_trial_secureboot
+	test_debian_trial_checks test_debian_trial_log test_debian_trial_system test_debian_trial_system_files
+	test_debian_trial_system_log test_debian_trial_saved test_debian_trial_refusals
 	test_packages_keyring test_packages_release test_packages_grub_name test_packages_branding
-	test_packages_extensions test_packages_theme test_packages_store test_packages_icons test_packages_sources
+	test_packages_extensions test_packages_theme test_packages_store test_packages_git_accounts test_packages_actionlint test_packages_icons test_packages_sources
+	test_packages_folder
 	test_packages_pins
 	test_packages_settings_files test_packages_settings_script test_packages_settings_shell test_packages_settings_theme
 	test_packages_settings_catalog test_packages_repository)
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+	printf 'test: TARE_TEST_JOBS is how many tests run at a time, and not %s\n' "$jobs" >&2
+	exit 2
+fi
 # With no argument every test runs; with the names of tests, those.
 (($#)) || set -- "${all_tests[@]}"
 tests=()
@@ -75,20 +109,35 @@ for run; do
 	fi
 	tests+=("$run")
 done
-# Each test runs in a shell of its own: a failed check stops that test, says its line, and the others still run.
+# Each test runs in a shell of its own, beside the others: a failed check stops that test, says its line, and the others
+# still run. What a test says comes as it ends, in one piece. Its input is this script's, which a shell in the background
+# has not by itself: a prompt that should not be there waits for an answer, and is noticed.
 failed=()
 trap - ERR
 : >"$test_dir/passed"
-for run in "${tests[@]}"; do
-	set +e
+exec 3<&0
+start() {
 	(
 		trap 'failed_check "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND"' ERR
 		set -e
-		"$run"
-	)
-	code=$?
-	set -e
-	((code == 0)) || failed+=("$run")
+		"$1"
+	) <&3 3<&- >"$test_dir/$1.said" 2>&1 &
+	running[$!]=$1
+}
+# One of the running tests ends.
+finish() {
+	local pid code=0
+	wait -n -p pid "${!running[@]}" || code=$?
+	cat "$test_dir/${running[$pid]}.said"
+	((code == 0)) || failed+=("${running[$pid]}")
+	unset "running[$pid]"
+}
+for run in "${tests[@]}"; do
+	((${#running[@]} < jobs)) || finish
+	start "$run"
+done
+while ((${#running[@]})); do
+	finish
 done
 passed=$(wc -l <"$test_dir/passed")
 if ((${#failed[@]})); then

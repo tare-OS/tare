@@ -6,14 +6,22 @@
 #             "initramfs" below, and "connect" in front of its network step, and gives it the texts that show
 #             under its progress bars meanwhile and at the end
 #   connect   in front of the installer's network step, from the image, where no cable has a link: asks
-#             whether to set up a network, which that install does not need
+#             whether to set up a network, which that install does not need. Where the image has the installed
+#             system on it, that system starts being read into memory here, while the questions are answered
 #   network   before partitioning, once the network is set up (partman/early_command): with the system on the
-#             disc, Debian's mirror is not used. The texts are given again
+#             disc, Debian's mirror is not used. The texts are given again. An installed system on the image is
+#             read ahead, if "connect" has not run, and the installer's component that copies it is loaded
+#   copied    once that system is copied (a post-base-installer.d part, which "network" writes with that component):
+#             clears the way for the installer's own firmware step, which would stop at a link of the new system,
+#             the link to the system's locale, which that copy leaves out, and no initramfs built again until
+#             "initramfs", as "packages", which the installer then does not run
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
-#             leaves out, and no initramfs built again until "initramfs"
+#             leaves out, no initramfs built again until "initramfs", and the firmware that the installer found the
+#             computer to need, from the image's pool where that has it
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
 #             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
-#             progress bar
+#             progress bar. Before it, in a system copied from the image, Debian's tasksel for the language's packages
+#             and the computer's firmware, which the installer's software step installs and that system has none of
 #   sources   after that, once the installer has changed the new system's sources.list for the last time (a
 #             finish-install.d part): that file goes, with Debian's sources in debian.sources, in apt's
 #             current format, where debian-late.sh wrote them
@@ -38,9 +46,9 @@ sources_part=11apt-sources
 # The initramfs is what the computer starts the system from, and each run of apt that has something for it builds
 # it anew: firmware, Plymouth, the device mapper, Tare's boot screen, the processor's microcode. That is a quarter
 # of a minute each time, some five times in an install, and only the last one is used. The new system has a switch
-# for it, in this file: "packages" turns it off and notes here that it did, and "initramfs" turns it on again and
-# builds the one initramfs, with all of it. The one the installer built with the kernel is there meanwhile, and
-# stays should the last one fail.
+# for it, in this file: "packages" turns it off and notes here that it did, or "copied" where the system comes from
+# the image, and "initramfs" turns it on again and builds the one initramfs, with all of it. The one the installer
+# built with the kernel, or the image's own, is there meanwhile, and stays should the last one fail.
 initramfs_switch=/target/etc/initramfs-tools/update-initramfs.conf
 initramfs_held=/tmp/tare.initramfs
 # Ours that runs "initramfs" comes after the installer's last parts with something for the initramfs: 08hw-detect,
@@ -48,14 +56,39 @@ initramfs_held=/tmp/tare.initramfs
 # encrypted disk's keyboard and a virtual machine's screen, and with the switch off builds nothing.
 initramfs_part=12initramfs
 disc=/cdrom
+mounts=/proc/mounts
+# The installer notes here which disc it is, only where apt in the new system mounts that disc itself: a CD or DVD, and
+# not a USB stick.
+disc_id=/var/lib/install-cd.id
 downloads=$disc/tare/downloads
+# The installed system on the disc, where the image has one, at the path where live-installer looks for it: that is the
+# installer's component that copies such a system to the disk, in place of installing it package by package.
+system_image=$disc/live/filesystem.squashfs
+# Made once the reading ahead was started or decided against, so that it is done once.
+read_mark=/tmp/tare.read-ahead
+meminfo=/proc/meminfo
+# Once the system is on the disk, the installer runs each file of this folder, in the order of their names. Ours,
+# which runs "copied", comes before its own 50install-firmware, which "copied" clears the way for.
+base_parts=/usr/lib/post-base-installer.d
+base_part=40copied-system
+installer_firmware=/usr/lib/firmware
+system_firmware=/target/usr/lib/firmware
+# The link to the system's locale, under the name that the setup reads it by.
+locale_link=/target/etc/default/locale
+# In the new system only where it was copied from the image, until debian-late.sh takes it away.
+install_conf=/target/etc/apt/apt.conf.d/00tare-install
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
 # NAME.deb, and under the same names beside the answers, as files of a release.
 packages=$disc/tare/packages
-tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store'
+tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
+# The firmware that the installer found the computer to need (its hw-detect, by the devices' names and by what the
+# kernel asked for and did not get): each package as a file, from the installer's own disc, which has Debian stable's.
+# And the part of its software step that installs those files in the new system.
+firmware_cache=/var/cache/firmware
+firmware_part=/usr/lib/pre-pkgsel.d/50install-firmware
 # The installer's network step is the netcfg package, on the disc and not yet in the installer as it starts; its
 # script runs "netcfg", which the shell finds in /sbin before /bin, where the package puts it. Ours goes to
 # /sbin, runs "connect" below and then the installer's own. Where the shell does not look there first, the
@@ -101,8 +134,9 @@ early() {
 	chmod 755 "$finish_parts/$sources_part"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh initramfs" >"$finish_parts/$initramfs_part"
 	chmod 755 "$finish_parts/$initramfs_part"
-	# The network step goes on whatever happens to our question. Its other uses ("netcfg write_loopback") have
-	# arguments, and "connect" leaves those alone.
+	# The network step goes on whatever happens in "connect", which comes before every run of it. "connect" starts
+	# reading the system image ahead, where there is one and that was not done yet, and then asks our question. It asks
+	# nothing before the step's other uses ("netcfg write_loopback"), which have arguments.
 	printf '%s\n' '#!/bin/sh' "sh $here/debian-hooks.sh connect \"\$@\" || true" "exec $netcfg \"\$@\"" \
 		>"$netcfg_front"
 	chmod 755 "$netcfg_front"
@@ -138,11 +172,34 @@ no_link() {
 	return 0
 }
 
+# Reads the installed system on the disc into the kernel's file cache, in the background, while the questions are
+# being answered: copying it to the disk then does not wait for the disc. Only with the memory for all of it and
+# 1 GiB for the installer: with less, what was read first would be gone before it is used. The size is from
+# ls, as BusyBox's wc reads the whole file to count it. The reading has none of the installer's descriptors, 3 for
+# its answers and those its partitioning keeps open, so nothing that reads from this script waits for it.
+read_ahead() {
+	[ -e "$system_image" ] && [ ! -e "$read_mark" ] || return 0
+	# Not ":", with which a file that cannot be written would end this script.
+	true >"$read_mark" || return 0
+	# shellcheck disable=SC2012 # one file, whose name is known
+	size=$(ls -l "$system_image" | awk '{ print $5 }')
+	memory=$(awk '$1 == "MemAvailable:" { print $2 }' "$meminfo") || memory=
+	size=$((${size:-0} / 1024))
+	memory=${memory:-0}
+	if [ "$memory" -lt $((size + 1048576)) ]; then
+		log "The system image is not read ahead: $((size / 1024)) MiB, and $((memory / 1024)) MiB of memory are free"
+		return 0
+	fi
+	(cat "$system_image" >/dev/null 2>&1 </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &)
+	log 'The system image is being read ahead'
+}
+
 # In front of the installer's network step, from the image with the system on it: the install needs no network,
 # so where that step would ask for one (no_link), the choice to go on without one comes first. The installer
 # then asks only the computer's name (netcfg/enable), and the new system's network is set up in GNOME. The
 # question comes back each time the step runs, so that going back to it gives the choice again.
 connect() {
+	read_ahead || true
 	[ $# -eq 0 ] && [ -e "$pool" ] && [ -n "${DEBIAN_HAS_FRONTEND:-}" ] || return 0
 	no_link || return 0
 	printf '%s\n' 'Template: tare/network' 'Type: select' "Choices: $network_yes, $network_no" \
@@ -173,14 +230,134 @@ connect() {
 # off here, with the security and release updates that the installer would look for on the network. Nothing
 # then comes in a newer version than the disc's own, and an install does not stop at "Bad archive mirror" where
 # the mirror cannot be reached. debian-late.sh writes Debian's sources for the new system at the end. Debian's
-# own images, with the stable release on them, are left alone.
+# own images, with the stable release on them, are left alone. Where the disc has the installed system too,
+# live-installer is loaded, which the installer then uses by itself; without it the base system cannot be installed,
+# because the pool has lost what the system image has (build-debian-iso.sh, trim_pool).
 network() {
 	# The texts again, for the installer as it runs now: the one that started it may not have kept them.
 	(load_texts) || true
+	read_ahead || true
 	[ -e "$disc/.disk/base_installable" ] && [ -e "$pool" ] || return 0
 	debconf-set apt-setup/use_mirror false
 	debconf-set apt-setup/services-select ''
 	log "Everything comes from the disc: Debian's mirror is not used during the install"
+	[ -e "$system_image" ] || return 0
+	if anna-install live-installer; then
+		log 'The system comes from the image: live-installer is loaded'
+		if ! { mkdir -p "$base_parts" &&
+			printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh copied" >"$base_parts/$base_part" &&
+			chmod 755 "$base_parts/$base_part"; }; then
+			log "The part that runs once the system is copied could not be written"
+		fi
+	else
+		# The step fails: the installer shows that its command failed and waits there, before a disk is partitioned
+		# for a system that could not be installed on it. It goes on from that message when told to.
+		log 'live-installer could not be loaded: the install cannot go on, as the pool of this image does not have the packages of the system image'
+		exit 1
+	fi
+}
+
+# The installer's firmware step first copies the loose files of the installer's own firmware folder to the new system,
+# and stops at the first that it cannot copy, before it finds the firmware packages and the microcode that the
+# computer needs. A system copied from the image has some of those names already, from its packages, as links
+# (wireless-regdb's regulatory.db), and the installer's cp follows a link to where it leads nowhere. The installer's
+# file of such a name goes, as the new system has its own. The install goes on whatever happens here.
+clear_firmware() {
+	[ -d "$installer_firmware" ] || return 0
+	if [ ! -d "$system_firmware" ]; then
+		log 'The new system has no firmware folder: the files of the installer are left as they are'
+		return 0
+	fi
+	for file in "$installer_firmware"/*; do
+		[ -L "$system_firmware/${file##*/}" ] || continue
+		if rm -rf "$file"; then
+			log "The installer's own firmware file ${file##*/} is not copied: the new system has it from a package"
+		else
+			log "The installer's own firmware file ${file##*/} could not be removed: its firmware step may stop there"
+		fi
+	done
+	return 0
+}
+
+# Turns the new system's switch for its initramfs off, until "initramfs". Only a switch that is on as initramfs-tools
+# has it: "initramfs" then puts the file back as it was. With another setting, or with no such file, the new system
+# builds its initramfs as ever. The note comes first: without it, nothing would turn the switch on again.
+hold_initramfs() {
+	grep -qx 'update_initramfs=yes' "$initramfs_switch" 2>/dev/null || return 0
+	if true >"$initramfs_held" && sed -i 's/^update_initramfs=yes$/update_initramfs=no/' "$initramfs_switch"; then
+		log 'The initramfs is not built again until the end of the install, once and with all of it'
+	else
+		rm -f "$initramfs_held"
+	fi
+}
+
+# The firmware the computer needs, from the image's pool: that has Debian testing's packages of the names the installer
+# found, a year and more of devices ahead of the files on the installer's own disc, and apt installs them, with what
+# they depend on and nothing they only recommend, as the installer's own part installs a file. A file whose package is
+# installed leaves the installer's folder, and so does one of a package that the new system has already, which that
+# older file would go over. The others stay for the installer's part: what the pool does not have, and all of it where
+# apt fails or the disc is Debian's own image, with no pool.
+firmware_from_pool() {
+	[ -e "$pool" ] || return 0
+	names=
+	for file in "$firmware_cache"/*.deb; do
+		[ -f "$file" ] || continue
+		name=${file##*/}
+		name=${name%%_*}
+		if [ -e "/target/var/lib/dpkg/info/$name.list" ]; then
+			rm -f "$file"
+			log "The new system has $name: the installer's older file of it is not installed over it"
+		elif awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$pool"; then
+			names="$names $name"
+		fi
+	done
+	names=${names# }
+	[ -n "$names" ] || return 0
+	# shellcheck disable=SC2086 # one word per package
+	if apt-install --no-recommends $names; then
+		for name in $names; do
+			rm -f "$firmware_cache/${name}_"*.deb
+		done
+		log "Firmware from the image's packages: $names"
+	else
+		log "Firmware could not be installed from the image's packages: the installer's own files are installed in their place ($names)"
+	fi
+}
+
+# The installer's own firmware part, for the files that are left. Its software step runs that part, and where the
+# system was copied from the image that step does not run: the part is run here, as it is, the way that step runs it.
+# With no file left it is not run. The install goes on whatever it ends with.
+firmware_from_installer() {
+	left=
+	for file in "$firmware_cache"/*.deb; do
+		[ -f "$file" ] || continue
+		name=${file##*/}
+		left="$left ${name%%_*}"
+	done
+	[ -n "$left" ] || return 0
+	if [ ! -x "$firmware_part" ]; then
+		log "The installer has no firmware step: firmware that the computer needs may be missing (${left# })"
+		return 0
+	fi
+	log-output -t tare "$firmware_part" ||
+		log "The installer's firmware step ended with an error: firmware that the computer needs may be missing"
+}
+
+# live-installer takes /etc/default/locale out of the system it copied. In Debian that is a link, which the locales
+# package makes and systemd makes again at each start, to the file where the installer writes the language chosen.
+# Without it the setup, which runs before the first start, would find no language and no formats to set.
+link_locale() {
+	[ ! -e "$locale_link" ] && [ ! -L "$locale_link" ] || return 0
+	ln -s ../locale.conf "$locale_link" ||
+		log 'The link /etc/default/locale could not be made: the setup does not know the language of the system'
+}
+
+# Once the system is copied from the image, before the installer's own parts add to it what the computer needs: the
+# installer goes on whatever happens here.
+copied() {
+	link_locale || true
+	hold_initramfs || true
+	clear_firmware || true
 }
 
 # debian-late.sh works the list out in the new system, from what Debian's GNOME packages ask for today, and
@@ -201,13 +378,8 @@ packages() {
 	else
 		log 'No package list: all of GNOME is installed, and the apps left out are removed at the end'
 	fi
-	# Only a switch that is on as initramfs-tools has it: "initramfs" then puts the file back as it was. With another
-	# setting, or with no such file, the new system builds its initramfs as ever.
-	if grep -qx 'update_initramfs=yes' "$initramfs_switch" 2>/dev/null &&
-		sed -i 's/^update_initramfs=yes$/update_initramfs=no/' "$initramfs_switch"; then
-		: >"$initramfs_held"
-		log 'The initramfs is not built again until the end of the install, once and with all of it'
-	fi
+	hold_initramfs
+	firmware_from_pool
 }
 
 # The text under the progress bar of the installer's last stage: "Setting up the desktop", and after it the
@@ -251,6 +423,24 @@ give_bar_back() {
 	db_progress SET "$bar_done" || true
 }
 
+# The packages of the language chosen, which Debian's tasksel knows. The installer runs it as it installs the software,
+# a step that it leaves out where the system was copied from the image: here it is run the same way. apt in the new
+# system then has only the disc as a source, as debian-late.sh has not yet turned the others on, and mounts it itself:
+# with the installer's own mount of it still there, it cannot, and stops the install to ask for the disc. So that one
+# goes meanwhile and comes back after, whatever tasksel ends with, as in the installer's own apt-install.
+language_packages() {
+	remount=
+	if [ -e "$disc_id" ] && grep -q " $disc " "$mounts"; then
+		remount=1
+		log-output -t tare umount "$disc" || true
+	fi
+	DEBIAN_TASKS_ONLY=1 in-target sh -c "tasksel --new-install" ||
+		log "The language's packages are not installed: tasksel ended with an error"
+	if [ -n "$remount" ]; then
+		load-install-cd /target || true
+	fi
+}
+
 # What in-target does, with the script in the background and this shell alone talking to the installer: the
 # script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
 # shell names each step of the setup as it starts, and moves the bar with it. The script's exit code is this
@@ -262,9 +452,12 @@ late() {
 	# Tare's own packages, for debian-late.sh to install: from the installation disc, and where the disc has none,
 	# as Debian's own image, each fetched from beside the answers. The installer's fetch talks to the installer,
 	# which this shell can do only until chroot_setup, below. One that cannot be fetched is left out and the
-	# install goes on: debian-late.sh says at its end what is missing.
+	# install goes on: debian-late.sh says at its end what is missing. A system copied from the image has them
+	# installed.
 	rm -rf /target/tmp/tare-packages
-	if [ -d "$packages" ]; then
+	if [ -e "$install_conf" ]; then
+		:
+	elif [ -d "$packages" ]; then
 		cp -R "$packages" /target/tmp/tare-packages || rm -rf /target/tmp/tare-packages
 	elif mkdir -p /target/tmp/tare-packages; then
 		for package in $tare_packages; do
@@ -276,6 +469,14 @@ late() {
 	. /usr/share/debconf/confmodule
 	# shellcheck disable=SC1091
 	. /usr/lib/chroot-setup.sh
+	# in-target prepares the new system itself and refuses to where that is done already, so this comes before
+	# chroot_setup, and after the library above, through which tasksel asks the installer for its answers. It comes
+	# before all that reads the disc, below.
+	if [ -e "$install_conf" ]; then
+		language_packages
+		firmware_from_pool
+		firmware_from_installer
+	fi
 	if ! chroot_setup; then
 		log 'Unable to prepare the new system: debian-late.sh did not run'
 		exit 1
@@ -374,10 +575,11 @@ sources() {
 	log "The installer's sources.list names no source any more: removed"
 }
 
-# The one initramfs, at the end: the switch that "packages" turned off is on again first, whatever happens to the
-# build, so that the new system builds its own from then on. in-target is how the installer's own part builds it.
-# One that cannot be built fails this part, which the installer notes in its log and goes on from: the new system
-# then starts from the initramfs that the installer built with the kernel.
+# The one initramfs, at the end: the switch that "packages" or "copied" turned off is on again first, whatever
+# happens to the build, so that the new system builds its own from then on. in-target is how the installer's own part
+# builds it. One that cannot be built fails this part, which the installer notes in its log and goes on from: the new
+# system then starts from the one it had. That is the initramfs that the installer built with the kernel or, from the
+# system image, the image's own, which has no microcode and none of the tools that open an encrypted disk, LVM or RAID.
 initramfs() {
 	[ -e "$initramfs_held" ] || return 0
 	sed -i 's/^update_initramfs=no$/update_initramfs=yes/' "$initramfs_switch" || true
@@ -390,19 +592,19 @@ initramfs() {
 	if in-target update-initramfs -u -k all; then
 		log 'The initramfs is built, once for the whole install'
 	else
-		log 'The initramfs could not be built: the system starts from the one the installer built with the kernel'
+		log "The initramfs could not be built: the system starts from the one it had, the installer's own with the kernel or the system image's, without what the install added to it"
 		exit 1
 	fi
 }
 
 case ${1:-} in
-early | network | packages | late | sources | initramfs) "$1" ;;
+early | network | copied | packages | late | sources | initramfs) "$1" ;;
 connect)
 	shift
 	connect "$@"
 	;;
 *)
-	echo "usage: $0 early|connect|network|packages|late|sources|initramfs" >&2
+	echo "usage: $0 early|connect|network|copied|packages|late|sources|initramfs" >&2
 	exit 2
 	;;
 esac
