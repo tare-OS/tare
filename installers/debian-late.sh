@@ -23,10 +23,11 @@ fi
 # installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
 # the on-screen keyboard, stays too: GNOME Shell depends on it. GNOME's own wallpapers are left out with the apps:
 # they are large, and Tare's wallpaper and Debian's are there. So is GNOME Software, with its plugins: Tare Store,
-# the package tare-store below, takes its place and provides its names.
+# the package tare-store below, takes its place and provides its names. And so is Parental Controls (malcontent-gui),
+# which Settings recommends.
 leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
 leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
-leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds"
+leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds malcontent-gui"
 leave_out="$leave_out gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak"
 leave_out="$leave_out gnome-software-plugin-fwupd"
 
@@ -34,9 +35,10 @@ installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
 }
 
-# Two packages that only those apps ask for, and that stay: the color emoji font (from Characters), and Geoclue,
-# the location service of GNOME's automatic time zone and Night Light (from Weather, Maps and Clocks).
-wanted='fonts-noto-color-emoji geoclue-2.0'
+# Three packages that only those apps ask for, and that stay: the color emoji font (from Characters), Geoclue,
+# the location service of GNOME's automatic time zone and Night Light (from Weather, Maps and Clocks), and malcontent
+# (from Parental Controls), without which the Apps page of Settings has an error in place of the apps.
+wanted='fonts-noto-color-emoji geoclue-2.0 malcontent'
 
 # The apps are parts of gnome-core, and gnome asks for gnome-core and Evolution. So GNOME without them is what
 # the two ask for, package by package, and neither of the two. Of a choice (firefox-esr | firefox | ...), the
@@ -93,7 +95,7 @@ if [ -e "$install_conf" ]; then
 fi
 
 # Installed whole, the apps come with gnome-core, which apt removes along with them. Everything else gnome-core
-# brings is marked as installed on purpose first, so that apt's autoremove keeps GNOME. So are the two above.
+# brings is marked as installed on purpose first, so that apt's autoremove keeps GNOME. So are the three above.
 keep=
 for package in $wanted; do
 	if installed "$package"; then

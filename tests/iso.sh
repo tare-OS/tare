@@ -1071,8 +1071,9 @@ test_debian_install() {
 	[[ $boot_line == *'/releases/latest/download/debian-preseed.cfg' ]]
 	grep -Fqx "$boot_line" README.md
 	# gnome-core brings an app left out, one kept, one not installed, GNOME's wallpapers, which are left out too, a
-	# choice among browsers and a virtual package. Only the installed ones it keeps are marked, with the emoji font;
-	# the installed apps left out go, and the wallpapers with them.
+	# choice among browsers and a virtual package. Only the installed ones it keeps are marked, with the emoji font and
+	# malcontent, which Settings needs to list the apps; the installed apps left out go, and with them the wallpapers
+	# and Parental Controls.
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
@@ -1147,15 +1148,15 @@ EOF
 	mv "$root/fs/tmp/tare-install.sh" "$root/setup-stand-in"
 	# Asked by the installer before it installs the software: what gnome and gnome-core ask for, each once, without
 	# the two, the apps left out (Firefox ESR among them, and so the whole choice of browsers: the setup installs
-	# Mozilla's Firefox), a virtual package and a suggestion, then the two that only those apps bring. The apps are
+	# Mozilla's Firefox), a virtual package and a suggestion, then the three that only those apps bring. The apps are
 	# pinned out while apt tries the list and the installer installs it, and so is every other terminal and
 	# graphical browser, each once: none comes with a package that recommends any.
 	late_script
 	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" sh "$root/late.sh" packages)
-	[[ $output == 'file-roller nautilus wsdd gnome-shell gnome-connections fonts-noto-color-emoji geoclue-2.0' ]]
+	[[ $output == 'file-roller nautilus wsdd gnome-shell gnome-connections fonts-noto-color-emoji geoclue-2.0 malcontent' ]]
 	grep -Fqx "apt-get -s -q -y install task-desktop task-gnome-desktop $output" "$root/log"
 	output=$(<"$root/fs/etc/apt/preferences.d/tare-installer.pref")
-	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty gnome-backgrounds gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak gnome-software-plugin-fwupd xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
+	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty gnome-backgrounds malcontent-gui gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak gnome-software-plugin-fwupd xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
 	# A list that apt cannot install is no list, and leaves no pin: the installer then installs all of GNOME.
 	if output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_APT_FAIL=1 sh "$root/late.sh" packages); then
 		return 1
@@ -1182,15 +1183,15 @@ EOF
 		echo "$name:x:$(id -u):$(id -g):$name:$root/homes/$name:/bin/bash"
 	done >"$root/fs/etc/passwd"
 	late_script
-	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr gnome-backgrounds fonts-noto-color-emoji' \
+	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='gnome-shell orca gnome-connections firefox-esr gnome-backgrounds malcontent malcontent-gui fonts-noto-color-emoji' \
 		TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-installer.pref ]]
 	# Debian's picture became Tare's, the chosen one stayed, and an account with none got none.
 	[[ ! -L $root/homes/first/.face && $(<"$root/homes/first/.face") == "Tare's" ]]
 	[[ ! -L $root/homes/chosen/.face && $(<"$root/homes/chosen/.face") == 'their own' ]]
 	[[ -z $(ls -A "$root/homes/none") ]]
-	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"
-	grep -Fqx 'apt-get purge -y orca firefox-esr gnome-backgrounds' "$root/log"
+	grep -Fqx 'apt-mark manual fonts-noto-color-emoji malcontent gnome-shell gnome-connections' "$root/log"
+	grep -Fqx 'apt-get purge -y orca firefox-esr gnome-backgrounds malcontent-gui' "$root/log"
 	grep -Fqx 'apt-get autoremove --purge -y' "$root/log"
 	[[ $(<"$root/fs/etc/locale.gen") == 'pt_PT.UTF-8 UTF-8' ]]
 	grep -Fqx 'locale-gen ' "$root/log"
@@ -2114,7 +2115,7 @@ test_debian_iso() {
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 malcontent linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's

@@ -35,6 +35,7 @@ Debian's GNOME comes with these apps, and Tare does not:
 - The Orca screen reader
 - Firefox ESR and GNOME Web, replaced by Mozilla's Firefox
 - Alacritty, a second terminal beside GNOME's Ptyxis
+- Parental Controls (`malcontent-gui`)
 - GNOME Software and its plugins, replaced by [Tare Store](https://github.com/tare-OS/tare-store), one of [Tare's packages](#tares-packages)
 
 You can install any of them once the system is running. Connections stays, and so does Tecla, the keyboard layout viewer, which GNOME Shell depends on.
@@ -43,7 +44,7 @@ GNOME's own wallpapers (`gnome-backgrounds`) are left out the same way: they are
 
 ### How they are left out
 
-The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font and Geoclue, which only those apps bring, are added to the list. Geoclue gives the location for the automatic time zone and Night Light.
+The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font, Geoclue and `malcontent`, which only those apps bring, are added to the list. Geoclue gives the location for the automatic time zone and Night Light. Without `malcontent`, the Apps page of Settings shows an error instead of the apps.
 
 Until the end of the install, an apt pin (`/etc/apt/preferences.d/tare-installer.pref`) keeps the apps from coming back with another package. It also holds back every other terminal and graphical browser, which a package that recommends any one would otherwise bring before Ptyxis and Firefox are there.
 
