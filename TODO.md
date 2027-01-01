@@ -51,13 +51,7 @@ The key's enrolment can be tried in a virtual machine, as [the install test does
 
 ## The system image
 
-What the work on [the system as one file](docs/installer.md#the-system-as-one-file) left open, from its final review on 2026-12-31. None of it stops an install. Each needs a decision or a run first.
-
-### To decide
-
-- **The packages marked as installed by hand.** An install from the system image marks 49 packages otherwise than one package by package: 46 libraries of the base system are automatic there and by hand in the other, and `dosfstools`, `libc-l10n` and `libpam-wtmpdb` are the other way round. The marks decide what `apt autoremove` offers to remove. On a laptop installed from the image on 2027-01-01 it offers nothing. Either that is enough, or the build of the image sets the marks.
-
-### To run
+What the work on [the system as one file](docs/installer.md#the-system-as-one-file) left open, from its final review on 2026-12-31. None of it stops an install. Each is something to run, not to build.
 
 - **The Image workflow with the system on the image.** It has never run with `system_image` on. Releases build the same image in a workflow of their own, and v0.3.0's did.
 - **An install package by package on a computer that needs firmware.** The firmware from the image's pool is proven on a laptop with the system image, and not the other way.
