@@ -90,11 +90,14 @@ TARE_VERSION ?= 0~dev
 # top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme, the store, Git Accounts and actionlint that the packages are made from; make iso CACHE= has none.
 CACHE ?= dist/cache
 
-# On a computer that is not Debian the packages are built in a folder of Debian testing, which mmdebstrap makes
+# On a computer that is not Debian testing the packages are built in a folder of Debian testing, which mmdebstrap makes
 # without root (packages/debian-testing.sh): only Debian testing has the libraries that Tare Store and Git Accounts are
-# compiled against, and another system's debhelper writes other install scripts. make packages DEBIAN_FOLDER=1 has it
-# so on Debian too, and DEBIAN_FOLDER= never.
-DEBIAN_FOLDER ?= $(if $(filter debian,$(shell . /etc/os-release 2>/dev/null && echo "$$ID")),,1)
+# compiled against, and another system's debhelper writes other install scripts. Debian testing is the Debian with no
+# release number in /etc/os-release, as unstable is too. Debian stable has one, and so has testing in the months before
+# it becomes stable: both get the folder. make packages DEBIAN_FOLDER=1 has it so on Debian testing too, and
+# DEBIAN_FOLDER= never. OS_RELEASE is the file that says what the computer is, which the tests give another of.
+OS_RELEASE ?= /etc/os-release
+DEBIAN_FOLDER ?= $(if $(filter debian:,$(shell . '$(OS_RELEASE)' 2>/dev/null && echo "$$ID:$${VERSION_ID-}")),,1)
 
 packages: ## Build Tare's own packages, dist/packages/*.deb
 	@rm -rf dist/packages

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tare: build Tare's packages in a folder of Debian testing, on a computer that is not Debian. Tare Store and Git
+# Tare: build Tare's packages in a folder of Debian testing, on a computer that is not Debian testing. Tare Store and Git
 # Accounts are compiled against the libraries of Debian testing, which only it has, and another system's debhelper
 # writes other install scripts into every package. mmdebstrap makes the folder without root, in a user namespace, as
 # installers/build-system-image.sh has it make the system image. This tree goes into the folder as it is, with what
 # is not committed yet and without what git leaves out, and make packages runs there. The packages come out to
-# OUT_DIR. make packages calls this by itself where the computer is not Debian, or with DEBIAN_FOLDER=1.
+# OUT_DIR. make packages calls this by itself where the computer is not Debian testing, or with DEBIAN_FOLDER=1.
 #
 # Usage: packages/debian-testing.sh VERSION OUT_DIR
 #   VERSION  Tare's version, as make packages takes it (TARE_VERSION)

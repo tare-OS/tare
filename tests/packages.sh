@@ -2908,10 +2908,20 @@ STAND_IN
 	# Every package that make setup reads the needs of is one whose needs are installed in the folder.
 	diff -u <(make -n setup | sed -n 's#.*packages/\([a-z-]*\)\.sh unpack.*#\1#p' | LC_ALL=C sort -u) \
 		<(sed -n 's/^for name in \(.*\); do$/\1/p' "$root/seen/run" | tr ' ' '\n' | LC_ALL=C sort -u)
-	# make packages takes this way when told to, as it does by itself where the computer is not Debian, and its own
-	# way otherwise.
+	# make packages takes this way when told to, as it does by itself where the computer is not Debian testing, and
+	# its own way otherwise.
 	[[ $(make -n packages DEBIAN_FOLDER=1 | sed -n 2p) == "packages/debian-testing.sh '0~dev' dist/packages" ]]
 	if make -n packages DEBIAN_FOLDER= | grep_all debian-testing; then return 1; fi
+	# By itself: Debian testing, which has no release number, builds with its own tools. Debian stable has one, and
+	# its debhelper is an older one; Ubuntu, Tare itself and a computer that does not say what it is are no Debian.
+	printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux forky/sid"' ID=debian VERSION_CODENAME=forky >"$root/os-testing"
+	printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"' ID=debian 'VERSION_ID="13"' VERSION_CODENAME=trixie >"$root/os-stable"
+	printf '%s\n' 'PRETTY_NAME="Ubuntu 26.04 LTS"' ID=ubuntu ID_LIKE=debian 'VERSION_ID="26.04"' >"$root/os-ubuntu"
+	printf '%s\n' 'PRETTY_NAME="Tare"' ID=tare ID_LIKE=debian VERSION_CODENAME=forky >"$root/os-tare"
+	if make -n packages OS_RELEASE="$root/os-testing" | grep_all debian-testing; then return 1; fi
+	for name in stable ubuntu tare none; do
+		[[ $(make -n packages OS_RELEASE="$root/os-$name" | sed -n 2p) == "packages/debian-testing.sh '0~dev' dist/packages" ]]
+	done
 	# Refusals: what is not a version, a folder that mmdebstrap cannot make, a keyring that is not there. None leaves
 	# a folder of packages.
 	rm -r "$root/out"
