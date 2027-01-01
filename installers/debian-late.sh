@@ -758,13 +758,13 @@ install_packages tare-archive-keyring tare-release tare-branding tare-desktop-se
 [ -z "$github_lent" ] || rm -f "$github_source" "$github_key"
 
 # The installer makes the first account before this, so its picture is Debian's, copied from /etc/skel before
-# tare-release put Tare's there. It gets Tare's as a later account does: the link that is in /etc/skel. Only where it
-# is still Debian's own file, which tare-release moved aside. In the system image the package was there first, and
-# the account has Tare's already.
-if [ -f /etc/skel-face.debian ] && [ -L /etc/skel/.face ]; then
+# tare-release put Tare's there. It gets Tare's as a later account does: a copy of the file that is in /etc/skel. Only
+# where it is still Debian's own file, which tare-release moved aside. In the system image the package was there
+# first, and the account has Tare's already.
+if [ -f /etc/skel-face.debian ] && [ -f /etc/skel/.face ]; then
 	while IFS=: read -r _ _ uid gid _ home _; do
 		if [ -L "$home/.face" ] || ! cmp -s /etc/skel-face.debian "$home/.face"; then continue; fi
-		{ cp -P --remove-destination /etc/skel/.face "$home/.face" && chown -h "$uid:$gid" "$home/.face"; } ||
+		{ cp --remove-destination /etc/skel/.face "$home/.face" && chown -h "$uid:$gid" "$home/.face"; } ||
 			echo "debian-late: the account's picture could not be made Tare's" >&2
 	done </etc/passwd
 fi

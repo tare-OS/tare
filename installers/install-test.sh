@@ -945,7 +945,7 @@ installed_checks() {
 		"cd ~$user/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s CoverflowAltTab@palatis.blogspot.com/schemas/gschemas.compiled ] && [ -s true-usb-progress@ktauchathuranga.github.io/extension.js ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
 		"ls -lR ~$user/.local/share/gnome-shell/extensions 2>&1 | head -n 20"
 	check "the first account's picture" \
-		"[ \"\$(readlink ~$user/.face)\" = /usr/share/tare/tare-face.svg ] && [ -s ~$user/.face ] && [ \"\$(stat -c %U ~$user/.face)\" = $user ]" \
+		"[ ! -L ~$user/.face ] && [ ! -L /etc/skel/.face ] && cmp -s ~$user/.face /usr/share/tare/tare-face.svg && [ \"\$(stat -c %U ~$user/.face)\" = $user ]" \
 		"ls -l ~$user/.face /etc/skel/.face /etc/skel-face.debian 2>&1"
 	check 'the folder icons' '[ -s /usr/share/icons/Tare-yellow/scalable/places/folder.svg ]' \
 		'ls -l /usr/share/icons/Tare-yellow/scalable/places 2>&1 | head -n 5'

@@ -1137,7 +1137,7 @@ EOF
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-installer.pref"
 	# The first account was made before Tare's packages, with Debian's picture; another has chosen its own.
 	mkdir -p "$root/fs/etc/skel" "$root/homes/"{first,chosen,none}
-	ln -s /usr/share/tare/tare-face.svg "$root/fs/etc/skel/.face"
+	echo "Tare's" >"$root/fs/etc/skel/.face"
 	echo "Debian's" | tee "$root/fs/etc/skel-face.debian" >"$root/homes/first/.face"
 	echo 'their own' >"$root/homes/chosen/.face"
 	for name in first chosen none; do
@@ -1148,7 +1148,7 @@ EOF
 		TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-installer.pref ]]
 	# Debian's picture became Tare's, the chosen one stayed, and an account with none got none.
-	[[ $(readlink "$root/homes/first/.face") == /usr/share/tare/tare-face.svg ]]
+	[[ ! -L $root/homes/first/.face && $(<"$root/homes/first/.face") == "Tare's" ]]
 	[[ ! -L $root/homes/chosen/.face && $(<"$root/homes/chosen/.face") == 'their own' ]]
 	[[ -z $(ls -A "$root/homes/none") ]]
 	grep -Fqx 'apt-mark manual fonts-noto-color-emoji gnome-shell gnome-connections' "$root/log"

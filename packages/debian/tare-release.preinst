@@ -13,7 +13,7 @@ install | upgrade)
 		dpkg-divert --package tare-release --quiet --add --rename --divert "$file.debian" "$file"
 	done
 	# The picture that desktop-base gives each new account. It goes out of /etc/skel, and not to a name beside it:
-	# all that is in that folder is copied to the home of each new account.
+	# all that is in that folder is copied to the home of each new account. postinst puts Tare's in its place.
 	dpkg-divert --package tare-release --quiet --add --rename --divert /etc/skel-face.debian /etc/skel/.face
 	;;
 esac

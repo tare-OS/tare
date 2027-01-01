@@ -1,6 +1,6 @@
 #!/bin/sh
 # tare-release, set up. The name itself needs nothing done here: it is in files, which are in place once the package
-# is unpacked. Left for here are dpkg's vendor and GRUB.
+# is unpacked. Left for here are dpkg's vendor, GRUB and the picture of new accounts.
 # Files are under DPKG_ROOT, which is empty on a real system. A folder that is not a computer has neither
 # /sys/firmware/efi nor GRUB's menu, so nothing of GRUB's is run for it.
 set -e
@@ -15,6 +15,14 @@ configure | abort-remove)
 esac
 
 if [ "$1" = configure ]; then
+	# The picture of new accounts, in place of Debian's, which preinst moved aside. A file of its own, as Debian's is,
+	# and no link to the one in /usr/share/tare: adduser makes no account while a link in /etc/skel leads out of the
+	# home, and the installer makes its first account with adduser. Made here and not a file of the package, which
+	# would be a conffile: it would stay behind when the package is removed and keep Debian's from coming back.
+	# Every update writes it again. postrm takes it away.
+	mkdir -p "$root/etc/skel"
+	rm -f "$root/etc/skel/.face"
+	cp "$root/usr/share/tare/tare-face.svg" "$root/etc/skel/.face"
 	# With UEFI, GRUB's folder on the EFI partition has the old name: moved once, when the package is first
 	# installed. grub-name ends with 0 whatever happens; a package that is not set up would be worse than GRUB
 	# under its old name.

@@ -484,7 +484,7 @@ test_packages_release() {
 	build_packages
 	release=$test_dir/packages/tare-release_0.1.0~test_all.deb
 	[[ $(dpkg-deb -f "$release" Architecture) == all ]]
-	diff -u <(printf '%s\n' ./etc/default/grub.d/tare-release.cfg ./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net ./etc/skel/.face \
+	diff -u <(printf '%s\n' ./etc/default/grub.d/tare-release.cfg ./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net \
 		./usr/lib/os-release ./usr/libexec/tare/grub-name ./usr/share/doc/tare-release/changelog.gz \
 		./usr/share/doc/tare-release/copyright ./usr/share/tare/grub-release.cfg ./usr/share/tare/issue \
 		./usr/share/tare/issue.net ./usr/share/tare/tare-face.svg) <(package_files tare-release)
@@ -583,8 +583,16 @@ EOF
 	[[ $(grub_name) == Tare && $(grub_name menu) == Tare ]]
 	[[ $(ls "$fs/boot/efi/EFI") == debian && $(<"$fs/boot/efi/EFI/debian/grubx64.efi") == loader ]]
 
-	# The picture of new accounts is Tare's. Here desktop-base came after it, so its own, a conffile, goes aside, out of
-	# /etc/skel, of which a new home gets all. It is kept there through updates, and comes back.
+	# The picture of new accounts is Tare's: a file of its own, as Debian's is, which the package's postinst makes. It
+	# is no link: adduser makes no account while a link in /etc/skel leads out of the home. Here desktop-base came
+	# after it, so its own, a conffile, goes aside, out of /etc/skel, of which a new home gets all. It is kept there
+	# through updates, and comes back.
+	[[ $(ls -A "$fs/etc/skel") == .face && ! -L $fs/etc/skel/.face ]]
+	cmp "$fs/etc/skel/.face" logos/tare-face.svg
+	# Nor does a package of Tare's bring such a link to /etc/skel itself.
+	for deb in "$test_dir"/packages/tare-release_*.deb "$test_dir"/packages/tare-desktop-settings_*.deb; do
+		if dpkg-deb --fsys-tarfile "$deb" | tar -tv | grep '^l.* \./etc/skel/.* -> /'; then return 1; fi
+	done
 	for n in 1 2; do
 		deb=$root/desktop$n
 		mkdir -p "$deb/DEBIAN" "$deb/etc/skel"
@@ -596,14 +604,19 @@ EOF
 	done
 	for n in 1 2; do
 		dpkg_in -i "$root/desktop$n.deb"
-		[[ $(ls -A "$fs/etc/skel") == .face && $(readlink "$fs/etc/skel/.face") == /usr/share/tare/tare-face.svg ]]
-		cmp "$(in_fs /etc/skel/.face)" logos/tare-face.svg
+		[[ $(ls -A "$fs/etc/skel") == .face && ! -L $fs/etc/skel/.face ]]
+		cmp "$fs/etc/skel/.face" logos/tare-face.svg
 		[[ $(<"$fs/etc/skel-face.debian") == "swirl $n" ]]
 	done
 	dpkg_in -r tare-release
 	[[ ! -L $fs/etc/skel/.face && $(<"$fs/etc/skel/.face") == 'swirl 2' && ! -e $fs/etc/skel-face.debian ]]
 	dpkg_in -i "$release"
-	[[ -L $fs/etc/skel/.face && $(<"$fs/etc/skel-face.debian") == 'swirl 2' ]]
+	[[ ! -L $fs/etc/skel/.face && $(<"$fs/etc/skel-face.debian") == 'swirl 2' ]]
+	cmp "$fs/etc/skel/.face" logos/tare-face.svg
+	# An update of the package puts its picture back where it was changed or deleted.
+	echo 'not the picture' >"$fs/etc/skel/.face"
+	dpkg_in -i "$release"
+	cmp "$fs/etc/skel/.face" logos/tare-face.svg
 
 	# An install that fails while it unpacks gives Debian's files back: dpkg then runs the new package's postrm.
 	dpkg_in -P tare-release
