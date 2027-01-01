@@ -181,7 +181,9 @@ set_up() {
 	cp "$work"/disc/tare/apt/archives/*.deb "$root/var/cache/apt/archives/"
 	printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990' >"$root/etc/apt/preferences.d/tare-disc.pref"
 	# Without a network, whatever the building computer has: the setup then takes from the disc what it takes there.
-	late=(unshare --net chroot "$root" env DEBIAN_FRONTEND=noninteractive)
+	# It leaves apt's lists as they are (TARE_NO_UPDATE): an update would reach no source, and the lists of the disc, of
+	# Mozilla and of GitHub are there.
+	late=(unshare --net chroot "$root" env DEBIAN_FRONTEND=noninteractive TARE_NO_UPDATE=1)
 	if [[ -t 2 ]]; then
 		# For the progress bar, every apt in there says how far it is, and has a file there while it installs.
 		printf '%s\n' 'APT::Status-Fd "3";' 'DPkg::Pre-Invoke { "touch /tmp/installing"; };' \

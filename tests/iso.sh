@@ -2863,8 +2863,9 @@ EOF
 		return 1
 	fi
 	sed -n 3p "$root/runs" | grep_all -F '?not(?name(-microcode$))'
-	# The late hook runs in the folder without a network, with all that an install from the disc has ready for it.
-	grep -q '^unshare --net .*chroot .* env DEBIAN_FRONTEND=noninteractive sh /tmp/debian-late.sh$' "$MOCK_LOG"
+	# The late hook runs in the folder without a network, with all that an install from the disc has ready for it. The
+	# setup is told to leave apt's lists as they are: an update would reach no source.
+	grep -q '^unshare --net .*chroot .* env DEBIAN_FRONTEND=noninteractive TARE_NO_UPDATE=1 sh /tmp/debian-late.sh$' "$MOCK_LOG"
 	late=$(sed -n 's/^late: //p' "$MOCK_LOG")
 	for name in tmp/debian-late.sh tmp/tare-install.sh tmp/tare-packages/tare-release.deb tmp/tare-downloads/index.txt \
 		var/lib/apt/lists/cli.github.com_packages_dists_stable_InRelease var/cache/apt/archives/firefox_162.0_amd64.deb; do
@@ -2912,6 +2913,8 @@ EOF
 	[[ $output == *'Setting up the desktop'*'Installing:  28% ['*'] Unpacking curl'*'Setting up: 4/5 Tare Store'*$'\r\033[K'*'Packing: '* ]]
 	[[ $(grep -o 'Setting up: [0-9]' <<<"$output") == 'Setting up: 4' ]]
 	if grep -E '^tmp: ./(tare-apt.conf|installing)$' "$MOCK_LOG"; then return 1; fi
+	# On a terminal too, the setup leaves apt's lists as they are.
+	if grep ' sh /tmp/debian-late.sh$' "$MOCK_LOG" | grep -v ' TARE_NO_UPDATE=1 '; then return 1; fi
 	grep -o 'Packing: *[0-9]*%' <<<"$output" | tr -dc '0-9\n' >"$root/percents"
 	sort -nuc "$root/percents"
 	[[ $(wc -l <"$root/percents") -gt 5 && $(tail -n 1 "$root/percents") == 100 ]]
