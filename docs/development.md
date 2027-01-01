@@ -230,7 +230,7 @@ A saved machine keeps the answers it was saved with, because the installer has r
 
 The machine starts the image's own kernel and graphical installer, with a few files added for the test alone:
 
-- Answers to what the installer still asks: English in Portugal (Portuguese with `TEST_LANGUAGE=pt`), a user `tare` with that password, and the whole disk.
+- Answers to what the installer still asks: English in Portugal (Portuguese with `TEST_LANGUAGE=pt`), a user `tare` with that password, the whole disk, and the last screen, which waits for the installation media to come out.
 - The installer's log on the machine's serial port, which names each step of `debian-hooks.sh` as it starts and ends.
 
 The test follows that log instead of waiting on the clock. It names each stage as it starts, and ends when the installer restarts the machine. It stops early, with a picture of the screen, when a step fails, or when the log and the screen have had nothing new for five minutes. That means the installer asked something the answers do not have.

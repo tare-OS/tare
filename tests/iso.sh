@@ -941,6 +941,9 @@ test_debian_install() {
 		'debian-hooks.sh early') "$root/log"
 	rm -r "$root/image" "$root/log"
 	grep -Fqx 'd-i preseed/late_command string sh /tare/debian-hooks.sh late' installers/debian-preseed.cfg
+	# The installer's last screen says that the install is complete and that the installation media is to come
+	# out: the answers do not mark it as seen, so the installer waits there and does not restart by itself.
+	if grep -q '^d-i finish-install/reboot_in_progress ' installers/debian-preseed.cfg; then return 1; fi
 	# Once the network is set up, before partitioning: Tare's image turns the mirror off. With Debian's own
 	# image and no network at all, the install goes on without the mirror and does not ask.
 	grep -Fqx 'd-i partman/early_command string sh /tare/debian-hooks.sh network' installers/debian-preseed.cfg
@@ -3372,6 +3375,9 @@ test_debian_trial() {
 	grep -Fqx 'd-i debian-installer/locale string en_US.UTF-8' "$root/added/preseed.cfg"
 	# With no network card, the answer of "Go on without a network".
 	grep -Fqx 'd-i netcfg/enable boolean false' "$root/added/preseed.cfg"
+	# The installer's last screen, which waits for the installation media to come out: the test has nobody to
+	# take it out, and answers that too.
+	grep -Fqx 'd-i finish-install/reboot_in_progress note' "$root/added/preseed.cfg"
 	[[ $(<"$root/added/install-test/debian-hooks.sh") == "echo the image's hooks" && -z $(<"$root/added/install-test/pause") ]]
 	# The firmware: QEMU's machine needs none, so the test has the installer find one package, the way it keeps what it
 	# finds: as the file of its own disc. Of those that the pool has too, the one with the fewest files, and in another

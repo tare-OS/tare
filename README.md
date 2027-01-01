@@ -24,7 +24,7 @@ Tare is a GNOME desktop distribution built on Debian testing. Its installer asks
 3. Write the image to a USB stick. In GNOME Disks, select the stick and choose **Restore Disk Image**. This erases the stick.
 4. Start the computer from the stick and choose **Install Tare**.
 
-The installer asks for your language, country, keyboard, host name, name, user name and password, and how to partition the disk. It also asks for the time zone where the country has several, and whether to set up a network where there is a network card but no cable connected.
+The installer asks for your language, country, keyboard, host name, name, user name and password, and how to partition the disk. It also asks for the time zone where the country has several, and whether to set up a network where there is a network card but no cable connected. When the install is complete, it waits for you to take the stick out and choose **Continue**, and then restarts.
 
 The boot menu also has **Install Tare in text mode**, the same install without the graphical installer, and **Rescue mode**, which installs nothing and opens a shell in a system already on the disks.
 

@@ -16,6 +16,8 @@ Tare's installer is Debian's, with most of its questions answered. This page say
 
 For a country with several languages, the formats come from its main one (Dutch for Belgium).
 
+The last screen has no answer. The installer says that the install is complete and waits for **Continue** before it restarts, so that the USB stick can come out first: a computer that starts from the stick before its disk would start the installer again.
+
 ### The network
 
 With a cable connected, the installer sets up the network by itself and asks nothing. Where there is a network card but no cable with a link, it asks whether to **Set up a network** or **Go on without a network**, instead of going straight to its list of Wi-Fi networks.

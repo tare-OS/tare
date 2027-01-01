@@ -2,7 +2,7 @@
 # Tare: install Tare from the installer image in a virtual machine, with nobody at it, and then start
 # the system it installed. The machine starts the image's own kernel and graphical installer, with a few files
 # added to the installer for the test alone: answers to what the installer still asks (the language, the
-# keyboard, the user and the disk), the installer's log on the machine's serial port, and each step of
+# keyboard, the user, the disk and its last screen), the installer's log on the machine's serial port, and each step of
 # debian-hooks.sh named there as it starts and ends. Nothing waits on the clock: the test follows that log, and
 # ends when the installer restarts the machine. It then starts the new system from the disk and asks it, through
 # QEMU's guest agent, whether it came up to its login screen.
@@ -307,7 +307,8 @@ tree_packages() {
 # The answers: the image's or the tree's own, and after them the test's, to all that the installer still asks.
 # A machine with no network card gets the answer of "Go on without a network": the installer's network step
 # then asks for the computer's name alone, and does not stop to say that it found no card.
-# The language is English, or the one TARE_TEST_LANGUAGE names.
+# The language is English, or the one TARE_TEST_LANGUAGE names. The last answer is to the installer's last screen,
+# which waits for the installation media to come out before the restart.
 answers() {
 	local locale=en_US.UTF-8
 	[[ -z $language ]] || locale=pt_PT.UTF-8
@@ -327,7 +328,8 @@ answers() {
 		'd-i partman-md/device_remove_md boolean true' 'd-i partman-efi/non_efi_system boolean true' \
 		'd-i partman-partitioning/confirm_write_new_label boolean true' \
 		'd-i partman/choose_partition select finish' 'd-i partman/confirm boolean true' \
-		'd-i partman/confirm_nooverwrite boolean true'
+		'd-i partman/confirm_nooverwrite boolean true' \
+		'd-i finish-install/reboot_in_progress note'
 }
 
 # What stands in the installer where debian-hooks.sh was, for its own shell (BusyBox): it names each step on
