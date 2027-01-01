@@ -118,6 +118,8 @@ in-target)
 	;;
 # The installer's way to load one more of its own components.
 anna-install) exit "${MOCK_ANNA_CODE:-0}" ;;
+# The installer's way to mount its disc again.
+load-install-cd) exit "${MOCK_DISC_CODE:-0}" ;;
 # The installer's way to install a package in the new system with apt.
 apt-install) exit "${MOCK_FIRMWARE_CODE:-0}" ;;
 esac
@@ -756,6 +758,12 @@ EOF
 		<(grep -E '^(load-install-cd|chroot_setup)' "$root/log")
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
+	# So is a disc that does not come back, which the setup then does without.
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_DISC_CODE=1 $1 "$root/image/debian-hooks.sh" late
+	grep -Fqx "logger -t tare The installation disc could not be mounted again: the setup goes on without what is on it" "$root/log"
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	# A disc that is not mounted is not unmounted, nor one that apt does not mount itself, such as a USB stick, which
 	# has no such file of the installer's: tasksel runs with the disc where it is.
 	for kind in unmounted stick; do
@@ -2650,6 +2658,13 @@ test_debian_iso_refusals() {
 	# packages into it. The sets after the first already find theirs there.
 	cp "$root/netinst.iso" "$root/cd/debian-13.8.0-amd64-netinst.iso"
 	cached=("${build[@]/#TARE_NETINST=*/TARE_CACHE=$root/cache}")
+	# Not every sort and comm agree on a language's order, and by what they say packages are taken out of the folder.
+	# These two agree on the order of the bytes alone: in any other, sort turns it round and comm finds nothing in use.
+	# shellcheck disable=SC2016 # the stand-ins' own variables
+	printf '%s\n' '#!/bin/sh' '[ "${LC_ALL:-}" = C ] || set -- -r "$@"' "exec $(command -v sort) \"\$@\"" >"$root/bin/sort"
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' "[ \"\${LC_ALL:-}\" != C ] || exec $(command -v comm) \"\$@\"" 'exec cat' >"$root/bin/comm"
+	chmod +x "$root/bin/sort" "$root/bin/comm"
 	: >"$root/log"
 	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
 	grep -Fqx 'build-debian-iso: Downloading debian-13.8.0-amd64-netinst.iso...' "$root/notices"
@@ -2672,6 +2687,7 @@ test_debian_iso_refusals() {
 	[[ $(grep '^fetched ' "$root/log") == 'fetched gh_2.1_amd64.deb' ]]
 	[[ $(<"$root/cache/packages/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' && ! -e $root/cache/packages/gh_2.0_amd64.deb ]]
 	[[ $(<"$root/out/tare/apt/archives/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' ]]
+	rm "$root/bin/sort" "$root/bin/comm"
 	# An image in the folder that is not the one the checksums list is downloaded again.
 	echo changed >"$root/cache/debian-13.8.0-amd64-netinst.iso"
 	if output=$(MOCK_SIG=good "${cached[@]}" 2>&1) || [[ $output != *'Unable to download'*'debian-13.8.0-amd64-netinst.iso'* ]]; then
@@ -3175,7 +3191,7 @@ EOF
 # (none) or break off (part), and MOCK_SETUP a file that is the setup's log where the test looks for downloads in it.
 # MOCK_UNSAID is a step whose end the installer's log does not have, and MOCK_CLOCK a file that makes the computer's
 # clock a stand-in, 61 seconds later each time it is read. MOCK_LOCALE is what the new system's locale file has where
-# its formats are looked for, MOCK_ID its machine ID, MOCK_NAMED the name it says it has once it is asked whether it is
+# its formats are looked for, MOCK_ID its machine ID, MOCK_ID_MOUNT what mountpoint says of that file, MOCK_NAMED the name it says it has once it is asked whether it is
 # its own, and MOCK_LACKS the language's packages that it does not have. qemu-img keeps a disk's saved machines in a
 # file beside it, and xorriso reads and writes folders.
 # trial_stand_ins: what the tests of the install test, the ones named test_debian_trial, each have of their own in the
@@ -3271,7 +3287,8 @@ if [[ -n $boot ]]; then
 					said=$(sh -c "${command//'/etc/default/locale'/-}" <<<"${MOCK_LOCALE:-LC_TIME=pt_PT.UTF-8}") || code=$?
 					;;
 				*/etc/machine-id*)
-					said=$(sh -c "${command//'/etc/machine-id'/-}" <<<"${MOCK_ID:-0123456789abcdef0123456789abcdef}") || code=$?
+					said=$(sh -c "mountpoint() { return ${MOCK_ID_MOUNT:-32}; }; ${command//'/etc/machine-id'/-}" \
+						<<<"${MOCK_ID:-0123456789abcdef0123456789abcdef}") || code=$?
 					;;
 				'[ "$(hostname)" = '* | '{ hostname; }'*)
 					said=$(sh -c "hostname() { echo '${MOCK_NAMED:-tare-test}'; }; $command") || code=$?
@@ -3366,7 +3383,7 @@ done
 EOF
 	# Its waits are short ones: the stand-in for sleep is first on the PATH, so it gets the real one by its path.
 	printf '%s\n' '#!/bin/sh' "exec $(command -v sleep) 0.02" >"$root/bin/sleep"
-	# The new system's dpkg-query, apt-mark and dpkg, in a folder of their own: a build of the packages here has the real
+	# The new system's dpkg-query, apt-mark, dpkg and find, in a folder of their own: a build of the packages here has the real
 	# ones. Asked for the state of packages, by name, dpkg-query has each but those MOCK_LACKS names.
 	mkdir "$root/new"
 	cat >"$root/new/dpkg-query" <<'EOF'
@@ -3386,12 +3403,14 @@ none:*) ;;
 part:*) echo bash && exit 2 ;;
 *:dpkg-query) printf '%s\n' 'tare-release 0~dev' 'bash 5.3-1' ;;
 *:dpkg) printf '%s\n' '??5?????? c /etc/second' '??5?????? c /etc/first' ;;
+*:find) printf '%s\n' '11ab  /etc/second' '/usr/share/zoneinfo/UTC  /etc/localtime' '22cd  /etc/first' ;;
 *) echo tare-release ;;
 esac
 EOF
 	cp "$root/new/dpkg-query" "$root/new/apt-mark"
 	cp "$root/new/dpkg-query" "$root/new/dpkg"
-	chmod +x "$root/new/"{dpkg-query,apt-mark,dpkg}
+	cp "$root/new/dpkg-query" "$root/new/find"
+	chmod +x "$root/new/"{dpkg-query,apt-mark,dpkg,find}
 	# The image is a folder here, so its SHA-256 is a stand-in's word too, or none with MOCK_NO_SUM. What is asked for
 	# without a file's name, as the packages' build asks for an archive's, is the real one's answer.
 	# shellcheck disable=SC2016 # the stand-in's own variables
@@ -3571,6 +3590,9 @@ EOF
 	[[ $(<"$out/bios-packages.txt") == $'bash 5.3-1\ntare-release 0~dev' && $(<"$out/bios-manual.txt") == tare-release ]]
 	[[ $(<"$out/bios-caps.txt") == '/usr/bin/ping cap_net_raw=ep' ]]
 	[[ $(<"$out/bios-verify.txt") == $'??5?????? c /etc/first\n??5?????? c /etc/second' ]]
+	# The files of /etc, by their names: what is in each, or where it leads.
+	[[ $(<"$out/bios-etc.txt") == $'22cd  /etc/first\n/usr/share/zoneinfo/UTC  /etc/localtime\n11ab  /etc/second' ]]
+	grep -Fq 'find /etc \( -type l -printf "%l  %p\n" \) -o \( -type f -exec sha256sum {} + \)' "$root/log"
 	# shellcheck disable=SC2016 # dpkg-query's own fields
 	grep -Fq 'dpkg-query -W -f='"'"'${Package} ${Version}\n'"'" "$root/log"
 	if grep -q 'the copy of the system\|00tare-install\|nothing from the network\|the language' "$out/bios-checks.log"; then return 1; fi
@@ -3905,6 +3927,7 @@ test_debian_trial_log() {
 		'debian-late: grub-name failed, so GRUB keeps the name it had in the firmware.' \
 		"debian-late: the computer's own certificate could not be made" \
 		"The language's packages are not installed: tasksel ended with an error" \
+		'The installation disc could not be mounted again: the setup goes on without what is on it' \
 		'dpkg: error processing package tare-branding (--configure):'; do
 		if output=$("${run[@]:0:7}" MOCK_SAID="Dec 22 20:01:02 tare: $name" "${run[@]:7}" 2>&1) ||
 			[[ $output != *"Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: $name). Its screen"* ]]; then
@@ -3984,7 +4007,7 @@ test_debian_trial_system() {
 		"Tare's sources brought up to date") <(grep '^== ' "$out/bios-checks.log" | tail -n 8)
 	grep -Fqx 'guest [ ! -x /usr/sbin/make-ssl-cert ] || { [ -s /etc/ssl/private/ssl-cert-snakeoil.key ] && [ -s /etc/ssl/certs/ssl-cert-snakeoil.pem ]; }' "$root/log"
 	grep -Fqx 'guest [ ! -e /etc/apt/apt.conf.d/00tare-install ]' "$root/log"
-	grep -Fqx "guest grep -Eqx '[0-9a-f]{32}' /etc/machine-id" "$root/log"
+	grep -Fqx "guest grep -Eqx '[0-9a-f]{32}' /etc/machine-id && ! mountpoint -q /etc/machine-id" "$root/log"
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest [ "$(hostname)" = tare-test ]' "$root/log"
 	# An ID that is not made yet, or not there, is none, and the name has to be the one the answers give.
@@ -3994,6 +4017,11 @@ test_debian_trial_system() {
 			return 1
 		fi
 	done
+	# Nor is one that systemd made for this start alone, which it mounts over the file while it cannot write there.
+	if output=$("${run[@]:0:7}" MOCK_ID_MOUNT=0 MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the computer's own ID (found: 0123456789abcdef0123456789abcdef, for this start alone). Its screen"* ]]; then
+		return 1
+	fi
 	if output=$("${run[@]:0:7}" MOCK_NAMED=localhost MOCK_SAID="$copied" "${run[@]:7}" 2>&1) ||
 		[[ $output != *"Not as it should be: the computer's own name (found: localhost). Its screen"* ]]; then
 		return 1
@@ -4127,7 +4155,7 @@ test_debian_trial_saved() {
 	# So is a list of packages that is empty, or that breaks off with an error: sorted, either would pass for a whole one.
 	for name in none:1 part:2; do
 		output=$("${run[@]:0:7}" MOCK_LISTED="${name%:*}" "${run[@]:7}")
-		for asks in packages manual; do
+		for asks in packages manual etc; do
 			grep -Fqx "install-test: bios: the new system did not give its list for $out/bios-$asks.txt: the command ended with ${name#*:}" <<<"$output"
 			[[ ! -e $out/bios-$asks.txt ]]
 		done

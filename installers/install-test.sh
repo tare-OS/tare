@@ -15,11 +15,12 @@
 #            of the new system, each as .png where pnmtopng is installed); with UEFI also FIRMWARE-grub.log;
 #            and FIRMWARE-checks.log, which starts with the image's SHA-256 and has each command the test asked
 #            of the new system with what that answered, where all is well too, how long the install took ("N
-#            seconds from the end of partitioning to the restart") and the test's last lines. Four lists of the
+#            seconds from the end of partitioning to the restart") and the test's last lines. Five lists of the
 #            new system are there to compare two installs by, sorted: its packages with their versions
 #            (FIRMWARE-packages.txt), those marked as installed by hand (FIRMWARE-manual.txt), the files with
 #            capabilities (FIRMWARE-caps.txt) and the files that are not as their packages brought them, as
-#            dpkg --verify says it (FIRMWARE-verify.txt)
+#            dpkg --verify says it (FIRMWARE-verify.txt), and the files of /etc, each with its SHA-256 or, for a
+#            link, where it leads (FIRMWARE-etc.txt)
 # With no firmware named it is a BIOS, the quickest of the three. The machine has no network card unless
 # TARE_TEST_NIC=1 gives it one, with QEMU's own network behind it: the image installs without one. The
 # disk is written without waiting for it to reach the real one (cache=unsafe): it is the test's own.
@@ -160,7 +161,7 @@ checks_log=$out/$firmware-checks.log
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
 rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png} \
 	"$out/$firmware-grub.log" "$out/$firmware-grub-moved".{ppm,png} "$out/$firmware-grub-again".{ppm,png} \
-	"$checks_log" "$out/$firmware-"{packages,manual,caps,verify}.txt
+	"$checks_log" "$out/$firmware-"{packages,manual,caps,verify,etc}.txt
 # The image as it is now, before anything is started from it: the file of the checks names it by this.
 image_sum=$(sha256sum "$iso") || fail "Unable to read $iso for its SHA-256."
 image_sum=${image_sum%% *}
@@ -822,11 +823,12 @@ keep_list() {
 }
 # A line that a script of Tare's packages writes when a part of it failed, or debian-late.sh when the packages were
 # left out or, on a system from the image, GRUB kept its name or no certificate was made, or dpkg when one could not
-# be set up, or debian-hooks.sh when tasksel could not install the language's packages. The scripts end with 0 all the
+# be set up, or debian-hooks.sh when tasksel could not install the language's packages or the disc did not come back
+# after it. The scripts end with 0 all the
 # same, so the line is all there is to see. And the installer's own line on a part of its post-base-installer.d that
 # failed, which it goes on from: one of them finds the firmware and the microcode. Its like on apt-setup's part for
 # Debian's mirror is in every install without a network, and is no fault.
-readonly script_errors='(grub-name|boot-theme|tare-boot-fonts|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: (Tare.s packages|grub-name failed|the computer.s own certificate could not be made)|The language.s packages are not installed: tasksel|dpkg: error processing package (gnome-shell-extension-)?tare-|/usr/lib/post-base-installer\.d/[^ ]+ returned error code'
+readonly script_errors='(grub-name|boot-theme|tare-boot-fonts|tare-release|tare-branding|tare-desktop-settings|desktop-settings|tare-theme|tare-sources): |debian-late: (Tare.s packages|grub-name failed|the computer.s own certificate could not be made)|The language.s packages are not installed: tasksel|The installation disc could not be mounted again|dpkg: error processing package (gnome-shell-extension-)?tare-|/usr/lib/post-base-installer\.d/[^ ]+ returned error code'
 installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
@@ -1000,7 +1002,10 @@ system_checks() {
 		in_log 'the initramfs built once' once 'update-initramfs: Generating'
 	fi
 	check "the image's apt setting" '[ ! -e /etc/apt/apt.conf.d/00tare-install ]' 'ls -l /etc/apt/apt.conf.d'
-	check "the computer's own ID" "grep -Eqx '[0-9a-f]{32}' /etc/machine-id" 'cat /etc/machine-id'
+	# Where systemd cannot write the file as it starts, it makes an ID for that start alone and mounts it over the file.
+	# shellcheck disable=SC2016 # the new system's own variable
+	check "the computer's own ID" "grep -Eqx '[0-9a-f]{32}' /etc/machine-id && ! mountpoint -q /etc/machine-id" \
+		'id=$(cat /etc/machine-id); ! mountpoint -q /etc/machine-id || id="$id, for this start alone"; echo "$id"'
 	check "the computer's own name" "[ \"\$(hostname)\" = $host ]" hostname
 	# The image is made without the key and the certificate that the package ssl-cert makes, ssl-cert-snakeoil.key and
 	# ssl-cert-snakeoil.pem: a key that many computers have is no secret. Both have to be there, made anew.
@@ -1098,6 +1103,10 @@ keep_list caps 'command -v getcap >/dev/null && getcap -r /usr 2>/dev/null | sor
 # none.
 # shellcheck disable=SC2016
 keep_list verify 'listed=$(dpkg --verify) || [ $? -eq 1 ] || exit 2; [ -z "$listed" ] || printf "%s\n" "$listed" | sort' 300
+# What no package brought, which the lists above do not have. Much of it is each computer's own: its name, its disk, its
+# keys and its accounts. By the files' names, so that two lists can be laid side by side.
+# shellcheck disable=SC2016
+keep_list etc 'listed=$(find /etc \( -type l -printf "%l  %p\n" \) -o \( -type f -exec sha256sum {} + \)) && [ -n "$listed" ] && printf "%s\n" "$listed" | sort -k 2'
 installed_checks
 if [[ -z $partitioned && $from != @(packages|late) ]]; then
 	wrong+=("the time the install took (found: the end of debian-hooks.sh's step network was not seen in $log)")

@@ -534,7 +534,8 @@ language_packages() {
 	DEBIAN_TASKS_ONLY=1 in-target sh -c "tasksel --new-install" ||
 		log "The language's packages are not installed: tasksel ended with an error"
 	if [ -n "$remount" ]; then
-		load-install-cd /target || true
+		load-install-cd /target ||
+			log 'The installation disc could not be mounted again: the setup goes on without what is on it'
 	fi
 }
 
