@@ -183,6 +183,8 @@ clean() {
 	# The mark of a system that comes from the image and is not finished: no run of apt during the install reaches for
 	# the network. debian-late.sh takes it away.
 	echo 'Dir::Etc::SourceParts "/nonexistent";' >"$root/etc/apt/apt.conf.d/00tare-install"
+	# How many files there are to pack, for the progress bar: without those of /dev and /tmp, which do not go in.
+	find "$root" \( -path "$root/dev/*" -o -path "$root/tmp/*" \) -prune -o -printf . | wc -c >"$root/tmp/entries"
 }
 
 # write_hook FUNCTION: the hook that runs it, with what it uses of this script.
@@ -200,6 +202,31 @@ write_hook set_up
 write_hook clean
 
 # ---------- The image ----------
+# show_progress: a progress bar from what tar2sqfs says, which is a line for each file. Only on a terminal: a log gets
+# nothing. The number of files is there once the first one is packed. mmdebstrap says "I: done" while the last files are
+# still being packed: the cursor stays at the start of the line for it, and the bar leaves it room there.
+show_progress() {
+	if [[ ! -t 2 ]]; then
+		cat >/dev/null
+		return
+	fi
+	entries=$work/entries awk '
+		BEGIN { shown = -1 }
+		!/^Packing / { next }
+		!total { if ((getline total <ENVIRON["entries"]) <= 0 || total < 1) total = -1 }
+		total > 0 {
+			percent = int(++packed * 100 / total)
+			if (percent > 100) percent = 100
+			if (percent == shown) next
+			shown = percent
+			bar = sprintf("%" int(percent * 40 / 100) "s", "")
+			gsub(/ /, "=", bar)
+			printf "\r\033[K         Packing: %3d%% [%-40s]\r", percent, bar
+			fflush()
+		}
+		END { printf "\r\033[K" }' >&2
+}
+
 # The list of packages comes out with mmdebstrap's own "download": the namespace's root cannot write outside. mmdebstrap
 # would empty apt's lists at its end, and with them those that "clean" keeps. Its tar has the ACLs that systemd sets on
 # /var/log/journal, which a squashfs cannot hold and tar2sqfs stops at: they are left out, and systemd sets them again
@@ -207,9 +234,11 @@ write_hook clean
 stage "Making the system from the packages in $disc"
 mmdebstrap --mode=unshare --variant=important --format=tar --skip=cleanup/apt/lists \
 	--customize-hook="$work/set_up" --customize-hook="download /tmp/packages $work/packages" \
-	--customize-hook="$work/clean" "$codename" - "deb [trusted=yes] copy://$work/disc $codename main" |
+	--customize-hook="$work/clean" --customize-hook="download /tmp/entries $work/entries" \
+	"$codename" - "deb [trusted=yes] copy://$work/disc $codename main" |
 	mmtarfilter --pax-exclude='SCHILY.xattr.system.*' |
-	tar2sqfs --quiet --no-skip --force --exportable -c zstd -X level=19 -b 1048576 "$output" ||
+	tar2sqfs --no-skip --force --exportable -c zstd -X level=19 -b 1048576 "$output" |
+	show_progress ||
 	fail "The system could not be made, or not be packed as $output."
 [[ -s $output && -s $work/packages ]] || fail "The system was made without $output or the list of its packages."
 cp -- "$work/packages" "$output.packages"

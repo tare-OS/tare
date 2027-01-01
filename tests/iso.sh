@@ -2755,6 +2755,8 @@ tar2sqfs)
 		exit 1
 	fi
 	cat >"${!#}"
+	# It names each file as it packs it, and ends with a summary.
+	[[ " $* " == *' --quiet '* ]] || { tar -tf "${!#}" | sed 's/^/Packing /' && echo 'Data bytes read: 1.0M'; }
 	;;
 unshare)
 	[[ $1 != --net ]] || "${@:2}"
@@ -2852,10 +2854,11 @@ EOF
 	# No package's script records the name of the computer that builds.
 	awk '/^hostname localhost$/ {named = NR} / apt-get / && !first {first = NR} END {exit !(named && named < first)}' "$MOCK_LOG"
 	# Of /tmp, only the build's own files are taken away by it: the rest is mmdebstrap's.
-	[[ $(sed -n 's/^tmp: //p' "$MOCK_LOG") == ./mmdebstrap.apt.conf.abc ]]
+	# The number of files is there for mmdebstrap to bring out.
+	[[ $(sed -n 's/^tmp: //p' "$MOCK_LOG" | LC_ALL=C sort) == $'./entries\n./mmdebstrap.apt.conf.abc' ]]
 	# The image as it is packed. squashfs has no ACLs, and tar2sqfs stops at one.
 	grep -Fqx 'mmtarfilter --pax-exclude=SCHILY.xattr.system.*' "$MOCK_LOG"
-	grep -Eq '^tar2sqfs --quiet --no-skip --force --exportable -c zstd -X level=19 -b 1048576 ' "$MOCK_LOG"
+	grep -Eq '^tar2sqfs --no-skip --force --exportable -c zstd -X level=19 -b 1048576 ' "$MOCK_LOG"
 	tar -xf "$root/out.squashfs" -C "$root/image"
 	[[ -e $root/image/etc/machine-id && ! -s $root/image/etc/machine-id ]]
 	for name in etc/resolv.conf etc/hostname etc/apt/sources.list var/lib/dbus/machine-id var/lib/systemd/random-seed media/cdrom \
@@ -2871,6 +2874,15 @@ EOF
 	# Nothing of the build is left behind, and the disc is as it was.
 	[[ -z $(find "$root" -maxdepth 1 -name 'tmp.*') && -s $root/disc/pool/main/g/gnome-shell_51_amd64.deb ]]
 	[[ $(stat -c %a "$root/disc/tare/downloads/index.txt") == 600 && $(stat -c %a "$root/disc") == 700 ]]
+	# A log gets neither the progress bar nor what tar2sqfs says of each file.
+	if grep -E 'Packing|Data bytes|%|'$'\033' "$root/err"; then return 1; fi
+	# On a terminal the bar goes up to 100%, never back, and is taken away at the end.
+	output=$(script -qec "$(printf '%q ' "${build[@]}")" /dev/null </dev/null)
+	if grep_all -E 'Packing [.]|Data bytes' <<<"$output"; then return 1; fi
+	grep -o '[0-9]*%' <<<"$output" | tr -d % >"$root/percents"
+	sort -nuc "$root/percents"
+	[[ $(wc -l <"$root/percents") -gt 5 && $(tail -n 1 "$root/percents") == 100 ]]
+	[[ $output == *'100% ['*$'\r\033[K'*'build-system-image: '*' packages of forky in '* ]]
 
 	# refused SETTING TEXT: with that setting the build ends with 1, says TEXT, and leaves none of its files, nor one of
 	# an earlier build.
@@ -3982,10 +3994,11 @@ test_debian_trial_saved() {
 	output=$("${run[@]:0:7}" TARE_TEST_FROM=late TARE_TEST_FILES=tree "${run[@]:7}")
 	diff -u <(printf 'install-test: bios: %s\n' "building Tare's packages from this tree..." \
 		'starting the machine saved before late, with X...' 'going on with late' \
-		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/0:[0-5][0-9]/0:00/' <<<"$output" | head -n 5)
-	# Those times have the build of the packages in them, which draws the wallpapers and can take more than ten seconds.
+		'debian-hooks.sh late, after 0:00' 'installed, after 0:00') <(sed -e 's/with \(kvm\|tcg\)\./with X./' -e 's/[0-9]*:[0-5][0-9]/0:00/' <<<"$output" | head -n 5)
+	# Those times have the build of the packages in them, which draws the wallpapers and can take more than a minute
+	# beside other tests.
 	# That time has it too.
-	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in 0:"??"; the disk is $out/disk.qcow2" ]]
+	[[ $(tail -n 1 <<<"$output") == "install-test: $iso installs Tare with bios in "[0-9]*":"??"; the disk is $out/disk.qcow2" ]]
 	grep -q "^qemu .* -kernel $out/vmlinuz -initrd $out/initrd.gz -append vga=791 --- quiet -serial file:$out/bios-install.log -loadvm late\$" "$root/log"
 	grep -Fqx "monitor change files $out/files.iso raw" "$root/log"
 	grep -Fqx 'monitor eject files' "$root/log"
