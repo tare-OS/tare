@@ -191,6 +191,9 @@ boxes_on_image=0
 # And whether it has Amberol, the music player, which the image is built without in the same way.
 amberol_on_image=0
 ! grep -qs '^amberol ' "$work/pool" "$work/system.packages" || amberol_on_image=1
+# And fingerprint sign-in, which is only ever left out, as Boxes is.
+fingerprint_on_image=0
+! grep -qs '^libpam-fprintd ' "$work/pool" "$work/system.packages" || fingerprint_on_image=1
 if [[ -s $work/pool && -s $work/Contents-firmware ]]; then
 	# The pool's list is a name and a version a line; the installer's has a line for each file of its firmware, with
 	# the file of the package it is in. A package's file is NAME_VERSION_ARCHITECTURE.deb.
@@ -926,6 +929,12 @@ installed_checks() {
 	# shellcheck disable=SC2016
 	((! amberol_on_image)) || check 'music, in Amberol' \
 		'[ "$('"$music"' | grep -c '\'': io.bassi.Amberol.desktop$'\'')" = 3 ]' "$music"
+	# Fingerprint sign-in, where the image has it: the service and the part that GDM asks are installed, and sudo
+	# still asks for the password, since Debian has a finger for it off and the setup leaves that so.
+	# shellcheck disable=SC2016
+	((! fingerprint_on_image)) || check 'fingerprint sign-in, and not for sudo' \
+		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' fprintd libpam-fprintd 2>/dev/null | grep -c '\'' install ok installed$'\'')" = 2 ] && ! grep -q pam_fprintd /etc/pam.d/common-auth' \
+		'dpkg-query -W -f='\''${Package} ${Status}\n'\'' fprintd libpam-fprintd; grep pam_fprintd /etc/pam.d/common-auth'
 	# Crash dumps: systemd-coredump is installed, and so is the file of tare-desktop-settings that keeps them off,
 	# with its two settings.
 	# shellcheck disable=SC2016

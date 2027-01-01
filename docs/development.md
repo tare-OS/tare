@@ -249,6 +249,7 @@ The test asks the new system whether it is Tare's:
 - Tare's twelve packages, all set up, with none half installed.
 - Boxes, where the image has it: installed, and without [the two storage drivers](desktop-setup.md#boxes) that the setup leaves out. An image that was built while Debian testing did not have Boxes is not asked.
 - Music, where the image has Amberol: FLAC, Ogg and MP3 files [open in it](desktop-setup.md#amberol). An image that was built without Amberol is not asked.
+- Fingerprint sign-in, where the image has it: `fprintd` and `libpam-fprintd` are installed, and `sudo` still asks for the password. An image that was built without it is not asked.
 - Crash dumps: `systemd-coredump` is installed, with [the file that keeps them off](desktop-setup.md#crash-dumps).
 - The desktop setup's log: the last of its five steps ran, and it ended well.
 - The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress: the five extensions that are switched on, each that has settings with its schema compiled, the last three as the first account's own files, and the folder icons that Tare Theme's package makes.

@@ -30,21 +30,28 @@ An install from the network needs `domain=lan` in the boot line, because the ins
 
 Debian's GNOME comes with these apps, and Tare does not:
 
-- Evolution, Contacts, Calendar, Weather, Maps, Clocks and Characters
-- The Help app and its documents, the GNOME Tour and GNOME Tweaks
-- The Orca screen reader
+- Evolution, the mail app
+- GNOME Tweaks
 - Firefox ESR and GNOME Web, replaced by Mozilla's Firefox
 - Alacritty, a second terminal beside GNOME's Ptyxis
 - Parental Controls (`malcontent-gui`)
 - GNOME Software and its plugins, replaced by [Tare Store](https://github.com/tare-OS/tare-store), one of [Tare's packages](#tares-packages)
 
-You can install any of them once the system is running. Connections stays, and so does Tecla, the keyboard layout viewer, which GNOME Shell depends on.
+You can install any of them once the system is running.
+
+GNOME's own small apps stay: Calendar, Contacts, Clocks, Weather, Maps, Characters, Connections, Help with its documents, and Tour. So does the Orca screen reader, which the Screen Reader switch in Settings starts. Help and Tour are GNOME's own and describe GNOME as it comes, without Tare's dock. With Tour installed, GNOME greets each new account at its first login and offers the tour.
+
+Tare left most of these out before. A computer that was installed then gets them with one command:
+
+```sh
+sudo apt install gnome-calendar gnome-contacts gnome-clocks gnome-weather gnome-maps gnome-characters yelp gnome-user-docs gnome-tour orca
+```
 
 GNOME's own wallpapers (`gnome-backgrounds`) are left out the same way: they are large, and Tare's wallpaper and Debian's are enough. `sudo apt install gnome-backgrounds` brings them back.
 
 ### How they are left out
 
-The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font, Geoclue and `malcontent`, which only those apps bring, are added to the list. Geoclue gives the location for the automatic time zone and Night Light. Without `malcontent`, the Apps page of Settings shows an error instead of the apps.
+The apps are parts of the `gnome-core` package, so the installer installs neither it nor `gnome`. Instead, it lists everything the two ask for on the day of the install, takes those apps out, and installs the rest. The color emoji font, Geoclue and `malcontent` are added to the list by name. Only apps bring them: Characters the font, Weather, Maps and Clocks Geoclue, and Parental Controls `malcontent`. Named, the first two stay when you remove those apps. Geoclue gives the location for the automatic time zone and Night Light. Without `malcontent`, the Apps page of Settings shows an error instead of the apps.
 
 Until the end of the install, an apt pin (`/etc/apt/preferences.d/tare-installer.pref`) keeps the apps from coming back with another package. It also holds back every other terminal and graphical browser, which a package that recommends any one would otherwise bring before Ptyxis and Firefox are there.
 
@@ -158,7 +165,7 @@ Afterwards the firmware is updated as any package, from Debian's mirror.
 The image is the netinst image of Debian's stable release, checked against Debian's signed checksums. [`build-debian-iso.sh`](../installers/build-debian-iso.sh) replaces its packages and adds Tare's files.
 
 - **The installer** is the stable release's, which Debian releases as one tested piece. Its banner names that release.
-- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Ten packages that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner, Boxes, Amberol) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
+- **The packages** are testing's, some 2,150 of them: the base system, GNOME, what the desktop setup installs, and what the installer adds for each of its languages. Firefox, its language packs and `gh` come from Mozilla's and GitHub's own repositories, with those repositories' package lists. Eleven packages that the system works without (jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Document Scanner, Boxes, Amberol, fingerprint sign-in) may be missing from testing on the day of the build: see [a tool that testing does not have](#a-tool-that-testing-does-not-have).
 - **Firmware**: testing's package for each that the installer's own `/firmware` folder has, in the pool with the other packages. An install takes from there [what the computer needs](#the-computers-firmware).
 - **The desktop setup's downloads**, which are small: the signing keys of Mozilla's, GitHub's, Microsoft's, Anthropic's, NVIDIA's and Docker's repositories, and the files of the two Flatpak remotes. Anything not there is downloaded.
 - **Tare's scripts**: the answers, `debian-hooks.sh`, which runs inside the installer, and `debian-late.sh` and `install.sh`, which run in the new system. An install from the network downloads them from beside the answers.
@@ -168,14 +175,14 @@ To stay small, the image leaves out GNOME's own wallpapers, the extra weights of
 
 ### A tool that testing does not have
 
-Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Ten packages that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
+Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. Eleven packages that the setup installs can be missing on the day an image is built. The build names each one that is, as it finds out and again at its end.
 
 | Tool | While testing does not have it |
 |---|---|
 | jq, ripgrep, ShellCheck, shfmt, Starship, fastfetch | The image has its maker's latest release in its place |
 | rustup, Amberol | The image has Debian's own package from another place of Debian's, or is made without it when no place has one |
 | Document Scanner | The image has Debian's own package from another place of Debian's. When no place has one, the build stops: no image is written without Document Scanner |
-| Boxes | The image is built without it |
+| Boxes, fingerprint sign-in | The image is built without it |
 
 #### A maker's release
 
@@ -212,7 +219,7 @@ The build stops if the installer's kernel and the kernel module packages on the 
 
 ### Boot menu entries
 
-Debian's other menu entries are left out. The expert, automated and high-contrast installs are not the install the answers are for. The one with speech synthesis is for someone who needs the Orca screen reader, which Tare leaves out.
+Debian's other menu entries are left out. The expert, automated and high-contrast installs are not the install the answers are for. Neither is the one with speech synthesis, which is the text installer read aloud. So Tare has no install yet for someone who cannot see the screen; the installed system has the Orca screen reader.
 
 ## How it looks
 

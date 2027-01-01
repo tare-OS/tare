@@ -18,15 +18,13 @@ if [ -d /tmp/tare-downloads ]; then
 	export TARE_DOWNLOADS=/tmp/tare-downloads
 fi
 
-# The apps of Debian's GNOME that Tare leaves out: mail, contacts and calendar, the Help app and its
-# documents, the Orca screen reader, small utilities, Tweaks, and Firefox ESR and GNOME Web, in whose place the setup
-# installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. Connections stays. Tecla,
-# the on-screen keyboard, stays too: GNOME Shell depends on it. GNOME's own wallpapers are left out with the apps:
-# they are large, and Tare's wallpaper and Debian's are there. So is GNOME Software, with its plugins: Tare Store,
-# the package tare-store below, takes its place and provides its names. And so is Parental Controls (malcontent-gui),
-# which Settings recommends.
-leave_out='evolution evolution-plugins gnome-contacts gnome-calendar yelp gnome-user-docs orca'
-leave_out="$leave_out gnome-weather gnome-maps gnome-clocks gnome-characters gnome-tour gnome-tweaks firefox-esr"
+# The apps of Debian's GNOME that Tare leaves out: Evolution, the mail app, Tweaks, and Firefox ESR and GNOME Web, in
+# whose place the setup installs Mozilla's Firefox. Alacritty too, a second terminal beside GNOME's Ptyxis. GNOME's
+# own small apps stay: Calendar, Contacts, Clocks, Weather, Maps, Characters, Help with its documents, and Tour. So
+# does Orca, the screen reader. GNOME's own wallpapers are left out with the apps: they are large, and Tare's
+# wallpaper and Debian's are there. So is GNOME Software, with its plugins: Tare Store, the package tare-store below,
+# takes its place and provides its names. And so is Parental Controls (malcontent-gui), which Settings recommends.
+leave_out='evolution evolution-plugins gnome-tweaks firefox-esr'
 leave_out="$leave_out epiphany-browser alacritty gnome-backgrounds malcontent-gui"
 leave_out="$leave_out gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak"
 leave_out="$leave_out gnome-software-plugin-fwupd"
@@ -35,9 +33,10 @@ installed() {
 	dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'
 }
 
-# Three packages that only those apps ask for, and that stay: the color emoji font (from Characters), Geoclue,
-# the location service of GNOME's automatic time zone and Night Light (from Weather, Maps and Clocks), and malcontent
-# (from Parental Controls), without which the Apps page of Settings has an error in place of the apps.
+# Three packages that only apps ask for, and that stay whatever becomes of those apps: the color emoji font (from
+# Characters), Geoclue, the location service of GNOME's automatic time zone and Night Light (from Weather, Maps and
+# Clocks), and malcontent (from Parental Controls, which is left out), without which the Apps page of Settings has an
+# error in place of the apps. Named here, the first two also stay for who removes the apps that bring them.
 wanted='fonts-noto-color-emoji geoclue-2.0 malcontent'
 
 # The apps are parts of gnome-core, and gnome asks for gnome-core and Evolution. So GNOME without them is what

@@ -209,13 +209,14 @@ language_pack() {
 }
 
 # ---------- All the packages, in one run ----------
-# What the steps install with apt, each step's own. The tools, Boxes, Amberol and the scanner are the ones the system
-# works without (apt_install_optional). Of what comes with Boxes, two packages are left out (apt_without).
+# What the steps install with apt, each step's own. The tools, Boxes, Amberol, fingerprint sign-in and the scanner are
+# the ones the system works without (apt_install_optional). Of what comes with Boxes, two packages are left out
+# (apt_without).
 # systemd-coredump is systemd's own and there with it: tare-desktop-settings, which is installed before this runs, has
 # the file that keeps it off (dump_packages, below).
 readonly system_packages=(git gh make gnome-shell-extension-manager)
 readonly dumps_off=/etc/systemd/coredump.conf.d/tare-coredump-off.conf
-readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes amberol)
+readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes amberol libpam-fprintd)
 readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)
 readonly office_packages=(libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome)
 readonly office_tools=(simple-scan)
@@ -277,8 +278,12 @@ install_ahead() {
 # has the dumps.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
-# The tools, Boxes and Amberol are installed where Debian testing has them (apt_install_optional): the shell's
-# settings start Starship, and name fastfetch neofetch, only where each is installed.
+# libpam-fprintd is fingerprint sign-in: it brings fprintd, the service that reads a finger, and is the part that GDM
+# asks at the login and lock screens, where Settings then offers to enrol one on a computer with a reader. Debian has
+# it off for sudo and the console, and the setup leaves that so.
+# The tools, Boxes, Amberol and fingerprint sign-in are installed where Debian testing has them
+# (apt_install_optional): the shell's settings start Starship, and name fastfetch neofetch, only where each is
+# installed.
 step_packages() {
 	local left_out dumps bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
@@ -324,7 +329,7 @@ Pin-Priority: 100'
 		left_out+=(systemd-coredump)
 	fi
 	((! bad)) || fail 'A package repository could not be added'
-	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol and systemd-coredump${left_out[*]:+, except ${left_out[*]}}"
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol, fingerprint sign-in and systemd-coredump${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 2: Firefox ----------

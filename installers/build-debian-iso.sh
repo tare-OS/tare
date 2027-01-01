@@ -66,13 +66,13 @@ readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome
 	flatpak libjxl-tools gnome-shell-extension-manager systemd-coredump
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
-# What the setup installs and the system works without: the terminal's tools, the scanner app, Boxes and Amberol, the
-# music player. Debian takes a package out of testing while it has a serious bug, and puts it back later. One that
-# testing does not have is left out of the image, which is built all the same, and the setup leaves it out too
-# (apt_install_optional in install.sh, with the same packages), unless its maker has a release to take in its place
-# (maker_releases), or Debian a package of it elsewhere (debian_elsewhere). Boxes has neither, and is only ever left
-# out.
-readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol)
+# What the setup installs and the system works without: the terminal's tools, the scanner app, Boxes, Amberol, the
+# music player, and fingerprint sign-in (libpam-fprintd, which brings fprintd). Debian takes a package out of testing
+# while it has a serious bug, and puts it back later. One that testing does not have is left out of the image, which
+# is built all the same, and the setup leaves it out too (apt_install_optional in install.sh, with the same
+# packages), unless its maker has a release to take in its place (maker_releases), or Debian a package of it
+# elsewhere (debian_elsewhere). Boxes and fingerprint sign-in have neither, and are only ever left out.
+readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol libpam-fprintd)
 # With Boxes comes libvirt, and two of the packages that recommends are left out of the pool, as the setup leaves them
 # out of the system (apt_without in install.sh, with the same two): its storage drivers for LVM and iSCSI, which bring
 # lvm2 and open-iscsi. apt leaves out a package that is named with a - at its end, and gives nothing for a set that
@@ -336,12 +336,12 @@ replace /isolinux/gtk.cfg 'menu label ^Graphical install' "menu label ^$title"
 replace /isolinux/txt.cfg 'menu label ^Install' 'menu label ^Rescue mode'
 retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Tare installer, based on Debian'
 # Two entries, in place of Debian's menu: the install, and the rescue mode, which installs nothing. Debian's other
-# entries are left out. The expert and automated installs and the high-contrast one are other installs than the
-# one the answers are for, and the one with speech is for someone who needs the Orca screen reader, which the
-# install leaves out; with a BIOS, that one also started by itself after 30 seconds. Both menus have Debian's two
-# installs first and everything else after them: the rest is cut off, and the second, the text install, becomes
-# the rescue mode with rescue/enable=true, which is how Debian's own starts. Without that option it is the text
-# install still, for a screen the graphical installer does not work on (README.md).
+# entries are left out. The expert and automated installs, the high-contrast one and the one with speech, which is
+# the text install read aloud, are other installs than the one the answers are for; with a BIOS, the one with speech
+# also started by itself after 30 seconds. Both menus have Debian's two installs first and everything else after
+# them: the rest is cut off, and the second, the text install, becomes the rescue mode with rescue/enable=true, which
+# is how Debian's own starts. Without that option it is the text install still, for a screen the graphical installer
+# does not work on (README.md).
 menu=$work/iso/boot/grub/grub.cfg
 grep -q '^submenu ' "$menu" || fail '/boot/grub/grub.cfg no longer has its submenus after the two installs.'
 sed -i '/^submenu /,$d' "$menu"

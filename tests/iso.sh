@@ -1070,10 +1070,10 @@ test_debian_install() {
 	boot_line=$(sed -n 's/^#   \(auto=true .*\)/\1/p' installers/debian-preseed.cfg)
 	[[ $boot_line == *'/releases/latest/download/debian-preseed.cfg' ]]
 	grep -Fqx "$boot_line" README.md
-	# gnome-core brings an app left out, one kept, one not installed, GNOME's wallpapers, which are left out too, a
-	# choice among browsers and a virtual package. Only the installed ones it keeps are marked, with the emoji font and
-	# malcontent, which Settings needs to list the apps; the installed apps left out go, and with them the wallpapers
-	# and Parental Controls.
+	# gnome brings two apps left out, Evolution and Tweaks. gnome-core brings apps that are kept, Orca and Weather among
+	# them, one of them not installed, GNOME's wallpapers, which are left out too, a choice among browsers and a virtual
+	# package. Only the installed ones it keeps are marked, with the emoji font and malcontent, which Settings needs to
+	# list the apps; what is installed of the ones left out goes: Firefox ESR, the wallpapers and Parental Controls.
 	cat >"$root/bin/mock" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
@@ -1148,15 +1148,16 @@ EOF
 	mv "$root/fs/tmp/tare-install.sh" "$root/setup-stand-in"
 	# Asked by the installer before it installs the software: what gnome and gnome-core ask for, each once, without
 	# the two, the apps left out (Firefox ESR among them, and so the whole choice of browsers: the setup installs
-	# Mozilla's Firefox), a virtual package and a suggestion, then the three that only those apps bring. The apps are
+	# Mozilla's Firefox), a virtual package and a suggestion, then the three that stay whatever becomes of the apps
+	# that bring them. Orca and GNOME's own small apps are in the list: Tare has them. The apps left out are
 	# pinned out while apt tries the list and the installer installs it, and so is every other terminal and
 	# graphical browser, each once: none comes with a package that recommends any.
 	late_script
 	output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" sh "$root/late.sh" packages)
-	[[ $output == 'file-roller nautilus wsdd gnome-shell gnome-connections fonts-noto-color-emoji geoclue-2.0 malcontent' ]]
+	[[ $output == 'file-roller nautilus wsdd gnome-shell orca gnome-weather gnome-connections fonts-noto-color-emoji geoclue-2.0 malcontent' ]]
 	grep -Fqx "apt-get -s -q -y install task-desktop task-gnome-desktop $output" "$root/log"
 	output=$(<"$root/fs/etc/apt/preferences.d/tare-installer.pref")
-	[[ $output == 'Package: gnome gnome-core evolution evolution-plugins gnome-contacts '*$' gnome-tour gnome-tweaks firefox-esr epiphany-browser alacritty gnome-backgrounds malcontent-gui gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak gnome-software-plugin-fwupd xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
+	[[ $output == $'Package: gnome gnome-core evolution evolution-plugins gnome-tweaks firefox-esr epiphany-browser alacritty gnome-backgrounds malcontent-gui gnome-software gnome-software-common gnome-software-plugin-deb gnome-software-plugin-flatpak gnome-software-plugin-fwupd xterm chromium konqueror\nPin: release *\nPin-Priority: -1' ]]
 	# A list that apt cannot install is no list, and leaves no pin: the installer then installs all of GNOME.
 	if output=$(PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_APT_FAIL=1 sh "$root/late.sh" packages); then
 		return 1
@@ -1190,8 +1191,8 @@ EOF
 	[[ ! -L $root/homes/first/.face && $(<"$root/homes/first/.face") == "Tare's" ]]
 	[[ ! -L $root/homes/chosen/.face && $(<"$root/homes/chosen/.face") == 'their own' ]]
 	[[ -z $(ls -A "$root/homes/none") ]]
-	grep -Fqx 'apt-mark manual fonts-noto-color-emoji malcontent gnome-shell gnome-connections' "$root/log"
-	grep -Fqx 'apt-get purge -y orca firefox-esr gnome-backgrounds malcontent-gui' "$root/log"
+	grep -Fqx 'apt-mark manual fonts-noto-color-emoji malcontent gnome-shell orca gnome-connections' "$root/log"
+	grep -Fqx 'apt-get purge -y firefox-esr gnome-backgrounds malcontent-gui' "$root/log"
 	grep -Fqx 'apt-get autoremove --purge -y' "$root/log"
 	[[ $(<"$root/fs/etc/locale.gen") == 'pt_PT.UTF-8 UTF-8' ]]
 	grep -Fqx 'locale-gen ' "$root/log"
@@ -1869,7 +1870,7 @@ apt-get | apt-cache)
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# The tools the setup can do without. Of one that it does not know, apt says nothing.
 	'policy jq' | 'policy ripgrep' | 'policy shellcheck' | 'policy shfmt' | 'policy starship' | 'policy rustup' | \
-		'policy fastfetch' | 'policy simple-scan' | 'policy gnome-boxes' | 'policy amberol')
+		'policy fastfetch' | 'policy simple-scan' | 'policy gnome-boxes' | 'policy amberol' | 'policy libpam-fprintd')
 		[[ " ${MOCK_GONE:-} " == *" ${!#} "* ]] || printf '%s\n' "${!#}:" '  Installed: (none)' '  Candidate: 1.0-1'
 		;;
 	# The two packages that are left out with Boxes: apt knows each by its name, with no version to install here.
@@ -2119,12 +2120,12 @@ test_debian_iso() {
 	# The package pool: apt asked for the installer's lists of packages (the base system, the standard utilities,
 	# the desktop and GNOME without the apps left out, English), the kernel and the boot loader, the installer's
 	# and the setup's own, and GRUB for BIOS apart, with the setup's pin among its settings.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 malcontent linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) ?priority(important) ?priority(standard) task-desktop task-gnome-desktop task-english nautilus gnome-shell fonts-noto-color-emoji geoclue-2.0 malcontent linux-image-amd64 initramfs-tools grub-efi-amd64 .* installation-report .* git gh make firefox .*dconf-cli dconf-gsettings-backend libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol libpam-fprintd libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# Then the same again with every language of the installer's list of tasks: each language's task, its
 	# desktop's and its GNOME's, not its KDE's, and Mozilla's language packs for the Firefox on the image, its
 	# version read sign for sign. Left out of them: the Noto fonts' extra weights, GIMP's manual and LibreOffice's
 	# help in other languages than English.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi- task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* firefox .*libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol libpam-fprintd libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi- task-japanese task-japanese-desktop task-japanese-gnome-desktop task-portuguese task-portuguese-desktop ?and(?name(^firefox-l10n-),?version(^162\[\.\]0\[~\]build1\$))$' "$root/log"
 	# systemd-coredump is among the setup's own, for a system that has it from the start with crash dumps off.
 	[[ $(grep -c '^apt-get --print-uris -qq -y install ?priority(required) .* gnome-shell-extension-manager systemd-coredump gnome-themes-extra ' "$root/log") == 2 ]]
 	diff -u <(printf 'languages.pref: %s\n' 'Package: libreoffice-help-common libreoffice-help-en-us' 'Pin: release *' \
@@ -2407,20 +2408,21 @@ test_debian_iso_packages() {
 test_debian_iso_tools() {
 	local root="$test_dir/debian-iso-tools" iso build out kernel subtitle output name deb version
 	iso_stand_ins
-	# The setup installs the same ten where apt has them (install.sh), and both leave the same two packages out with
+	# The setup installs the same eleven where apt has them (install.sh), and both leave the same two packages out with
 	# Boxes.
 	diff -u <(sed -n 's/^readonly \(system\|office\)_tools=(\(.*\))$/\2/p' installers/install.sh | xargs -n 1 | LC_ALL=C sort) \
 		<(sed -n 's/^readonly optional_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh | xargs -n 1 | LC_ALL=C sort)
-	[[ $(sed -n 's/^readonly optional_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh | wc -w) == 10 ]]
+	[[ $(sed -n 's/^readonly optional_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh | wc -w) == 11 ]]
 	for name in installers/install.sh installers/build-debian-iso.sh; do
 		[[ $(grep -c '^readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)$' "$name") == 1 ]]
 	done
 	# The tools the setup can do without, where Debian testing does not have them, three of them here. Two have a
 	# release of their maker's on GitHub, which says what the latest is and gives the SHA-256 of its file: shfmt's
 	# file is the program, Starship's an archive with the program in it, beside a file that is not. The image gets
-	# each as a package of Debian's name. rustup has no such release and is left out. So is Boxes, the fourth here,
-	# which has no stand-in at all, and with it apt is told nothing of the two packages it would leave out. The build
-	# names each as it finds out and again at its end, asks apt for the other packages alone, and writes the image.
+	# each as a package of Debian's name. rustup has no such release and is left out. So are Boxes, the fourth here,
+	# and fingerprint sign-in, the fifth, which have no stand-in at all; with Boxes apt is told nothing of the two
+	# packages it would leave out. The build names each as it finds out and again at its end, asks apt for the other
+	# packages alone, and writes the image.
 	echo 'shfmt, the program' >"$root/cd/shfmt_v3.15.0_linux_amd64"
 	mkdir -p "$root/starship/doc"
 	echo 'starship, the program' >"$root/starship/starship"
@@ -2439,18 +2441,19 @@ test_debian_iso_tools() {
 	maker_release mvdan/sh v3.15.0 shfmt_v3.15.0_linux_amd64
 	maker_release starship/starship v1.28.1 starship-x86_64-unknown-linux-musl.tar.gz
 	: >"$root/log"
-	MOCK_SIG=good MOCK_GONE='shfmt starship rustup gnome-boxes' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
+	MOCK_SIG=good MOCK_GONE='shfmt starship rustup gnome-boxes libpam-fprintd' GH_TOKEN='' "${build[@]}" >/dev/null 2>"$root/notices"
 	diff -u <(for _ in 1 2; do
 		printf 'build-debian-iso: Debian testing does not have %s now: %s\n' \
 			shfmt "the image has its maker's release, 3.15.0, in its place." \
 			starship "the image has its maker's release, 1.28.1, in its place." \
 			rustup 'the image is built without it.' \
-			gnome-boxes 'the image is built without it.'
+			gnome-boxes 'the image is built without it.' \
+			libpam-fprintd 'the image is built without it.'
 	done) <(grep -F 'does not have' "$root/notices")
-	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 4) <(tail -n 4 "$root/notices")
+	diff -u <(grep -F 'does not have' "$root/notices" | tail -n 5) <(tail -n 5 "$root/notices")
 	if grep -F 'is not for GNOME Shell' "$root/notices"; then return 1; fi
 	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* git gh make firefox .* libglib2.0-bin apt debconf flatpak fwupd gh git gpg gpgconf libcairo2 librsvg2-2 packagekit pkexec jq ripgrep shellcheck fastfetch simple-scan amberol$' "$root/log"
-	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup|gnome-boxes|libvirt-[a-z-]+)( |$)' "$root/log"; then return 1; fi
+	if grep -Eq '^apt-get .* install .* (starship|shfmt|rustup|gnome-boxes|libpam-fprintd|libvirt-[a-z-]+)( |$)' "$root/log"; then return 1; fi
 	[[ -s $root/out.iso ]]
 	# Each of the two is a package of Debian's name, with the program in /usr/bin and nothing else of the release, in
 	# the pool, its list and md5sum.txt. Its version is below any that Debian gives: once Debian testing has the
@@ -2478,7 +2481,7 @@ test_debian_iso_tools() {
 	MOCK_SIG=good MOCK_GONE='shfmt libvirt-daemon-driver-storage-iscsi' GH_TOKEN=the-token "${build[@]}" >/dev/null 2>&1
 	# Of the two packages left out with Boxes, one that apt does not know by name any more is not named to it: apt
 	# gives nothing for a set that names a package it does not know, with the mark too.
-	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* simple-scan gnome-boxes amberol libvirt-daemon-driver-storage-logical-$' "$root/log"
+	grep -q '^apt-get --print-uris -qq -y install ?priority(required) .* simple-scan gnome-boxes amberol libpam-fprintd libvirt-daemon-driver-storage-logical-$' "$root/log"
 	grep -Fqx 'curl header: Authorization: Bearer the-token' "$root/log"
 	[[ $(grep -c 'the-token' "$root/log") == 1 && $(grep -c '^curl .* -H @- ' "$root/log") == 1 ]]
 	# It stops, and writes no image, where the file is not the one GitHub gives the SHA-256 of, where the release's
@@ -2528,7 +2531,7 @@ test_debian_iso_tools() {
 	# what they depend on comes with the set.
 	diff -u <(printf 'apt-get -s -qq -y install FOLDER/%s\n' rustup_1.28.0-1_amd64.deb rustup_1.27.1-7_amd64.deb \
 		simple-scan_50.0-3_amd64.deb amberol_2026.1-1_amd64.deb) <(grep '^apt-get -s -qq ' "$root/log" | sed 's# /[^ ]*/# FOLDER/#')
-	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb gnome-boxes /[^ ]+/amberol_2026\.1-1_amd64\.deb libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
+	grep -Eq '^apt-get --print-uris -qq -y install \?priority\(required\) .* jq ripgrep shellcheck shfmt starship /[^ ]+/rustup_1\.27\.1-7_amd64\.deb fastfetch /[^ ]+/simple-scan_50\.0-3_amd64\.deb gnome-boxes /[^ ]+/amberol_2026\.1-1_amd64\.deb libpam-fprintd libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# They are in the pool where Debian's mirror has them, in its list and in md5sum.txt; the rustup that did not fit
 	# is nowhere on the image.
 	[[ $(<"$out/pool/main/r/rustup/rustup_1.27.1-7_amd64.deb") == 'package rustup_1.27.1-7_amd64.deb' ]]
@@ -3362,6 +3365,12 @@ if [[ -n $boot ]]; then
 					said='systemd-coredump install ok installed'
 					[[ -z ${MOCK_DUMPS_ON:-} ]] || said+=$'\n'"cat: /etc/systemd/coredump.conf.d/tare-coredump-off.conf: No such file or directory"
 					;;
+				# Fingerprint sign-in, where the image has it: installed and not for sudo, or with MOCK_SUDO_FINGER for sudo too.
+				*'! grep -q pam_fprintd /etc/pam.d/common-auth') [[ -z ${MOCK_SUDO_FINGER:-} ]] || code=1 ;;
+				'{ dpkg-query -W -f='*' fprintd libpam-fprintd; '*)
+					said=$'fprintd install ok installed\nlibpam-fprintd install ok installed'
+					[[ -z ${MOCK_SUDO_FINGER:-} ]] || said+=$'\n'"auth [success=2 default=ignore] pam_fprintd.so max-tries=1 timeout=10"
+					;;
 				# Music, where the image has Amberol: opens in it, or with MOCK_NO_AMBEROL in Firefox.
 				*"grep -c ': io.bassi.Amberol.desktop\$')\" = 3 ]") [[ -z ${MOCK_NO_AMBEROL:-} ]] || code=1 ;;
 				'{ for type in audio/flac '*)
@@ -4019,6 +4028,23 @@ test_debian_trial_checks() {
 		[[ $output != *'Not as it should be: music, in Amberol (found: Default application for “audio/flac”: firefox.desktop). Its screen is'* ]]; then
 		return 1
 	fi
+	# And so is fingerprint sign-in: where the image has it, its two packages have to be installed, and sudo has to ask
+	# for the password still, as Debian leaves it.
+	echo 'bash 5.3-1' >"$iso/tare/pool"
+	: >"$root/log"
+	"${run[@]}" >/dev/null
+	if grep -q '^guest .*fprintd' "$root/log"; then return 1; fi
+	echo 'libpam-fprintd 1.94.5-4' >>"$iso/tare/pool"
+	: >"$root/log"
+	"${run[@]}" >/dev/null
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' fprintd libpam-fprintd 2>/dev/null | grep -c '"'"' install ok installed$'"'"')" = 2 ] && ! grep -q pam_fprintd /etc/pam.d/common-auth' "$root/log"
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == $((asked + 1)) ]]
+	grep -Fqx '== fingerprint sign-in, and not for sudo' "$out/bios-checks.log"
+	if output=$("${run[@]:0:7}" MOCK_SUDO_FINGER=1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *'Not as it should be: fingerprint sign-in, and not for sudo (found: fprintd install ok installed libpam-fprintd install ok installed auth [success=2 default=ignore] pam_fprintd.so max-tries=1 timeout=10). Its screen is'* ]]; then
+		return 1
+	fi
 	echo 'bash 5.3-1' >"$iso/tare/pool"
 	# Crash dumps are asked for on every image: systemd-coredump is installed, and Tare's file that keeps them off is
 	# there with its two settings.
@@ -4030,7 +4056,7 @@ test_debian_trial_checks() {
 		[[ $output != *'Not as it should be: crash dumps, off (found: systemd-coredump install ok installed cat: /etc/systemd/coredump.conf.d/tare-coredump-off.conf: No such file or directory). Its screen is'* ]]; then
 		return 1
 	fi
-	pass "Debian installer image, installed: a system that is not Tare's all through, the computer's firmware, Boxes, Amberol and crash dumps"
+	pass "Debian installer image, installed: a system that is not Tare's all through, the computer's firmware, Boxes, Amberol, fingerprint sign-in and crash dumps"
 }
 
 test_debian_trial_log() {

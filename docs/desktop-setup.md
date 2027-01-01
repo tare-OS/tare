@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, Extension Manager, to manage GNOME's extensions, [Boxes](#boxes), for virtual machines, [Amberol](#amberol), the music player, and systemd-coredump, with [crash dumps off](#crash-dumps) |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, Extension Manager, to manage GNOME's extensions, [Boxes](#boxes), for virtual machines, [Amberol](#amberol), the music player, [fingerprint sign-in](#fingerprint-sign-in), and systemd-coredump, with [crash dumps off](#crash-dumps) |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
@@ -18,7 +18,7 @@ It has five steps:
 
 What the first four steps install comes in one run of apt, in the first of them, once every repository is there. One run for each step took several times as long: each reads apt's lists anew and ends with its own round of what follows an install, such as the index of the manual. When apt cannot make that run, because of one package, it installs nothing of it, and each step installs its own: the step with that package then fails, and the others do not.
 
-The system works without ten of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`), Amberol (`amberol`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the ten, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Three can still be missing from an image: rustup and Amberol, each when Debian has it nowhere, and Boxes, when the image was built while testing did not have it.
+The system works without eleven of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`), Amberol (`amberol`), fingerprint sign-in (`libpam-fprintd`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eleven, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes and fingerprint sign-in either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Four can still be missing from an image: rustup and Amberol, each when Debian has it nowhere, and Boxes and fingerprint sign-in, each when the image was built while testing did not have it.
 
 ## The dock, the top bar and the theme
 
@@ -134,6 +134,24 @@ sudo apt remove amberol
 The two types then open in Firefox again: a default that names an app which is not installed is passed over.
 
 A computer that was installed before Tare had Amberol gets it when you [run the setup again](#run-it-again), and not from an update.
+
+## Fingerprint sign-in
+
+On a computer with a fingerprint reader, you can sign in with a finger. The setup installs Debian's `libpam-fprintd`, which brings `fprintd`, the service that reads the finger.
+
+To use it, open Settings, then System, then Users, and choose "Fingerprint Login". The login screen and the lock screen then take a finger or the password.
+
+- **Not every reader works.** `fprintd` uses libfprint, which has [a list of the readers it supports](https://fprint.freedesktop.org/supported-devices.html). With no reader that it knows, Settings does not show the choice, and nothing runs.
+- **Your saved passwords still need the password.** After a sign-in with a finger, GNOME asks for your password the first time an app needs the keyring.
+- **`sudo` asks for the password.** Debian has the fingerprint off there, and the setup leaves it so. To have it there too, run `sudo pam-auth-update` and choose "Fingerprint authentication".
+
+To remove it:
+
+```sh
+sudo apt remove libpam-fprintd fprintd
+```
+
+A computer that was installed before Tare had this gets it when you [run the setup again](#run-it-again), and not from an update.
 
 ## Crash dumps
 
