@@ -2728,13 +2728,20 @@ mmdebstrap)
 		[[ $argument != *copy://* ]] || disc=$(sed 's#.*copy://\([^ ]*\) .*#\1#' <<<"$argument")
 	done
 	[[ -z $(find "$disc" ! -perm -o=r) && $(stat -c %a "${disc%/*}") == 755 ]] || echo 'the disc is not readable' >>"$MOCK_LOG"
+	# As /proc is in the namespace while a hook runs: with a folder that its root cannot read.
+	mkdir -p "$folder/proc/1/fd"
 	for argument; do
 		case $argument in
 		--customize-hook=download\ *)
 			read -r _ inside outside <<<"$argument"
 			cp "$folder$inside" "$outside" || exit 1
 			;;
-		--customize-hook=*) env -u APT_CONFIG "${argument#*=}" "$folder" || { rm -r "$folder"; exit 1; } ;;
+		--customize-hook=*)
+			chmod 000 "$folder/proc/1/fd"
+			env -u APT_CONFIG "${argument#*=}" "$folder" || code=$?
+			chmod 755 "$folder/proc/1/fd"
+			[[ -z ${code:-} ]] || { rm -r "$folder"; exit 1; }
+			;;
 		esac
 	done
 	(cd "$folder/tmp" && find . -mindepth 1 | sed 's/^/tmp: /') >>"$MOCK_LOG"
@@ -2858,7 +2865,10 @@ EOF
 	# No package's script records the name of the computer that builds.
 	awk '/^hostname localhost$/ {named = NR} / apt-get / && !first {first = NR} END {exit !(named && named < first)}' "$MOCK_LOG"
 	# Of /tmp, only the build's own files are taken away by it: the rest is mmdebstrap's.
-	# The number of files is there for mmdebstrap to bring out.
+	# The number of files is there for mmdebstrap to bring out: counted on the root folder's own file system, as they are
+	# packed, and a folder that cannot be read, as /proc has them, does not stop the build.
+	# shellcheck disable=SC2016 # the script's own variable
+	grep -Fq '{ find "$root" -xdev ' installers/build-system-image.sh
 	[[ $(sed -n 's/^tmp: //p' "$MOCK_LOG" | LC_ALL=C sort) == $'./entries\n./mmdebstrap.apt.conf.abc' ]]
 	# The image as it is packed. squashfs has no ACLs, and tar2sqfs stops at one.
 	grep -Fqx 'mmtarfilter --pax-exclude=SCHILY.xattr.system.*' "$MOCK_LOG"

@@ -204,8 +204,12 @@ clean() {
 	# The mark of a system that comes from the image and is not finished: no run of apt during the install reaches for
 	# the network. debian-late.sh takes it away.
 	echo 'Dir::Etc::SourceParts "/nonexistent";' >"$root/etc/apt/apt.conf.d/00tare-install"
-	# How many files there are to pack, for the progress bar: without those of /dev and /tmp, which do not go in.
-	find "$root" \( -path "$root/dev/*" -o -path "$root/tmp/*" \) -prune -o -printf . | wc -c >"$root/tmp/entries"
+	# How many files there are to pack, for the progress bar: as mmdebstrap's tar takes them, which stays on the root
+	# folder's own file system. So without /proc and /sys, which are the building computer's here and closed in part, and
+	# without those of /dev and /tmp, which do not go in. The number is for the bar alone: a folder that cannot be read,
+	# or a file that a program still at work takes away meanwhile, is no fault of the image, and does not stop its build.
+	{ find "$root" -xdev \( -path "$root/dev/*" -o -path "$root/tmp/*" \) -prune -o -printf . 2>/dev/null || true; } |
+		wc -c >"$root/tmp/entries"
 }
 
 # write_hook FUNCTION: the hook that runs it, with what it uses of this script.
