@@ -2002,6 +2002,10 @@ test_packages_settings_script() {
 	touch "$fs/usr/share/applications/firefox.desktop"
 	run
 	grep -Fqx "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']" "$fs/$dconf/45-dock"
+	# Tare Store, once it is there, is the last app of the dock.
+	touch "$fs/usr/share/applications/org.gnome.Software.desktop"
+	run
+	grep -Fqx "favorite-apps=['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.Software.desktop']" "$fs/$dconf/45-dock"
 
 	# A part that fails: 0 for dpkg, 1 for install.sh, and its name for both. The other parts are still done.
 	rm "${fs:?}/${launcher:?}" "${fs:?}/etc/dconf/profile/user"

@@ -927,9 +927,9 @@ installed_checks() {
 		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
 		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop; appstreamcli get com.anthropic.Claude.desktop'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
-	# first account: the dock with its six apps, Tare's icons, the rules that give GTK 3 apps the accent
+	# first account: the dock with its five apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.
-	check 'the dock' "[ \"\$($as_user org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop']\" ]" \
+	check 'the dock' "[ \"\$($as_user org.gnome.shell favorite-apps)\" = \"['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-startcenter.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.Software.desktop']\" ]" \
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
