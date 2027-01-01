@@ -16,3 +16,4 @@ binding='<Super>r'
 
 [org/gnome/desktop/interface]
 accent-color='yellow'
+color-scheme='prefer-dark'

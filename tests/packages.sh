@@ -1785,7 +1785,8 @@ test_packages_settings_files() {
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
 	# What they say. NumLock on, no suspend while plugged in and the yellow accent, for every user and at the login screen; the screen not
 	# blank by itself; the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, its windows in a loop, and True USB Write Progress
-	# switched on; the top bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E and Super+R.
+	# switched on; the top bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E and Super+R; the dark
+	# style.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
@@ -1816,6 +1817,7 @@ binding='<Super>r'
 
 [org/gnome/desktop/interface]
 accent-color='yellow'
+color-scheme='prefer-dark'
 EOF
 	# The last three are as their projects' zips have them, with their schemas compiled, for GNOME reads no other.
 	for name in tiling-assistant coverflow-alt-tab; do

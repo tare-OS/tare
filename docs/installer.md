@@ -59,6 +59,7 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 | Screen | Does not blank by itself, where GNOME's does after 5 minutes, so it does not lock by itself either. It still dims | `/etc/dconf/db/tare.d/20-power` |
 | Suspend | Not by itself while plugged in, at the login screen too. On battery, after 15 minutes | `/etc/dconf/db/tare.d/20-power` |
 | Accent | Yellow, at the login screen too, which stays yellow when you choose another for yourself | `/etc/dconf/db/tare.d/40-look`, `/usr/share/gdm/dconf/95-tare` |
+| Style | Dark, where GNOME's is light | `/etc/dconf/db/tare.d/40-look` |
 
 ### Tare's packages
 
