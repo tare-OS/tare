@@ -9,8 +9,8 @@
 # dark colours and Tare's banner; the boot menus get Tare's background and its brass for the chosen entry (the
 # tare-*.png files in logos, drawn from its tare-logo.svg). The menu and the installer take the screen's
 # own resolution, up to full HD, in place of Debian's 800 by 600. Debian's signed boot loader and kernel stay as
-# they are, so Secure Boot still starts it. The menus have three entries: the install, the install in text mode
-# and the rescue mode.
+# they are, so Secure Boot still starts it. The menus have two entries: the install and the rescue
+# mode.
 # The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
 # /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
@@ -312,7 +312,7 @@ retitle() {
 	sed -E -i "s#^($2)\$#$3#" "$work/iso$1"
 }
 replace /boot/grub/grub.cfg "menuentry --hotkey=g 'Graphical install'" "menuentry --hotkey=g '$title'"
-replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=i 'Install Tare in text mode'"
+replace /boot/grub/grub.cfg "menuentry --hotkey=i 'Install'" "menuentry --hotkey=r 'Rescue mode'"
 retitle /boot/grub/theme/1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
 retitle /boot/grub/theme/dark-1 'title-text: "Debian GNU/Linux [^"]*"' 'title-text: "Tare, based on Debian testing"'
 # The line under that title, which the BIOS menu has as its title.
@@ -320,28 +320,27 @@ for theme in 1 dark-1; do
 	replace "/boot/grub/theme/$theme" 'text = "Debian GNU/Linux UEFI Installer menu"' 'text = "Installer menu (UEFI mode)"'
 done
 replace /isolinux/gtk.cfg 'menu label ^Graphical install' "menu label ^$title"
-replace /isolinux/txt.cfg 'menu label ^Install' 'menu label Install Tare in ^text mode'
+replace /isolinux/txt.cfg 'menu label ^Install' 'menu label ^Rescue mode'
 retitle /isolinux/menu.cfg 'menu title .?Debian GNU/Linux installer menu \(BIOS mode\)' 'menu title Tare installer, based on Debian'
-# Three entries, in place of Debian's menu: the install, the install in text mode, and the rescue mode, which
-# installs nothing. Debian's other entries are left out. The expert and automated installs and the
-# high-contrast one are other installs than the one the answers are for, and the one with speech is for someone
-# who needs the Orca screen reader, which the install leaves out; with a BIOS, that one also started by itself
-# after 30 seconds. Both menus have the two installs first and everything else after them: the rest is cut off,
-# and the rescue mode is the text install with rescue/enable=true, which is how Debian's own starts.
+# Two entries, in place of Debian's menu: the install, and the rescue mode, which installs nothing. Debian's other
+# entries are left out. The expert and automated installs and the high-contrast one are other installs than the
+# one the answers are for, and the one with speech is for someone who needs the Orca screen reader, which the
+# install leaves out; with a BIOS, that one also started by itself after 30 seconds. Both menus have Debian's two
+# installs first and everything else after them: the rest is cut off, and the second, the text install, becomes
+# the rescue mode with rescue/enable=true, which is how Debian's own starts. Without that option it is the text
+# install still, for a screen the graphical installer does not work on (README.md).
 menu=$work/iso/boot/grub/grub.cfg
 grep -q '^submenu ' "$menu" || fail '/boot/grub/grub.cfg no longer has its submenus after the two installs.'
 sed -i '/^submenu /,$d' "$menu"
-rescue=$(sed -n "/^menuentry --hotkey=i 'Install Tare in text mode' {\$/,/^}\$/p" "$menu")
+rescue=$(sed -n "/^menuentry --hotkey=r 'Rescue mode' {\$/,/^}\$/p" "$menu")
 [[ $rescue == *' --- '*$'\n}' ]] || fail '/boot/grub/grub.cfg no longer has the text install as one entry with its kernel options.'
-rescue=${rescue/"--hotkey=i 'Install Tare in text mode'"/"--hotkey=r 'Rescue mode'"}
-printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >>"$menu"
+replace /boot/grub/grub.cfg "$rescue" "${rescue/ --- / rescue\/enable=true --- }"
 grep -qx 'include txt\.cfg' "$work/iso/isolinux/menu.cfg" || fail '/isolinux/menu.cfg no longer has: include txt.cfg'
 sed -i '/^include txt\.cfg$/q' "$work/iso/isolinux/menu.cfg"
 rescue=$(<"$work/iso/isolinux/txt.cfg")
 [[ $rescue == 'label install'$'\n'*' --- '* ]] || fail '/isolinux/txt.cfg no longer is the one entry, label install, with its kernel options.'
 rescue=${rescue/#label install/label rescue}
-rescue=${rescue/'menu label Install Tare in ^text mode'/'menu label ^Rescue mode'}
-printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >>"$work/iso/isolinux/txt.cfg"
+printf '%s\n' "${rescue/ --- / rescue\/enable=true --- }" >"$work/iso/isolinux/txt.cfg"
 # Their look: Tare's background, which both menus show (GRUB's theme and grub.cfg name the BIOS menu's file),
 # and brass with dark text for the chosen entry, in place of Debian's blue with white. Colours are #AARRGGBB.
 for file in /isolinux/splash.png /boot/grub/theme/hl_c.png; do

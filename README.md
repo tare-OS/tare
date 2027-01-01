@@ -26,7 +26,9 @@ Tare is a GNOME desktop distribution built on Debian testing. Its installer asks
 
 The installer asks for your language, country, keyboard, host name, name, user name and password, and how to partition the disk. It also asks for the time zone where the country has several, and whether to set up a network where there is a network card but no cable connected. When the install is complete, it waits for you to take the stick out and choose **Continue**, and then restarts.
 
-The boot menu also has **Install Tare in text mode**, the same install without the graphical installer, and **Rescue mode**, which installs nothing and opens a shell in a system already on the disks.
+The boot menu also has **Rescue mode**, which installs nothing and opens a shell in a system already on the disks.
+
+If the graphical installer does not work on your screen, you can install in text mode: at **Rescue mode**, press `e` (UEFI) or `Tab` (BIOS), delete `rescue/enable=true` from the kernel line, and start it with `Ctrl+X` (UEFI) or `Enter` (BIOS).
 
 ### Install from the network
 

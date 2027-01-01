@@ -2174,19 +2174,16 @@ EOF
 	# The menu and the installer after it take full HD where the screen has it, and else the screen's own
 	# resolution; with a BIOS, the kernel gets 1024 by 768. GRUB's background is a full-HD one, cut to the screen
 	# from the corner with the mark and not stretched; the high-contrast menu keeps its plain ground.
-	# Three entries in each menu: the two installs and the rescue mode, which is the text install with
+	# Two entries in each menu: the install and the rescue mode, which is Debian's text install with
 	# rescue/enable=true. Debian's other entries are gone, the one with speech that starts by itself among them.
 	diff -u <(printf '%s\n' '  set gfxmode=1920x1080,auto' '  set gfxpayload=keep' 'set theme=/boot/grub/theme/1' \
 		"menuentry --hotkey=g 'Install Tare' {" '    set background_color=black' \
 		'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/gtk/initrd.gz' '}' \
-		"menuentry --hotkey=i 'Install Tare in text mode' {" '    set background_color=black' \
-		'    linux    /install.amd/vmlinuz vga=788 --- quiet ' '    initrd   /install.amd/initrd.gz' '}' \
 		"menuentry --hotkey=r 'Rescue mode' {" '    set background_color=black' \
 		'    linux    /install.amd/vmlinuz vga=788 rescue/enable=true --- quiet ' '    initrd   /install.amd/initrd.gz' '}') \
 		"$root/out/boot/grub/grub.cfg"
-	diff -u <(printf '%s\n' 'label install' '	menu label Install Tare in ^text mode' '	kernel /install.amd/vmlinuz' \
-		'	append vga=791 initrd=/install.amd/initrd.gz --- quiet ' 'label rescue' '	menu label ^Rescue mode' \
-		'	kernel /install.amd/vmlinuz' '	append vga=791 initrd=/install.amd/initrd.gz rescue/enable=true --- quiet ') \
+	diff -u <(printf '%s\n' 'label rescue' '	menu label ^Rescue mode' '	kernel /install.amd/vmlinuz' \
+		'	append vga=791 initrd=/install.amd/initrd.gz rescue/enable=true --- quiet ') \
 		"$root/out/isolinux/txt.cfg"
 	diff -u <(printf '%s\n' 'menu title Tare installer, based on Debian' 'include stdmenu.cfg' 'include gtk.cfg' \
 		'include txt.cfg') "$root/out/isolinux/menu.cfg"
@@ -2198,9 +2195,7 @@ EOF
 	diff -u <(printf '%s\n' 'title-text: "Tare, based on Debian testing"' '    + label {text = "Installer menu (UEFI mode)" font = "Sans 10"}') \
 		"$root/out/boot/grub/theme/dark-1"
 	grep -Fqx '	menu label ^Install Tare' "$root/out/isolinux/gtk.cfg"
-	grep -Fqx '	menu label Install Tare in ^text mode' "$root/out/isolinux/txt.cfg"
 	grep -Fqx '	append vga=791 initrd=/install.amd/gtk/initrd.gz --- quiet ' "$root/out/isolinux/gtk.cfg"
-	grep -Fqx '	append vga=791 initrd=/install.amd/initrd.gz --- quiet ' "$root/out/isolinux/txt.cfg"
 	# Tare's look: its banner in the graphical installer alone, its background and brass in both menus. The
 	# pictures are 8-bit RGB PNGs of the sizes of Debian's, which is what the installer and the menus take.
 	cmp -s logos/tare-banner.png "$root/initrd/usr/share/graphics/logo_debian.png"
