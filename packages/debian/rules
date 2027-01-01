@@ -17,7 +17,13 @@ override_dh_gencontrol:
 	dh_gencontrol -pgnome-shell-extension-tare-topbar -- -v$(topbar_version)+tare$(DEB_VERSION) \
 		-Vtare:TopbarShell=$(call oldest_shell,tare-topbar@tare-os)
 	dh_gencontrol -ptare-theme -- -v$(theme_version)+tare$(DEB_VERSION)
+	# Below the same version of Debian's, should Debian ever have it: an upgrade then takes Debian's package.
+	dh_gencontrol -pactionlint -- -v$(actionlint_version)~tare$(DEB_VERSION)
 	dh_gencontrol --remaining-packages
+
+# actionlint stays byte for byte the program that its project released.
+override_dh_strip override_dh_dwz:
+	$(@:override_%=%) -Xusr/bin/actionlint
 
 # xz, which Debian's own packages use: dpkg on Ubuntu, where a release is built, would take zstd.
 override_dh_builddeb:

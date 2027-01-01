@@ -4,7 +4,7 @@
 #
 # Usage: packages/build.sh VERSION OUT_DIR
 #   VERSION  digits first, then digits, small letters and . ~ +, such as 0.1.0 or 0.1.0~rc.1
-#   OUT_DIR  the folder to write NAME_VERSION_all.deb to, for each package; it is made if it is missing
+#   OUT_DIR  the folder to write NAME_VERSION_ARCHITECTURE.deb to, for each package; it is made if it is missing
 # The build works on a copy, in a temporary folder, of packages/, logos/ and installers/install.sh. There it fills
 # the @WORDS@ of every file that ends in .in, from repository.conf, and writes debian/changelog. The date is
 # SOURCE_DATE_EPOCH, or else the commit's, so that a build can be repeated.
@@ -69,7 +69,7 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and the theme: each the release that sources.conf pins, by
+# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, the theme and actionlint: each the release that sources.conf pins, by
 # the SHA-256 of its archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
 # version, and downloaded only where it is not there. One that is there with another checksum stops the build, and
 # stays as it is.
@@ -151,6 +151,17 @@ chmod -R u=rwX,go=rX -- "$source/icons"
 echo icons/Tare/LICENSE >>"$source/debian/tare-theme.docs"
 for file in NOTICE licenses; do
 	[[ ! -e $source/icons/Tare-yellow/$file ]] || echo "icons/Tare-yellow/$file" >>"$source/debian/tare-theme.docs"
+done
+
+# actionlint, which Debian does not have: the program as its project releases it, for amd64 alone, with its manual page
+# and its licence.
+actionlint=$(take actionlint "actionlint-$actionlint_version.tar.gz" \
+	"https://github.com/rhysd/actionlint/releases/download/v$actionlint_version/actionlint_${actionlint_version}_linux_amd64.tar.gz" \
+	"$actionlint_sha256")
+mkdir -- "$source/actionlint"
+tar -xzf "$actionlint" --touch --no-same-owner --no-same-permissions -C "$source/actionlint" || fail "Unable to unpack $actionlint."
+for file in actionlint man/actionlint.1 LICENSE.txt; do
+	[[ -s $source/actionlint/$file ]] || fail "$actionlint has no $file."
 done
 
 enabled=no

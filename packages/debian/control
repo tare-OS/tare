@@ -38,7 +38,7 @@ Description: Tare's logos, boot screen and wallpaper
 Package: tare-desktop-settings
 Architecture: all
 Depends: dconf-cli, libglib2.0-bin, gnome-themes-extra, ${misc:Depends}
-Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts
+Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts, actionlint
 Description: Tare's settings for the GNOME desktop
  Tare is a GNOME desktop built on Debian testing. This package has the settings
  it gives every user, whose own win: those of GNOME, its extensions and its
@@ -81,3 +81,16 @@ Description: Tare Theme, Tare's icons and pointer
  Folders are Adwaita's, which this package colours in each accent whenever
  Adwaita's icons change. It is the release of
  https://github.com/tare-OS/tare-theme that the package's version names.
+
+Package: actionlint
+Architecture: amd64
+Depends: ${misc:Depends}
+Recommends: shellcheck
+Homepage: https://github.com/rhysd/actionlint
+Description: checks the workflow files of GitHub Actions
+ actionlint reads the workflows of a git repository, without running them, and
+ names the mistakes in them: in their syntax, in their expressions, in what
+ they give to actions, and, with ShellCheck, in the shell scripts they run.
+ .
+ Debian does not have it. This is the program as its project released it, in
+ the version that the package's version begins with.

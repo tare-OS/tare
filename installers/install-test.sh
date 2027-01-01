@@ -90,7 +90,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 

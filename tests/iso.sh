@@ -6,7 +6,7 @@
 # Tare's packages, in the order the installer's scripts name them. The tests of the packages themselves, and what
 # builds them here (build_packages), are in tests/packages.sh.
 readonly tare_package_names=(tare-archive-keyring tare-release tare-branding tare-desktop-settings
-	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
+	gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 
 # Tare's own names, in every file: no other project is named. And a clean system: what the installer image carries and
 # sets up has none of the programs that are not Tare's. The words are in pieces, so that this test does not find itself.
@@ -14,7 +14,7 @@ test_tare_names() {
 	local found
 	found=$(
 		grep -rniIE --exclude-dir=.git --exclude-dir=dist 'tool''box' . || true
-		grep -rniIwE 'codex|nvm|node|nodejs|golang|vitals|budslink|yaru|actionlint' installers || true
+		grep -rniIwE 'codex|nvm|node|nodejs|golang|vitals|budslink|yaru' installers || true
 	)
 	if [[ -n $found ]]; then
 		cut -c1-160 <<<"$found" >&2
@@ -1077,15 +1077,15 @@ EOF
 	# by bash.
 	grep -Fqx install.sh "$root/log"
 	grep -Fqx "setup: bash $root/fs/tmp/tare-install.sh" "$root/log"
-	# Before it, Tare's eleven packages are installed from their files, with one run of apt, which takes what they depend
+	# Before it, Tare's twelve packages are installed from their files, with one run of apt, which takes what they depend
 	# on from the sources the installer left: no list is updated first, so no address is tried.
 	grep -Eqx "apt-get install -y -q (-o [^ ]+ )*$(printf "$packages/%s.deb " "${tare_package_names[@]}" | sed 's/ $//')" "$root/log"
 	[[ $(grep -n '^apt-get install .*tare-release.deb\|^install.sh' "$root/log" | head -n 1) == *tare-release.deb* ]]
-	# They are the same eleven, in the same order, in the four places that name them: here, in the hook that fetches
+	# They are the same twelve, in the same order, in the four places that name them: here, in the hook that fetches
 	# them where the disc has none, in the image's build, and in the install test, for the tree's.
 	name=$(sed -n 's/^install_packages \(tare-.*\)$/\1/p' installers/debian-late.sh)
 	[[ $name == "${tare_package_names[*]}" ]]
-	((${#tare_package_names[@]} == 11))
+	((${#tare_package_names[@]} == 12))
 	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/install-test.sh) == "$name" ]]
@@ -1392,7 +1392,7 @@ EOF
 	[[ $(tail -n 1 "$root/err") == "debian-late: Tare's packages did not install: ${tare_package_names[*]}" ]]
 	# A system copied from the system image has everything installed, and a file that hides the other sources from
 	# apt. The installer's software step comes after the script is asked for the packages, so the file is still
-	# there then. The full run takes it away before the setup, checks Tare's eleven packages in place of installing
+	# there then. The full run takes it away before the setup, checks Tare's twelve packages in place of installing
 	# them, and has the setup leave apt's lists alone. The country's formats are set as ever.
 	local install_conf="$root/fs/etc/apt/apt.conf.d/00tare-install" cert_fail setup_code
 	mkdir -p "${install_conf%/*}" "$root/fs/sys/firmware/efi" "$root/fs/boot/efi/EFI" "$root/fs/usr/libexec/tare"
@@ -1453,7 +1453,7 @@ EOF
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" sh "$root/late.sh"
 	if grep '^grub-name' "$root/log"; then return 1; fi
 	mkdir -p "$root/fs/sys/firmware/efi"
-	# One of the eleven that the image does not have is an error, named last, and the setup still runs.
+	# One of the twelve that the image does not have is an error, named last, and the setup still runs.
 	: >"$install_conf"
 	late_script
 	code=0
@@ -1513,7 +1513,7 @@ EOF
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
 	# Tare's packages (stand-ins), and one on the network with no list yet, as VS Code's is by then. Every address
-	# on the network is one that cannot be reached. apt takes all that the eleven packages depend on from the disc,
+	# on the network is one that cannot be reached. apt takes all that the twelve packages depend on from the disc,
 	# the packages from their files, and asks for nothing else. This computer's own apt settings play no part: apt
 	# would read /etc/apt/apt.conf and apt.conf.d after the test's file, and run the programs they name.
 	mkdir -p "$root/disc" "$root/apt/lists/partial" "$root/apt/cache/archives/partial"
@@ -1559,7 +1559,7 @@ EOF
 		<(find "$root/apt/cache/archives" -name '*.deb' -printf '%f\n' | LC_ALL=C sort)
 	[[ $(grep -c "^Get:[0-9]* copy:$root/disc " "$root/apt.log") == 19 ]]
 	[[ $(grep -c "^Get:[0-9]* $packages/[a-z-]*tare-" "$root/apt.log") == 11 ]]
-	[[ $(grep -c '^Get:' "$root/apt.log") == 30 ]]
+	[[ $(grep -c '^Get:' "$root/apt.log") == 31 ]]
 	if grep -Eq '^(Ign|Err|Hit|[EW]):|https?:' "$root/apt.log"; then
 		return 1
 	fi
@@ -1928,7 +1928,7 @@ EOF
 		flatpark.flatpakrepo; do
 		echo "the file $file" >"$root/cd/$file"
 	done
-	# Tare's own packages are given to it, built: all eleven. The build is of a copy of this tree, whose packages are
+	# Tare's own packages are given to it, built: all twelve. The build is of a copy of this tree, whose packages are
 	# made from the stand-ins, as those are.
 	build_packages
 	mkdir "$root/tree"
@@ -3288,7 +3288,7 @@ EOF
 	[[ $(grep -c '^monitor quit$' "$root/log") == 1 ]]
 	# And whether it is Tare's: its name, nothing half installed, Tare's logos, GRUB's menu, the boot screen, also in
 	# the initramfs, whose switch is on again, the settings' package and the wallpaper; then the other two picture settings, each picture read by GNOME's image
-	# library, all eleven packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
+	# library, all twelve packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
 	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 9 '^guest \. /etc/os-release && \[') <<'EOF'
@@ -3308,7 +3308,7 @@ EOF
 	# shellcheck disable=SC2016 # the new system's own variables
 	grep -Fqx 'guest uris=$(for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.$key; done | tr -d "'"'"'" | sort -u) && [ -n "$uris" ] && for uri in $uris; do runuser -u tare -- gjs -c "const p = imports.gi.GdkPixbuf.Pixbuf.new_from_file(ARGV[0]); print(ARGV[0], p.get_width(), p.get_height())" "${uri#file://}" || exit 1; done' "$root/log"
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 11 ]' "$root/log"
+	grep -Fqx 'guest [ "$(dpkg-query -W -f='"'"'${Package} ${Status}\n'"'"' '"${tare_package_names[*]}"' | grep -c '"'"' install ok installed$'"'"')" = 12 ]' "$root/log"
 	# shellcheck disable=SC2016
 	grep -Fqx 'guest { dpkg-query -W -f='"'"'${Package} ${Version} ${Status}\n'"'"' '"${tare_package_names[*]}"'; } 2>&1' "$root/log"
 	grep -Fqx "guest [ \"\$(grep '^ \[ INFO \] [0-9]*/[0-9]* ' /var/log/tare/system.log | tail -n 1)\" = ' [ INFO ] 5/5 Desktop settings' ] && [ \"\$(tail -n 1 /var/log/tare/system.log)\" = ' [  OK  ] Tare is set up' ] && ! grep -q 'desktop-settings: not done:' /var/log/tare/system.log" "$root/log"
@@ -3491,7 +3491,7 @@ EOF
 	for name in "${tare_package_names[@]}"; do
 		cmp -s "$test_dir/packages/${name}"_*.deb "$root/added/install-test/packages/$name.deb"
 	done
-	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 14 ]]
+	[[ $(find "$root/added/tare" "$root/added/install-test/packages" -type f | wc -l) == 15 ]]
 	if grep -Fq "building Tare's packages" <<<"$output"; then return 1; fi
 	# With UEFI the new system is also asked where GRUB is: its folder under Tare's name without Debian's, the
 	# firmware's entry it started from, and GRUB's answer on its copy for removable disks. What it found of the
@@ -3537,7 +3537,7 @@ EOF
 	grep -Fq "its name, its look, its packages, the setup's last step and the desktop's settings, and GRUB under Tare's name" <<<"$output"
 	grep -Fqx '$ cat /proc/sys/kernel/random/boot_id; efibootmgr; ls -l /boot/efi/EFI/*; cat /boot/efi/EFI/*/grub.cfg' "$out/uefi-grub.log"
 	if grep -q 'SecureBoot\|^guest restart' "$root/log"; then return 1; fi
-	# A folder of packages without one of the eleven is refused, before anything starts.
+	# A folder of packages without one of the twelve is refused, before anything starts.
 	mkdir "$root/few"
 	cp "$test_dir/packages"/tare-release_*.deb "$root/few/"
 	: >"$root/log"

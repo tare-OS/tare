@@ -754,7 +754,7 @@ lend_github() {
 		"Architectures: $(dpkg --print-architecture)" "Signed-By: $github_key" >"$github_source" || true
 }
 lend_github
-install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint
 [ -z "$github_lent" ] || rm -f "$github_source" "$github_key"
 
 # The package tare-sources brings Tare's sources that are there up to date as it is set up: each gets its name and has

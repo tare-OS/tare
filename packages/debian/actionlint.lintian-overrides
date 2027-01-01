@@ -1,0 +1,2 @@
+# A program in Go, as its project releases it: its libraries are in it.
+actionlint: statically-linked-binary [usr/bin/actionlint]

@@ -102,7 +102,7 @@ readonly always_in_pool=(grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed
 	intel-microcode amd64-microcode lvm2 cryptsetup cryptsetup-initramfs mdadm btrfs-progs xfsprogs qemu-guest-agent
 	spice-vdagent open-vm-tools gnome gnome-core)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 
 fail() {
 	printf 'build-debian-iso: %s\n' "$1" >&2

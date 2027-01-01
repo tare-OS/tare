@@ -8,7 +8,7 @@
 # is TARE_SOURCES for every test (the test file sets it): no build of a test downloads anything, and none compiles
 # the store or the icon service. These are their versions.
 readonly dock_stand_in=9.1.0 topbar_stand_in=9.2.0 tiling_stand_in=94 coverflow_stand_in=96 theme_stand_in=9.3.0 store_stand_in=9.5.0
-readonly accounts_stand_in=9.6.0
+readonly accounts_stand_in=9.6.0 actionlint_stand_in=9.7.0
 # Tiling Assistant and Coverflow Alt-Tab, which are other projects': their names to GNOME, and where a new account's home
 # is copied from.
 readonly tiling='tiling-assistant@leleat-on-github' coverflow='CoverflowAltTab@palatis.blogspot.com'
@@ -173,6 +173,22 @@ accounts_archive() {
 	rm -r "$dir"
 }
 
+# actionlint_archive FILE: the archive of a release of actionlint, as far as packages/build.sh reads one. With NO_FILE
+# set, it has not that file.
+actionlint_archive() {
+	local dir
+	dir=$(mktemp -d -p "$test_dir")
+	mkdir "$dir/man" "$dir/docs"
+	printf '%s\n' '#!/bin/sh' 'echo "the linter"' >"$dir/actionlint"
+	chmod 755 "$dir/actionlint"
+	printf '%s\n' '.TH ACTIONLINT 1' '.SH NAME' 'actionlint \- the linter' >"$dir/man/actionlint.1"
+	echo 'The licence of actionlint' >"$dir/LICENSE.txt"
+	echo 'More of it' >"$dir/docs/usage.md"
+	[[ -z ${NO_FILE-} ]] || rm "$dir/$NO_FILE"
+	tar -C "$dir" --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$1" .
+	rm -r "$dir"
+}
+
 # pins DIR: a sources.conf that pins the stand-ins as they are in DIR.
 pins() {
 	printf '%s\n' "dock_version=$dock_stand_in" "dock_sha256=$(checksum "$1/tare-dock-$dock_stand_in.zip")" \
@@ -183,7 +199,8 @@ pins() {
 		"theme_version=$theme_stand_in" "theme_sha256=$(checksum "$1/tare-theme-$theme_stand_in.tar.gz")" \
 		"store_version=$store_stand_in" "store_sha256=$(checksum "$1/tare-store-$store_stand_in.tar.xz")" \
 		"git_accounts_version=$accounts_stand_in" \
-		"git_accounts_sha256=$(checksum "$1/tare-git-accounts-$accounts_stand_in.tar.xz")"
+		"git_accounts_sha256=$(checksum "$1/tare-git-accounts-$accounts_stand_in.tar.xz")" \
+		"actionlint_version=$actionlint_stand_in" "actionlint_sha256=$(checksum "$1/actionlint-$actionlint_stand_in.tar.gz")"
 }
 
 # source_keys: in $test_dir/source-keys, the signing keys that stand in for those of the sources that tare-sources
@@ -218,6 +235,7 @@ stand_in_sources() {
 	theme_archive "$dir/tare-theme-$theme_stand_in.tar.gz"
 	store_archive "$dir/tare-store-$store_stand_in.tar.xz" "$store_stand_in"
 	accounts_archive "$dir/tare-git-accounts-$accounts_stand_in.tar.xz" "$accounts_stand_in"
+	actionlint_archive "$dir/actionlint-$actionlint_stand_in.tar.gz"
 	source_keys
 	pins "$dir" >"$dir.conf"
 }
@@ -291,9 +309,10 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The eleven, and nothing else: five with Tare's version, six with their own before it. tare-sources, the icon
-	# service's, the store's and that of Git Accounts are for the architecture that built them.
-	diff -u <(printf '%s\n' "gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
+	# The twelve, and nothing else: five with Tare's version, seven with their own before it. tare-sources, the icon
+	# service's, the store's and that of Git Accounts are for the architecture that built them, and actionlint for amd64.
+	diff -u <(printf '%s\n' "actionlint_$actionlint_stand_in~tare0.1.0~test_amd64.deb" \
+		"gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
 		"tare-git-accounts_$accounts_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
@@ -1230,7 +1249,7 @@ test_packages_extensions() {
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
 	diff -u <(printf '%s\n' dock_version dock_sha256 topbar_version topbar_sha256 tiling_version \
 		tiling_sha256 shell_version coverflow_version coverflow_sha256 theme_version theme_sha256 store_version store_sha256 \
-		git_accounts_version git_accounts_sha256) \
+		git_accounts_version git_accounts_sha256 actionlint_version actionlint_sha256) \
 		<(grep -v '^#' packages/sources.conf | cut -d= -f1)
 	if grep -Evx '#.*|[a-z_]+_(version=[0-9]+(\.[0-9]+)*|sha256=[0-9a-f]{64})' packages/sources.conf; then return 1; fi
 	# field NAME FIELD: that field of the built package.
@@ -1292,6 +1311,7 @@ EOF
 	cp "$test_dir/sources/tiling-assistant-$tiling_stand_in.zip" "$root/web/$tiling.shell-extension.zip"
 	cp "$test_dir/sources/coverflow-alt-tab-$coverflow_stand_in.zip" "$root/web/?format=zip"
 	cp "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" "$root/web/"
+	cp "$test_dir/sources/actionlint-$actionlint_stand_in.tar.gz" "$root/web/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz"
 	# build OUT: a build of that tree, with the archives of $sources and that curl.
 	build() {
 		MOCK=$root PATH=$root/bin:$PATH TARE_SOURCES=$sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$1"
@@ -1306,12 +1326,13 @@ EOF
 		"$address/tare-topbar/releases/download/v$topbar_stand_in/tare-topbar@tare-os.zip" \
 		"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_stand_in/$tiling.shell-extension.zip" \
 		"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_stand_in/?format=zip" \
-		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz") "$root/asked"
-	diff -u <(cd "$test_dir/sources" && sha256sum -- coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
+		"$address/tare-theme/releases/download/v$theme_stand_in/tare-theme-$theme_stand_in.tar.gz" \
+		"https://github.com/rhysd/actionlint/releases/download/v$actionlint_stand_in/actionlint_${actionlint_stand_in}_linux_amd64.tar.gz") "$root/asked"
+	diff -u <(cd "$test_dir/sources" && sha256sum -- actionlint* coverflow* tare-dock* tare-theme* tare-topbar* tiling-assistant*) <(cd "$sources" && sha256sum -- *)
 	# With every archive there already, no download is said.
 	build "$root/again" >"$root/said"
 	if grep -q Downloading "$root/said"; then return 1; fi
-	[[ $(wc -l <"$root/asked") == 5 ]]
+	[[ $(wc -l <"$root/asked") == 6 ]]
 	for file in "$root/next"/*.deb; do
 		cmp "$file" "$root/again/${file##*/}"
 	done
@@ -1355,7 +1376,7 @@ EOF
 		stops "$sources/$file does not have the SHA-256 checksum that packages/sources.conf pins for $name: it is not used."
 		[[ $(<"$sources/$file") == 'another archive' ]]
 	done
-	[[ $(wc -l <"$root/asked") == 5 ]]
+	[[ $(wc -l <"$root/asked") == 6 ]]
 	# A download with another checksum is not kept at all, and neither is one that fails.
 	fresh
 	rm "$sources/tare-topbar-$topbar_stand_in.zip"
@@ -1364,7 +1385,7 @@ EOF
 	stops "$file does not have the SHA-256 checksum that packages/sources.conf pins for tare-topbar."
 	rm "$root/web/tare-topbar@tare-os.zip"
 	stops "Unable to download $file."
-	diff -u <(printf '%s\n' "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" \
+	diff -u <(printf '%s\n' "actionlint-$actionlint_stand_in.tar.gz" "coverflow-alt-tab-$coverflow_stand_in.zip" "tare-dock-$dock_stand_in.zip" \
 		"tare-git-accounts-$accounts_stand_in.tar.xz" "tare-store-$store_stand_in.tar.xz" \
 		"tare-theme-$theme_stand_in.tar.gz" "tiling-assistant-$tiling_stand_in.zip") <(ls "$sources")
 	# A zip that is another extension, another version of it, or no zip, each pinned as it is.
@@ -1436,7 +1457,7 @@ test_packages_theme() {
 	for name in 'extensions/tare-dock@tare-os/*' "$topbar/"{'*',stylesheet.css,'locale/*','src/tray/*'} \
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
-		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' \
+		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' 'actionlint/*' \
 		"extensions/$tiling/*" "extensions/$coverflow/"{'*',lib.js,effects/glitch_effect.glsl} \
 		"extensions/$coverflow/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
@@ -1445,9 +1466,10 @@ test_packages_theme() {
 			return 1
 		}
 	done
-	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause CC-BY-SA-4.0 MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause BSD-3-clause-Go Apache-2.0 CC-BY-SA-4.0 MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	# A part can be under more than one of them, as the program actionlint is with the libraries in it.
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
-		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sort -u)
+		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sed 's/ and /\n/g' | sort -u)
 	[[ $(package_files tare-theme | grep -c '^\./usr/share/icons/Tare-[a-z]*/index\.theme$') == 9 ]]
 	package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/cursors/default
 	if package_files tare-theme | grep -Fqx ./usr/share/icons/Tare/index.theme; then return 1; fi
@@ -1581,9 +1603,9 @@ test_packages_settings_files() {
 	dpkg-deb -x "$settings" "$fs"
 	[[ $(dpkg-deb -f "$settings" Architecture) == all ]]
 	[[ $(dpkg-deb -f "$settings" Depends) == 'dconf-cli, libglib2.0-bin, gnome-themes-extra' ]]
-	# The dock, the top bar, the theme and Git Accounts come with it, also to a computer that had it before them, and each of
+	# The dock, the top bar, the theme, Git Accounts and actionlint come with it, also to a computer that had it before them, and each of
 	# them can be taken away again.
-	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts' ]]
+	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts, actionlint' ]]
 	# Coverflow Alt-Tab's and Tiling Assistant's, all in the folder that a new account's home is copied from.
 	for name in "$coverflow/coverflow-alt-tab" "$tiling/tiling-assistant"; do
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
@@ -2356,6 +2378,35 @@ test_packages_git_accounts() {
 	pass "Git Accounts: one package from its release's source, built as the store's is, with its version and Tare's"
 }
 
+# actionlint as a package: the program as its release has it, its manual page and its licence, in a version below any that
+# Debian would give the same release, and a build that stops at an archive without one of the three.
+test_packages_actionlint() {
+	local root="$test_dir/packages-actionlint" deb file version="$actionlint_stand_in~tare0.1.0~test"
+	mkdir -p "$root"
+	build_packages
+	deb=$test_dir/packages/actionlint_${version}_amd64.deb
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: actionlint Version: $version Architecture: amd64" ]]
+	# It is one program that needs no library, and has ShellCheck look at the scripts in the workflows.
+	[[ -z $(dpkg-deb -f "$deb" Depends) && $(dpkg-deb -f "$deb" Recommends) == shellcheck ]]
+	dpkg --compare-versions "$version" lt "$actionlint_stand_in-1"
+	dpkg --compare-versions "$version" lt "$actionlint_stand_in~tare0.1.0"
+	diff -u <(printf '%s\n' ./usr/bin/actionlint ./usr/share/doc/actionlint/LICENSE.txt ./usr/share/doc/actionlint/changelog.gz \
+		./usr/share/doc/actionlint/copyright ./usr/share/lintian/overrides/actionlint ./usr/share/man/man1/actionlint.1.gz) \
+		<(package_files actionlint)
+	dpkg-deb -x "$deb" "$root/fs"
+	[[ $("$root/fs/usr/bin/actionlint") == 'the linter' && $(stat -c %a "$root/fs/usr/bin/actionlint") == 755 ]]
+	cp -R "$test_dir/sources" "$root/sources"
+	packages_tree "$root/tree"
+	for file in actionlint man/actionlint.1 LICENSE.txt; do
+		NO_FILE=$file actionlint_archive "$root/sources/actionlint-$actionlint_stand_in.tar.gz"
+		pins "$root/sources" >"$root/tree/sources.conf"
+		if TARE_SOURCES=$root/sources TARE_PACKAGES_DIR=$root/tree packages/build.sh 0.1.1 "$root/out" >"$root/err" 2>&1; then return 1; fi
+		diff -u <(echo "build: $root/sources/actionlint-$actionlint_stand_in.tar.gz has no $file.") <(tail -n 1 "$root/err")
+		[[ ! -e $root/out ]]
+	done
+	pass 'actionlint: the program as its release has it, below any version of Debian, and an archive without it refused'
+}
+
 # The icon service as a package: built by packages/icons.sh from the folder service of Tare Theme's release, with the
 # packaging in packages/tare-icons, under the theme's version and then Tare's; that its two units are on for every
 # user; and what stops the build, each with a line that says why. The service is a stand-in with nothing to compile.
@@ -2806,9 +2857,10 @@ EOF
 	coverflow_release 51 97
 	echo 'the zip of 97' >"$root/web/coverflow.zip"
 	new_coverflow=$(checksum "$root/web/coverflow.zip")
-	# The store is its latest release too, and so is Git Accounts, in every case below.
+	# The store is its latest release too, and so are Git Accounts and actionlint, in every case below.
 	release tare-store "v$store_stand_in" "tare-store-$store_stand_in.tar.xz" "$store_sha256"
 	release tare-git-accounts "v$accounts_stand_in" "tare-git-accounts-$accounts_stand_in.tar.xz" "$git_accounts_sha256"
+	release actionlint "v$actionlint_stand_in" "actionlint_${actionlint_stand_in}_linux_amd64.tar.gz" "$actionlint_sha256"
 	before=$(<"$conf")
 	# The check says which, and writes nothing.
 	if run check >"$root/out" 2>"$root/err"; then return 1; fi
@@ -2822,7 +2874,7 @@ EOF
 	diff -u <(
 		printf "$api/%s/releases/latest\n" tare-OS/tare-dock tare-OS/tare-topbar ubuntu/Tiling-Assistant
 		echo "$info"
-		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store tare-OS/tare-git-accounts
+		printf "$api/%s/releases/latest\n" tare-OS/tare-theme tare-OS/tare-store tare-OS/tare-git-accounts rhysd/actionlint
 	) <(sed 's/.* //' "$root/asked")
 	if grep -Fq -- '@-' "$root/asked"; then return 1; fi
 	# Without check it writes the four, says so, and leaves the rest of the file. It downloads the one zip, once.
@@ -2836,7 +2888,8 @@ EOF
 		topbar_version=9.2.1 "topbar_sha256=$new_topbar" tiling_version=95 "tiling_sha256=$new_tiling" \
 		shell_version=51 coverflow_version=97 "coverflow_sha256=$new_coverflow" theme_version=9.4.0 "theme_sha256=$new_theme" \
 		"store_version=$store_stand_in" "store_sha256=$store_sha256" \
-		"git_accounts_version=$accounts_stand_in" "git_accounts_sha256=$git_accounts_sha256") "$conf"
+		"git_accounts_version=$accounts_stand_in" "git_accounts_sha256=$git_accounts_sha256" \
+		"actionlint_version=$actionlint_stand_in" "actionlint_sha256=$actionlint_sha256") "$conf"
 	[[ $(sed 's/.* //' "$root/asked" | grep -Fcx "$zip") == 1 && $(grep -Fc 'format=zip' "$root/asked") == 1 ]]
 	# Then the check passes, and a second run has nothing to write.
 	run check >"$root/out" 2>"$root/err"
@@ -2852,7 +2905,7 @@ EOF
 	run check
 	token=''
 	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
-	[[ $(grep -Fc -- '-H @-' "$root/asked") == 6 ]]
+	[[ $(grep -Fc -- '-H @-' "$root/asked") == 7 ]]
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
 	if grep -F extensions.gnome.org "$root/asked" | grep -Fq -- '@-'; then return 1; fi
 
@@ -3049,9 +3102,10 @@ test_packages_repository() {
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$debs" "$root/site" >>"$root/out" 2>&1
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/InRelease" 2>/dev/null
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/Release.gpg" "$release" 2>/dev/null
-	# These twelve files and no other.
+	# These thirteen files and no other.
 	diff -u <(printf '%s\n' dists/forky/InRelease dists/forky/Release dists/forky/Release.gpg "dists/forky/$packages" \
-		"dists/forky/$packages.gz" "pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
+		"dists/forky/$packages.gz" "pool/main/actionlint_$actionlint_stand_in~tare0.1.1_amd64.deb" \
+		"pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
 		"pool/main/gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.1_all.deb" \
 		pool/main/tare-archive-keyring_0.1.1_all.deb pool/main/tare-branding_0.1.1_all.deb \
 		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-release_0.1.1_all.deb \
@@ -3242,7 +3296,7 @@ test_packages_repository() {
 	# made in the HOME that the script was given.
 	mapfile -d '' -t leaks < <(find "$root/site" "$root/again" "$root/out" "$root/calls" "$root/traced" "$root/traced-too" \
 		-type f -print0)
-	((${#leaks[@]} == 28))
+	((${#leaks[@]} == 30))
 	if grep -lF 'PRIVATE KEY' "${leaks[@]}"; then return 1; fi
 	if grep -lFf "$root/secret-lines" "${leaks[@]}"; then return 1; fi
 	if grep -laF '(private-key' "${leaks[@]}"; then return 1; fi
