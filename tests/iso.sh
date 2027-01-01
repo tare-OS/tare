@@ -118,10 +118,12 @@ in-target)
 	;;
 # The installer's way to load one more of its own components.
 anna-install) exit "${MOCK_ANNA_CODE:-0}" ;;
+# The installer's way to install a package in the new system with apt.
+apt-install) exit "${MOCK_FIRMWARE_CODE:-0}" ;;
 esac
 EOF
 	chmod +x "$root/bin/mock"
-	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch in-target anna-install load-install-cd; do
+	for command in chroot debconf-get debconf-set log-output logger wget mount umount sleep ip preseed_fetch in-target anna-install load-install-cd apt-install; do
 		ln -s mock "$root/bin/$command"
 	done
 	# The installer's own library: an installer that does not take our texts (MOCK_LOAD_CODE) has no text of ours
@@ -153,6 +155,7 @@ EOF
 			-e "s#^meminfo=/proc/meminfo\$#meminfo=$root/meminfo#; s#^read_mark=/tmp/#read_mark=$root/#" \
 			-e "s#^mounts=/proc/mounts\$#mounts=$root/mounts#; s#^disc_id=/var/lib/#disc_id=$root/#" \
 			-e "s#^base_parts=/usr/lib/#base_parts=$root/#; s#^installer_firmware=/usr/lib/#installer_firmware=$root/installer-#" \
+			-e "s#^firmware_cache=/var/cache/#firmware_cache=$root/cache-#" \
 			installers/debian-hooks.sh
 	} >"$root/image/debian-hooks.sh"
 	echo late >"$root/image/debian-late.sh"
@@ -699,6 +702,92 @@ EOF
 			return 1
 		fi
 	done
+	# The firmware the computer needs. The installer finds it and keeps each package in a folder of its own, from its
+	# disc, which has Debian stable's; its software step then installs those files, and that step does not run where
+	# the system was copied. The image's pool has Debian testing's of the same names: what the pool has is installed
+	# from there, with apt and nothing apt would only recommend, and its file leaves the installer's folder. What the
+	# new system has already leaves it too: the installer's older file would go over it. The rest is the installer's
+	# own part's, run as its software step runs it. All of it before this script prepares the new system.
+	local firmware="$root/cache-firmware" part="$root/pre-pkgsel.d/50install-firmware"
+	# shellcheck disable=SC2016 # the stand-in expands its own
+	printf '%s\n' '#!/bin/sh' "cd '$firmware' 2>/dev/null || exit 0" 'echo "50install-firmware: $(echo *)" >>"$MOCK_LOG"' \
+		'exit "${MOCK_PART_CODE:-0}"' >"$part"
+	chmod +x "$part"
+	printf '%s\n' 'firmware-amd-graphics 20261019-1' 'firmware-sof-signed 2026.09.2-1' 'gnome 1:51+2' >"$root/cdrom/tare/pool"
+	fill_firmware() {
+		rm -rf "$firmware"
+		mkdir -p "$firmware" "$root/target/var/lib/dpkg/info"
+		touch "$firmware/firmware-amd-graphics_20250410-2_all.deb" "$firmware/firmware-realtek_20250410-2_all.deb" \
+			"$firmware/firmware-sof-signed_2025.01-1_all.deb" "$firmware/components"
+	}
+	fill_firmware
+	touch "$root/target/var/lib/dpkg/info/firmware-sof-signed.list"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	diff -u <(printf '%s\n' 'apt-install --no-recommends firmware-amd-graphics' \
+		'50install-firmware: components firmware-realtek_20250410-2_all.deb' chroot_setup) \
+		<(grep -E '^(apt-install|50install-firmware|chroot_setup)' "$root/log")
+	grep -Fqx "logger -t tare Firmware from the image's packages: firmware-amd-graphics" "$root/log"
+	grep -Fqx "logger -t tare The new system has firmware-sof-signed: the installer's older file of it is not installed over it" "$root/log"
+	[[ $(ls "$firmware") == $'components\nfirmware-realtek_20250410-2_all.deb' ]]
+	# Several that the pool has go in one run of apt.
+	rm "$root/target/var/lib/dpkg/info/firmware-sof-signed.list"
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	grep -Fqx 'apt-install --no-recommends firmware-amd-graphics firmware-sof-signed' "$root/log"
+	grep -Fqx "logger -t tare Firmware from the image's packages: firmware-amd-graphics firmware-sof-signed" "$root/log"
+	grep -Fqx '50install-firmware: components firmware-realtek_20250410-2_all.deb' "$root/log"
+	# What apt cannot install from the pool stays the installer's own part's, which is said, and the setup still runs.
+	fill_firmware
+	: >"$root/log"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_FIRMWARE_CODE=1 MOCK_CODE=3 $1 "$root/image/debian-hooks.sh" late || code=$?
+	((code == 3))
+	grep -Fqx "logger -t tare Firmware could not be installed from the image's packages: the installer's own files are installed in their place (firmware-amd-graphics firmware-sof-signed)" "$root/log"
+	grep -Fqx '50install-firmware: components firmware-amd-graphics_20250410-2_all.deb firmware-realtek_20250410-2_all.deb firmware-sof-signed_2025.01-1_all.deb' "$root/log"
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	# So does it where the installer's own part fails, or where the installer has none.
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_PART_CODE=1 $1 "$root/image/debian-hooks.sh" late
+	grep -Fqx "logger -t tare The installer's firmware step ended with an error: firmware that the computer needs may be missing" "$root/log"
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	chmod -x "$part"
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	grep -Fqx 'apt-install --no-recommends firmware-amd-graphics firmware-sof-signed' "$root/log"
+	grep -Fqx "logger -t tare The installer has no firmware step: firmware that the computer needs may be missing (firmware-realtek)" "$root/log"
+	if grep -q '^50install-firmware' "$root/log"; then
+		return 1
+	fi
+	chmod +x "$part"
+	# A computer that needs none: apt is not run for it.
+	rm -r "$firmware"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	if grep -q '^apt-install\|[Ff]irmware' "$root/log"; then
+		return 1
+	fi
+	# Where the installer installed the packages itself, its software step has done all of this: "packages", below.
+	fill_firmware
+	rm "$root/target/etc/apt/apt.conf.d/00tare-install"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	if grep -q '^apt-install\|^50install-firmware' "$root/log"; then
+		return 1
+	fi
+	[[ $(find "$firmware" -type f | wc -l) == 4 ]]
+	touch "$root/target/etc/apt/apt.conf.d/00tare-install"
+	rm -r "$firmware" "$part"
 	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list" "$root/target/etc/apt/apt.conf.d/00tare-install"
 	# Sources: once the installer has turned the disc's line off and said so, its sources.list names no source any
 	# more, and goes: apt asks for that file to be modernized whatever is in it, comments alone too. Debian's
@@ -789,6 +878,36 @@ EOF
 		[[ $kind == none ]] || cmp "$root/switch" "$switch"
 	done
 	[[ ! -e $switch ]]
+	# The firmware, where the installer installs the packages: its software step runs "packages" before its own
+	# firmware part, and the pool's firmware goes in there, once the initramfs is held. The installer's part then
+	# finds the files of the rest, and is not run from here.
+	mkdir -p "$root/cdrom/tare" "${switch%/*}" "$root/pre-pkgsel.d"
+	printf '%s\n' 'firmware-amd-graphics 20261019-1' 'firmware-sof-signed 2026.09.2-1' >"$root/cdrom/tare/pool"
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'echo "50install-firmware: run" >>"$MOCK_LOG"' >"$part"
+	chmod +x "$part"
+	echo 'update_initramfs=yes' >"$switch"
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	diff -u <(printf '%s\n' 'logger -t tare The initramfs is not built again until the end of the install, once and with all of it' \
+		'apt-install --no-recommends firmware-amd-graphics firmware-sof-signed' \
+		"logger -t tare Firmware from the image's packages: firmware-amd-graphics firmware-sof-signed") \
+		<(grep -E '^(apt-install|50install-firmware|logger -t tare (The initramfs|Firmware))' "$root/log")
+	[[ $(ls "$firmware") == $'components\nfirmware-realtek_20250410-2_all.deb' ]]
+	# Debian's own image has no pool: all of it is the installer's.
+	rm -r "$root/cdrom"
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	if grep -q '^apt-install\|^50install-firmware\|Firmware' "$root/log"; then
+		return 1
+	fi
+	[[ $(find "$firmware" -type f | wc -l) == 4 ]]
+	unset -f fill_firmware
+	rm -r "$firmware" "$part" "$held"
 	rm -r "$root/target/etc"
 }
 
@@ -1570,6 +1689,11 @@ apt-get | apt-cache)
 			'Filename: pool/main/l/libreoffice/libreoffice-core_26.8-1_amd64.deb' \
 			"SHA256: $(echo 'package libreoffice-core_4%3a26.8-1_amd64.deb' | sum)" '' \
 			>"$lists/deb.debian.org_debian_dists_testing_main_binary-amd64_Packages"
+		for package in firmware-amd-graphics firmware-realtek; do
+			printf '%s\n' "Package: $package" 'Priority: optional' 'Section: non-free-firmware/kernel' \
+				"Filename: pool/non-free-firmware/f/firmware-nonfree/${package}_20261019-1_all.deb" \
+				"SHA256: $(echo "package $package" | sum)" ''
+		done >"$lists/deb.debian.org_debian_dists_testing_non-free-firmware_binary-amd64_Packages"
 		for list in packages.mozilla.org_apt_dists_mozilla_InRelease packages.mozilla.org_apt_dists_mozilla_main_binary-amd64_Packages \
 			cli.github.com_packages_dists_stable_InRelease; do
 			[[ $list == *"${MOCK_NO_LIST:-none}"* ]] || echo list >"$lists/$list"
@@ -1592,6 +1716,12 @@ apt-get | apt-cache)
 		echo package >gnome_1%3a51+1_amd64.deb && echo package >gnome-core_1%3a51+1_amd64.deb
 		;;
 	*--print-uris*grub-pc*) echo "'http://deb.debian.org/debian/pool/main/g/grub2/grub-pc_2.14-5_amd64.deb' grub-pc_2.14-5_amd64.deb 10 MD5Sum:0" ;;
+	# The firmware, each package asked for, from the component that Debian has most of it in.
+	*--print-uris*' install firmware-'*)
+		for package in "${@:5}"; do
+			echo "'http://deb.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/${package}_20261019-1_all.deb' ${package}_20261019-1_all.deb 10 MD5Sum:0"
+		done
+		;;
 	*--print-uris*)
 		# What the build leaves out of the languages is among apt's settings by now.
 		sed 's/^/languages.pref: /' "$(sed -n 's/^Dir::Etc::PreferencesParts "\(.*\)";$/\1/p' "$APT_CONFIG")/languages.pref" >>"$MOCK_LOG"
@@ -1604,6 +1734,9 @@ apt-get | apt-cache)
 			[[ $package == *_* ]] || package+=_1.0-1_amd64
 			echo "'http://deb.debian.org/debian/pool/main/${package:0:1}/${package%%_*}/$package.deb' $package.deb 10 MD5Sum:0"
 		done
+		;;
+	policy\ firmware-*)
+		[[ " ${MOCK_GONE:-} " == *" ${!#} "* ]] || printf '%s\n' "${!#}:" '  Installed: (none)' '  Candidate: 20261019-1'
 		;;
 	'policy firefox') [[ -n ${MOCK_NO_FIREFOX:-} ]] || printf '%s\n' firefox: '  Installed: (none)' '  Candidate: 162.0~build1' ;;
 	# The tools the setup can do without. Of one that it does not know, apt says nothing.
@@ -1619,6 +1752,14 @@ apt-get | apt-cache)
 			echo 'fetched grub-pc_2.14-5_amd64.deb' >>"$MOCK_LOG"
 			echo package >"$archives/grub-pc_2.14-5_amd64.deb"
 		fi
+		;;
+	*--download-only*' install firmware-'*)
+		echo 'dlstatus:1:100.0000:Retrieving file 1 of 1' >&3
+		for package in "${@:7}"; do
+			[[ ! -e $archives/${package}_20261019-1_all.deb ]] || continue
+			echo "fetched ${package}_20261019-1_all.deb" >>"$MOCK_LOG"
+			echo "package $package" >"$archives/${package}_20261019-1_all.deb"
+		done
 		;;
 	*--download-only*)
 		for file in gnome-shell_51.0-4+b1_amd64.deb libreoffice-core_4%3a26.8-1_amd64.deb firefox_162.0_amd64.deb gh_2.1_amd64.deb; do
@@ -1751,6 +1892,12 @@ EOF
 	echo "Debian's highlight" >"$iso/boot/grub/theme/hl_c.png"
 	printf 'menu color sel\t\t* #ffffffff #76a1d0ff *\nmenu color hotsel\t1;7;37;40 #ffffffff #76a1d0ff *\n' >"$iso/isolinux/stdmenu.cfg"
 	echo 'Debian GNU/Linux 13.8.0 "Trixie" - Official amd64 NETINST with firmware 20261121-09:46' >"$iso/.disk/info"
+	# The installer's list of its firmware: each file, the package it is in and that package's component.
+	mkdir "$iso/firmware"
+	printf '%s\n' '/usr/lib/firmware/rtl_nic/rtl8168h-2.fw     firmware-realtek_20250410-2_all.deb non-free-firmware' \
+		'/usr/lib/firmware/amdgpu/green_sardine_asd.bin firmware-amd-graphics_20250410-2_all.deb non-free-firmware' \
+		'/usr/lib/firmware/amdgpu/green_sardine_ce.bin  firmware-amd-graphics_20250410-2_all.deb non-free-firmware' \
+		>"$iso/firmware/Contents-firmware"
 	# The stable release's folder, with the index of the installer's own components.
 	mkdir -p "$iso/dists/trixie/main/debian-installer/binary-amd64"
 	echo 'udeb index' >"$iso/dists/trixie/main/debian-installer/binary-amd64/Packages.gz"
@@ -1799,21 +1946,22 @@ EOF
 		"Downloading the setup's files: keys and Flatpak remotes..." \
 		'Reading the package lists of Debian testing, Mozilla and GitHub...' \
 		'Downloading the packages of Debian testing for the image, about 1.2 GB...' \
-		'Downloading the packages of every language, about 0.5 GB...' 'Indexing the packages...' \
+		'Downloading the packages of every language, about 0.5 GB...' \
+		'Downloading the firmware that the installer knows, about 0.3 GB...' 'Indexing the packages...' \
 		"Writing $root/out.iso...") "$root/notices"
 	# At the end the agent that gpg started for the build's own keys is stopped, and its sockets' folder taken away.
 	[[ $(grep -c '^gpgconf ' "$root/log") == 2 ]]
 	grep -Eqx 'gpgconf --homedir /[^ ]+/gnupg --kill all' "$root/log"
 	grep -Eqx 'gpgconf --homedir /[^ ]+/gnupg --remove-socketdir' "$root/log"
-	[[ $(head -n 1 <<<"$output") == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 5 packages of Debian testing (forky)" ]]
+	[[ $(head -n 1 <<<"$output") == "build-debian-iso: $root/out.iso, from Debian GNU/Linux 13.8.0 \"Trixie\" - Official amd64 NETINST with firmware 20261121-09:46, with 7 packages of Debian testing (forky)" ]]
 	# Then what takes the image's room, which is beside the image too: its parts, and its largest packages, each
 	# with the packages on the image that depend on it or recommend it.
 	diff -u <(tail -n +2 <<<"$output") "$root/out.sizes.txt"
 	diff -u <(printf '%s\n' 'The image' "Debian testing's packages" \
 		"Mozilla's and GitHub's packages, with their lists" "The setup's downloads" \
 		"Debian's installer, its components and the firmware") <(sed -n '1,5s/^ *-\{0,1\}[0-9.]* MiB  //p' "$root/out.sizes.txt")
-	grep -Fqx 'The 7 largest packages, and the packages on the image that ask for each:' "$root/out.sizes.txt"
-	[[ $(grep -c '^ *0\.0 MiB  ' "$root/out.sizes.txt") -ge 7 ]]
+	grep -Fqx 'The 9 largest packages, and the packages on the image that ask for each:' "$root/out.sizes.txt"
+	[[ $(grep -c '^ *0\.0 MiB  ' "$root/out.sizes.txt") -ge 9 ]]
 	grep -Eqx ' +0\.0 MiB  gnome-shell  \(gnome-core, gnome\)' "$root/out.sizes.txt"
 	grep -Eqx ' +0\.0 MiB  libreoffice-core  \(gnome\)' "$root/out.sizes.txt"
 	grep -Eqx ' +0\.0 MiB  gnome-core  \(gnome\)' "$root/out.sizes.txt"
@@ -1844,6 +1992,20 @@ EOF
 		'Pin: release *' 'Pin-Priority: -1') <(grep '^languages.pref: ' "$root/log" | sed -n '1,7p')
 	grep -Fqx 'apt-get --print-uris -qq -y install grub-pc' "$root/log"
 	grep -Fqx 'apt-get --download-only -qq -y -o APT::Status-Fd=3 install grub-pc' "$root/log"
+	# The firmware: the installer finds what a computer needs among the packages of its own disc, which are Debian
+	# stable's, and an install takes testing's of those names from the pool. The names are those of the installer's
+	# list of its firmware, each once.
+	grep -q -- "^-osirrox on -indev $root/netinst.iso -extract /firmware/Contents-firmware /.*/Contents-firmware\$" "$root/log"
+	diff -u <(printf '%s\n' 'apt-cache policy firmware-amd-graphics' 'apt-cache policy firmware-realtek') \
+		<(grep '^apt-cache policy firmware-' "$root/log")
+	grep -Fqx 'apt-get --print-uris -qq -y install firmware-amd-graphics firmware-realtek' "$root/log"
+	grep -Fqx 'apt-get --download-only -qq -y -o APT::Status-Fd=3 install firmware-amd-graphics firmware-realtek' "$root/log"
+	for name in firmware-amd-graphics firmware-realtek; do
+		file=pool/non-free-firmware/f/firmware-nonfree/${name}_20261019-1_all.deb
+		[[ $(<"$out/$file") == "package $name" ]]
+		grep -Fqx "Filename: $file" "$out/dists/forky/main/binary-amd64/Packages"
+		grep -Fqx "$(md5sum <"$out/$file" | cut -d' ' -f1)  ./$file" "$out/md5sum.txt"
+	done
 	# gnome and gnome-core alone, for debian-late.sh's list from them.
 	grep -Fqx 'apt-get download -qq gnome gnome-core' "$root/log"
 	# Debian's packages are in the pool at their path on the mirror; Mozilla's and GitHub's beside their lists, under
@@ -1866,7 +2028,8 @@ EOF
 	grep -Fqx 'Suite: testing' "$out/dists/forky/Release"
 	grep -Fqx 'Codename: forky' "$out/dists/forky/Release"
 	[[ $(<"$out/dists/forky/main/debian-installer/binary-amd64/Packages.gz") == 'udeb index' ]]
-	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome-core 51+1' 'gnome 51+1') "$out/tare/pool"
+	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome-core 51+1' 'gnome 51+1' \
+		'firmware-amd-graphics 20261019-1' 'firmware-realtek 20261019-1') "$out/tare/pool"
 	# The stable release's packages and folder go, the installer's components and the firmware stay, and so does
 	# the file that says the base system is on the image: md5sum.txt follows.
 	grep -q -- "-outdev $root/out.iso -rm_r /dists/trixie /dists/stable -- -rm /pool/main/b/base-files/base-files_13.8_amd64.deb /pool/contrib/f/foo/foo_1_amd64.deb -- .* -boot_image any replay$" "$root/log"
@@ -1893,6 +2056,29 @@ EOF
 	mv "$out" "$root/out.unset"
 	MOCK_SIG=good TARE_SYSTEM_IMAGE='' "${build[@]}" >/dev/null 2>"$root/notices.empty"
 	diff -u "$root/notices" "$root/notices.empty"
+	# Firmware that Debian testing does not have stays the installer's own file's, which is said, and the image is
+	# built with the rest.
+	local firmware_build=("${build[@]/#MOCK_LOG=*/MOCK_LOG=$root/log.firmware}")
+	rm -r "$out"
+	: >"$root/log.firmware"
+	MOCK_SIG=good MOCK_GONE=firmware-realtek "${firmware_build[@]}" >/dev/null 2>"$root/notices.firmware"
+	grep -Fqx "build-debian-iso: Debian testing has no firmware-realtek: an install takes the installer's own file of it" "$root/notices.firmware"
+	grep -Fqx 'apt-get --print-uris -qq -y install firmware-amd-graphics' "$root/log.firmware"
+	diff -u <(printf '%s\n' 'gnome-shell 51.0-4+b1' 'grub-pc 2.14-5' 'libreoffice-core 26.8-1' 'gnome-core 51+1' 'gnome 51+1' \
+		'firmware-amd-graphics 20261019-1') "$out/tare/pool"
+	# An installer with no list of its firmware finds none: the image is built without firmware in its pool, and says so.
+	mv "$iso/firmware" "$root/firmware.aside"
+	rm -r "$out"
+	: >"$root/log.firmware"
+	MOCK_SIG=good "${firmware_build[@]}" >/dev/null 2>"$root/notices.firmware"
+	grep -Fqx "build-debian-iso: $root/netinst.iso has no list of its firmware (/firmware/Contents-firmware): the pool gets none" "$root/notices.firmware"
+	if grep -q 'firmware-' "$root/log.firmware" "$out/tare/pool"; then
+		return 1
+	fi
+	mv "$root/firmware.aside" "$iso/firmware"
+	rm -r "$out"
+	: >"$root/log.firmware"
+	MOCK_SIG=good "${firmware_build[@]}" >/dev/null 2>&1
 	diff -u <(sed -E 's#/tmp\.[A-Za-z0-9]{10}#/WORK#g' "$root/log.unset") <(sed -E 's#/tmp\.[A-Za-z0-9]{10}#/WORK#g' "$root/log")
 	diff -u <(cd "$root/out.unset" && find . | LC_ALL=C sort) <(cd "$out" && find . | LC_ALL=C sort)
 	rm -r "$root/out.unset"
@@ -2261,6 +2447,7 @@ EOF
 		<(sed -n 's/^Filename: //p' "$out/dists/forky/main/binary-amd64/Packages" | LC_ALL=C sort)
 	[[ $(gzip -dc "$out/dists/forky/main/binary-amd64/Packages.gz") == $(<"$out/dists/forky/main/binary-amd64/Packages") ]]
 	diff -u <(printf '%s\n' 'amd64-microcode 1.0-1' 'btrfs-progs 1.0-1' 'cryptsetup 1.0-1' 'cryptsetup-initramfs 1.0-1' 'efibootmgr 1.0-1' \
+		'firmware-amd-graphics 20261019-1' 'firmware-realtek 20261019-1' \
 		'gnome 51+1' 'gnome-core 51+1' 'grub-efi-amd64 1.0-1' 'grub-efi-amd64-bin 1.0-1' 'grub-efi-amd64-signed 1.0-1' \
 		'grub-pc 2.14-5' 'grub-pc-bin 1.0-1' 'intel-microcode 1.0-1' 'libcap2 2.0-1' 'libreoffice-core 26.8-1' 'lvm2 1.0-1' 'mdadm 1.0-1' \
 		'open-vm-tools 1.0-1' 'qemu-guest-agent 1.0-1' 'shim-signed 1.0-1' 'spice-vdagent 1.0-1' 'xfsprogs 1.0-1') \
@@ -2330,6 +2517,11 @@ EOF
 		[[ $output != *'The pool does not have grub-pc, xfsprogs, which an install takes from there'* ]]; then
 		return 1
 	fi
+	# The firmware is the computer's too: a system image that came to have one of its packages is not built.
+	if output=$(MOCK_SIG=good MOCK_SYSTEM_HAS='firmware-realtek 20261019-1' TARE_SYSTEM_IMAGE=1 "${build[@]}" 2>&1) ||
+		[[ $output != *'The pool does not have firmware-realtek, which an install takes from there'* ]]; then
+		return 1
+	fi
 	if output=$(MOCK_SIG=good TARE_SYSTEM_IMAGE=yes "${build[@]}" 2>&1) || [[ $output != *'TARE_SYSTEM_IMAGE is 1 or nothing'* ]]; then
 		return 1
 	fi
@@ -2344,10 +2536,11 @@ EOF
 	: >"$root/log"
 	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
 	grep -Fqx 'build-debian-iso: Downloading debian-13.8.0-amd64-netinst.iso...' "$root/notices"
-	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '0 of these 4' '4 of these 4' '0 of these 1') \
-		<(grep ' packages are in ' "$root/notices")
-	[[ $(grep -c '^fetched ' "$root/log") == 5 && $(<"$root/out.iso") == "image from $root/cache/debian-13.8.0-amd64-netinst.iso" ]]
-	diff -u <(printf '%s\n' firefox_162.0_amd64.deb gh_2.1_amd64.deb gnome-shell_51.0-4+b1_amd64.deb grub-pc_2.14-5_amd64.deb \
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '0 of these 4' '4 of these 4' '0 of these 1' \
+		'0 of these 2') <(grep ' packages are in ' "$root/notices")
+	[[ $(grep -c '^fetched ' "$root/log") == 7 && $(<"$root/out.iso") == "image from $root/cache/debian-13.8.0-amd64-netinst.iso" ]]
+	diff -u <(printf '%s\n' firefox_162.0_amd64.deb firmware-amd-graphics_20261019-1_all.deb firmware-realtek_20261019-1_all.deb \
+		gh_2.1_amd64.deb gnome-shell_51.0-4+b1_amd64.deb grub-pc_2.14-5_amd64.deb \
 		libreoffice-core_4%3a26.8-1_amd64.deb) <(ls "$root/cache/packages")
 	# The next build takes from the folder what still matches the signed checksums, the image and each package,
 	# downloads again the one package that does not, and drops the one it has no use for.
@@ -2357,8 +2550,8 @@ EOF
 	: >"$root/log"
 	MOCK_SIG=good "${cached[@]}" >/dev/null 2>"$root/notices"
 	grep -Fqx "build-debian-iso: Taking debian-13.8.0-amd64-netinst.iso from $root/cache..." "$root/notices"
-	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '3 of these 4' '4 of these 4' '1 of these 1') \
-		<(grep ' packages are in ' "$root/notices")
+	diff -u <(printf "build-debian-iso: %s packages are in $root/cache/packages\n" '3 of these 4' '4 of these 4' '1 of these 1' \
+		'2 of these 2') <(grep ' packages are in ' "$root/notices")
 	[[ $(grep '^fetched ' "$root/log") == 'fetched gh_2.1_amd64.deb' ]]
 	[[ $(<"$root/cache/packages/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' && ! -e $root/cache/packages/gh_2.0_amd64.deb ]]
 	[[ $(<"$root/out/tare/apt/archives/gh_2.1_amd64.deb") == 'package gh_2.1_amd64.deb' ]]
@@ -2891,6 +3084,9 @@ if [[ -n $boot ]]; then
 					said=$(sh -c "hostname() { echo '${MOCK_NAMED:-tare-test}'; }; $command") || code=$?
 					;;
 				*task-portuguese*) said=$(PATH="${0%/*}/../new:$PATH" sh -c "$command") || code=$? ;;
+				# The firmware the test had the installer find: in the pool's version, or in MOCK_FIRMWARE's.
+				*'${Version}'"' firmware-"*' = '*) [[ $command == *" = '${MOCK_FIRMWARE:-1.9.9-690-0.3}' ]" ]] || code=1 ;;
+				'{ dpkg-query -W firmware-'*) said="firmware-carl9170	${MOCK_FIRMWARE:-1.9.9-690-0.3}" ;;
 				*'LANG="?pt_PT'*) [[ -z ${MOCK_LANG:-} ]] || code=1 ;;
 				*'cat /etc/default/locale'*) said=${MOCK_LANG:-LANG=pt_PT.UTF-8} ;;
 				*list-jobs*) said='gdm.service start running' ;;
@@ -3017,6 +3213,18 @@ EOF
 	# The image: its kernel, and a graphical installer with the answers, debian-hooks.sh and the folder of what
 	# it reads as it starts.
 	echo kernel >"$iso/install.amd/vmlinuz"
+	# Its pool, by name and version, and the installer's list of its own firmware: each file, its package's file and the
+	# component. Three of the installer's packages are in the pool, one of them in the installer's version, and so is the
+	# microcode of a processor, which is not firmware that the hooks install: the installer's last stage does.
+	mkdir -p "$iso/tare" "$iso/firmware"
+	printf '%s\n' 'amd64-microcode 3.20261118.1' 'bash 5.3-1' 'firmware-amd-graphics 20261019-1' 'firmware-carl9170 1.9.9-690-0.3' \
+		'firmware-same 1' >"$iso/tare/pool"
+	printf '%s\n' '/usr/lib/firmware/same.fw            firmware-same_1_all.deb non-free-firmware' \
+		'/usr/lib/firmware/amd-ucode/m.bin    amd64-microcode_3.20250311.1_amd64.deb non-free-firmware' \
+		'/usr/lib/firmware/amdgpu/a.bin       firmware-amd-graphics_20250410-2_all.deb non-free-firmware' \
+		'/usr/lib/firmware/amdgpu/b.bin       firmware-amd-graphics_20250410-2_all.deb non-free-firmware' \
+		'/usr/lib/firmware/carl9170-1.fw      firmware-carl9170_1.9.9-450-0.1_all.deb main' \
+		'/usr/lib/firmware/rtl_nic/r.fw       firmware-realtek_20250410-2_all.deb non-free-firmware' >"$iso/firmware/Contents-firmware"
 	echo 'd-i preseed/late_command string sh /tare/debian-hooks.sh late' >"$root/initrd/preseed.cfg"
 	echo "echo the image's hooks" >"$root/initrd/tare/debian-hooks.sh"
 	(cd "$root/initrd" && printf '%s\n' preseed.cfg tare tare/debian-hooks.sh lib lib/debian-installer-startup.d |
@@ -3066,6 +3274,10 @@ EOF
 	# With no network card, the answer of "Go on without a network".
 	grep -Fqx 'd-i netcfg/enable boolean false' "$root/added/preseed.cfg"
 	[[ $(<"$root/added/install-test/debian-hooks.sh") == "echo the image's hooks" && -z $(<"$root/added/install-test/pause") ]]
+	# The firmware: QEMU's machine needs none, so the test has the installer find one package, the way it keeps what it
+	# finds: as the file of its own disc. Of those that the pool has too, the one with the fewest files, and in another
+	# version there, so that the new system shows which of the two it got.
+	[[ $(<"$root/added/install-test/firmware") == firmware-carl9170_1.9.9-450-0.1_all.deb ]]
 	[[ -x $root/added/tare/debian-hooks.sh && ! -e $root/added/tare/debian-late.sh ]]
 	grep -Fq 'tail -f /var/log/syslog >/dev/ttyS0' "$root/added/lib/debian-installer-startup.d/S99install-test"
 	if grep -q dmesg "$root/added/lib/debian-installer-startup.d/S99install-test"; then return 1; fi
@@ -3079,7 +3291,7 @@ EOF
 	# library, all eleven packages, the setup's log, apt's log, Debian's sources, and the desktop's settings as the
 	# first account gets them. After each it is asked what is there, which is the line in braces. With a BIOS
 	# nothing is asked of the firmware, and there is no log of GRUB's folders.
-	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 8 '^guest \. /etc/os-release && \[') <<'EOF'
+	diff -u - <(grep -v '^guest { ' "$root/log" | grep -A 9 '^guest \. /etc/os-release && \[') <<'EOF'
 guest . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]
 guest [ -z "$(dpkg --audit)" ]
 guest [ "$(readlink -f /usr/share/images/vendor-logos)" = /usr/share/tare/logos ]
@@ -3087,6 +3299,7 @@ guest grep -q "^menuentry 'Tare GNU/Linux'" /boot/grub/grub.cfg
 guest [ "$(plymouth-set-default-theme)" = tare ]
 guest lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Fqx usr/share/plymouth/themes/tare/tare.plymouth
 guest grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]
+guest [ "$(dpkg-query -W -f='${Version}' firmware-carl9170 2>/dev/null)" = '1.9.9-690-0.3' ]
 guest [ "$(dpkg-query -W -f='${Status}' tare-desktop-settings)" = 'install ok installed' ]
 guest GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.background picture-uri-dark | grep -Fq /usr/share/backgrounds/tare/
 EOF
@@ -3130,8 +3343,8 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 30 && $(grep -c '^\$ ' "$out/bios-checks.log") == 59 ]]
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 59 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 31 && $(grep -c '^\$ ' "$out/bios-checks.log") == 61 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 61 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
@@ -3164,6 +3377,7 @@ EOF
 	mkdir -p "$root/guest/install-test" "$root/guest/tare" "$root/guest/disc" "$root/guest/bin"
 	sed -e "s#/install-test/#$root/guest/install-test/#g" -e "s# /tare/# $root/guest/tare/#g" \
 		-e "s#>/dev/ttyS0#>>$root/guest/serial#g" -e "s#/dev/sr\[0-9\]\*#$root/guest/sr[0-9]*#" -e 's/ -b / -e /' -e "s#/target/etc/#$root/guest/target/etc/#g" \
+		-e "s#/cdrom/firmware/#$root/guest/cdrom/firmware/#g; s#/var/cache/firmware#$root/guest/cache/firmware#g" \
 		"$root/added/tare/debian-hooks.sh" >"$root/guest/steps"
 	# shellcheck disable=SC2016 # the stand-in's own variables
 	printf '%s\n' 'echo "hooks $*" >>"$MOCK_SERIAL"' '[ "$1" != network ]' >"$root/guest/install-test/debian-hooks.sh"
@@ -3228,6 +3442,30 @@ EOF
 	output=$(MOCK_BIND=1 "${run[@]}" late) || code=$?
 	[[ $code == 1 && -z $output ]]
 	diff -u <(printf 'install-test: %s\n' late "no place for the tree's packages" 'late ended 1') "$root/guest/serial"
+	# The firmware that the test has the installer find: the file of the installer's disc goes where the installer
+	# keeps what it finds, before the first of the two steps that install from there, and once.
+	rm -r "$root/guest/install-test/packages"
+	: >"$root/guest/install-test/pause"
+	[[ ! -e $root/guest/cache ]]
+	mkdir -p "$root/guest/cdrom/firmware"
+	echo "the installer's file" >"$root/guest/cdrom/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb"
+	cp "$root/added/install-test/firmware" "$root/guest/install-test/firmware"
+	: >"$root/guest/serial"
+	"${run[@]}" early
+	[[ ! -e $root/guest/cache ]]
+	"${run[@]}" packages >/dev/null
+	[[ $(<"$root/guest/cache/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb") == "the installer's file" ]]
+	diff -u <(printf 'install-test: %s\n' early 'early ended 0' 'firmware found: firmware-carl9170_1.9.9-450-0.1_all.deb' packages \
+		'packages ended 0') <(grep -v '^hooks ' "$root/guest/serial")
+	rm "$root/guest/cache/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb"
+	"${run[@]}" late >/dev/null
+	[[ -z $(ls "$root/guest/cache/firmware") ]]
+	# On a system from the image the first such step is the last one. A file that the disc does not have is said.
+	rm -r "$root/guest/cache" "$root/guest/install-test/firmware-found" "$root/guest/cdrom"
+	: >"$root/guest/serial"
+	"${run[@]}" late >/dev/null
+	diff -u <(printf 'install-test: %s\n' 'no firmware to find: firmware-carl9170_1.9.9-450-0.1_all.deb' late 'late ended 0') \
+		<(grep -v '^hooks ' "$root/guest/serial")
 	run=(env PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_ISO="$iso" TARE_OVMF_CODE="$root/code.fd"
 		TARE_OVMF_VARS="$root/vars.fd" TARE_BOOT_PATIENCE=1
 		bash installers/install-test.sh "$iso" "$out")
@@ -3289,7 +3527,7 @@ EOF
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 35 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 36 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -3395,12 +3633,38 @@ EOF
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 30 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 31 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
 		return 1
 	fi
+	# The firmware the test had the installer find has to be the pool's: the installer's own older file of it is what
+	# an install without Tare's step for it leaves, or with that step failing.
+	if output=$("${run[@]:0:7}" MOCK_FIRMWARE=1.9.9-450-0.1 "${run[@]:7}" 2>&1) ||
+		[[ $output != *"Not as it should be: the computer's firmware, from the image's packages (found: firmware-carl9170 1.9.9-450-0.1). Its screen is"* ]]; then
+		return 1
+	fi
+	# The test's script in the installer says when it has given the installer that file, and the test says it on; where
+	# the installer's disc has no such file, the install is stopped for it.
+	output=$("${run[@]:0:7}" MOCK_SAID='install-test: firmware found: firmware-carl9170_1.9.9-450-0.1_all.deb' "${run[@]:7}" 2>&1)
+	grep -Eqx 'install-test: bios: the installer has firmware-carl9170_1\.9\.9-450-0\.1_all\.deb as firmware that the computer needs, after [0-9:]+' <<<"$output"
+	if output=$("${run[@]:0:7}" MOCK_SAID='install-test: no firmware to find: firmware-carl9170_1.9.9-450-0.1_all.deb' "${run[@]:7}" 2>&1) ||
+		[[ $output != *"the installer's disc has no /firmware/firmware-carl9170_1.9.9-450-0.1_all.deb, which its list of firmware names"* ]]; then
+		return 1
+	fi
+	# An image with none of the installer's firmware in its pool has none to try: nothing is found for it, and
+	# nothing asked of the new system.
+	cp "$iso/tare/pool" "$root/pool.aside"
+	echo 'bash 5.3-1' >"$iso/tare/pool"
+	: >"$root/log"
+	"${run[@]}" >/dev/null
+	added
+	[[ ! -e $root/added/install-test/firmware ]]
+	if grep -q '^guest .*firmware-' "$root/log"; then
+		return 1
+	fi
+	cp "$root/pool.aside" "$iso/tare/pool"
 	for name in "tare-release: grub-name failed, so GRUB keeps the name it had in the firmware." \
 		"tare-branding: Tare's boot screen could not be made" 'desktop-settings: not done: dock' \
 		'boot-theme: update-initramfs failed, so the computer starts with the boot screen it had.' \

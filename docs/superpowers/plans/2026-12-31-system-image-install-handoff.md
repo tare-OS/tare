@@ -78,15 +78,16 @@ A faster computer does not by itself make the installed time shorter in a meanin
 
 ## What the real installs found
 
-Five defects, none of them visible to the unit tests. The first four are fixed and proven by a real install; the fifth is fixed and half proven. Details are in the findings file.
+Six defects, none of them visible to the unit tests. The first four are fixed and proven by a real install; the fifth is fixed and half proven; the sixth is fixed and half proven. Defect 2 was proven by the microcode alone: see defect 6. Details are in the findings file.
 
 1. **A BIOS install failed at GRUB.** The image held the UEFI GRUB packages, which Debian's GRUB step purges. The image now holds no firmware-specific GRUB package; they come from the pool.
 2. **No microcode and no firmware packages.** Debian's firmware step died copying a loose file onto a link the image already had. A part run after the copy clears the way (`debian-hooks.sh copied`).
 3. **The initramfs was built twice.** The switch that prevents it hung on a step that does not run with the image. `copied` now sets it.
 4. **No language packages.** Debian's `pkgsel` declares itself not installable once `live-installer` is used, so `tasksel` never ran. `debian-hooks.sh late` now runs `tasksel --new-install` the way `pkgsel` calls it, with the disc unmounted around it as Debian's `apt-install` does.
 5. **`/etc/default/locale` is missing during the install.** `live-installer` deletes it from the copy and systemd only puts it back at first start. Tare's scripts read the language from it, so the language packs and the chosen country's formats were skipped. The formats part also affects an English install outside the USA. `copied` now puts the link back.
+6. **No firmware packages on a real computer** (found on 2027-01-01, by the owner's install from a USB stick: the laptop did not start). The fix of defect 2 lets Debian's firmware step find the packages, but the part that installs them is one that `pkgsel` runs, and `pkgsel` does not run: the same cause as defect 4. Only the microcode arrived, by another way, and it was all that QEMU could show. `debian-hooks.sh late` now installs what the installer found, from testing's firmware packages, which the pool now has, and runs Debian's own part for the rest. The install test has the installer find one firmware package, so that QEMU tries this path. Fixed, covered by the unit tests, and proven in QEMU on the stick's image with four firmware packages added to its pool by hand (the findings file has the two runs); not yet proven by a real build or on the laptop.
 
-Two of these came from Debian's installer skipping or undoing something because the system was copied. Expect more of the kind in configurations that were not tested.
+Three of these came from Debian's installer skipping or undoing something because the system was copied. Expect more of the kind in configurations that were not tested.
 
 ## What is proven and what is not
 
@@ -101,7 +102,8 @@ Not proven:
 
 - A Portuguese install of build 5. Two earlier attempts stopped at apt's "insert the disc" question. The first was a real defect, since fixed. The second was caused by the test's own mount over `/cdrom/tare/packages` (with `FILES=tree`), also since fixed. No run has yet shown the Portuguese packages installed.
 - UEFI, Secure Boot and the network card on build 5.
-- Anything on a real computer: a USB stick, Wi-Fi, a laptop, low memory.
+- Anything on a real computer: a USB stick, Wi-Fi, a laptop, low memory. The one install on a laptop, of the image from `4a2e438`, did not start afterwards (defect 6).
+- A built image with testing's firmware in its pool: none was built. The hooks were proven in QEMU on an image changed by hand, not the build, and nothing on the laptop.
 - Any language other than English, and disks with LVM, encryption, RAID, Btrfs or XFS.
 - A `dpkg --verify` list of an install the old way, to compare with.
 

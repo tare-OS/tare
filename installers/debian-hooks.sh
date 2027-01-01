@@ -16,10 +16,12 @@
 #             the link to the system's locale, which that copy leaves out, and no initramfs built again until
 #             "initramfs", as "packages", which the installer then does not run
 #   packages  before the installer installs the software (a pre-pkgsel.d hook): GNOME without the apps Tare
-#             leaves out, and no initramfs built again until "initramfs"
+#             leaves out, no initramfs built again until "initramfs", and the firmware that the installer found the
+#             computer to need, from the image's pool where that has it
 #   late      at the end (preseed/late_command): debian-late.sh in the new system, with Tare's own packages for
 #             it to install, and "Setting up the desktop..." and then each step of the setup under the installer's
 #             progress bar. Before it, in a system copied from the image, Debian's tasksel for the language's packages
+#             and the computer's firmware, which the installer's software step installs and that system has none of
 #   sources   after that, once the installer has changed the new system's sources.list for the last time (a
 #             finish-install.d part): that file goes, with Debian's sources in debian.sources, in apt's
 #             current format, where debian-late.sh wrote them
@@ -82,6 +84,11 @@ tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-sett
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
+# The firmware that the installer found the computer to need (its hw-detect, by the devices' names and by what the
+# kernel asked for and did not get): each package as a file, from the installer's own disc, which has Debian stable's.
+# And the part of its software step that installs those files in the new system.
+firmware_cache=/var/cache/firmware
+firmware_part=/usr/lib/pre-pkgsel.d/50install-firmware
 # The installer's network step is the netcfg package, on the disc and not yet in the installer as it starts; its
 # script runs "netcfg", which the shell finds in /sbin before /bin, where the package puts it. Ours goes to
 # /sbin, runs "connect" below and then the installer's own. Where the shell does not look there first, the
@@ -284,6 +291,58 @@ hold_initramfs() {
 	fi
 }
 
+# The firmware the computer needs, from the image's pool: that has Debian testing's packages of the names the installer
+# found, a year and more of devices ahead of the files on the installer's own disc, and apt installs them, with what
+# they depend on and nothing they only recommend, as the installer's own part installs a file. A file whose package is
+# installed leaves the installer's folder, and so does one of a package that the new system has already, which that
+# older file would go over. The others stay for the installer's part: what the pool does not have, and all of it where
+# apt fails or the disc is Debian's own image, with no pool.
+firmware_from_pool() {
+	[ -e "$pool" ] || return 0
+	names=
+	for file in "$firmware_cache"/*.deb; do
+		[ -f "$file" ] || continue
+		name=${file##*/}
+		name=${name%%_*}
+		if [ -e "/target/var/lib/dpkg/info/$name.list" ]; then
+			rm -f "$file"
+			log "The new system has $name: the installer's older file of it is not installed over it"
+		elif awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$pool"; then
+			names="$names $name"
+		fi
+	done
+	names=${names# }
+	[ -n "$names" ] || return 0
+	# shellcheck disable=SC2086 # one word per package
+	if apt-install --no-recommends $names; then
+		for name in $names; do
+			rm -f "$firmware_cache/${name}_"*.deb
+		done
+		log "Firmware from the image's packages: $names"
+	else
+		log "Firmware could not be installed from the image's packages: the installer's own files are installed in their place ($names)"
+	fi
+}
+
+# The installer's own firmware part, for the files that are left. Its software step runs that part, and where the
+# system was copied from the image that step does not run: the part is run here, as it is, the way that step runs it.
+# With no file left it is not run. The install goes on whatever it ends with.
+firmware_from_installer() {
+	left=
+	for file in "$firmware_cache"/*.deb; do
+		[ -f "$file" ] || continue
+		name=${file##*/}
+		left="$left ${name%%_*}"
+	done
+	[ -n "$left" ] || return 0
+	if [ ! -x "$firmware_part" ]; then
+		log "The installer has no firmware step: firmware that the computer needs may be missing (${left# })"
+		return 0
+	fi
+	log-output -t tare "$firmware_part" ||
+		log "The installer's firmware step ended with an error: firmware that the computer needs may be missing"
+}
+
 # live-installer takes /etc/default/locale out of the system it copied. In Debian that is a link, which the locales
 # package makes and systemd makes again at each start, to the file where the installer writes the language chosen.
 # Without it the setup, which runs before the first start, would find no language and no formats to set.
@@ -320,6 +379,7 @@ packages() {
 		log 'No package list: all of GNOME is installed, and the apps left out are removed at the end'
 	fi
 	hold_initramfs
+	firmware_from_pool
 }
 
 # The text under the progress bar of the installer's last stage: "Setting up the desktop", and after it the
@@ -414,6 +474,8 @@ late() {
 	# before all that reads the disc, below.
 	if [ -e "$install_conf" ]; then
 		language_packages
+		firmware_from_pool
+		firmware_from_installer
 	fi
 	if ! chroot_setup; then
 		log 'Unable to prepare the new system: debian-late.sh did not run'

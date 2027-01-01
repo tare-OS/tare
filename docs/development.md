@@ -237,6 +237,7 @@ The test asks the new system whether it is Tare's:
 - The dock, the top bar, Tiling Assistant and Coverflow Alt-Tab: the four extensions that are switched on, each with its settings schema compiled, the last two as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher, the theme service and the icon service.
 - The computer's apt sources: `tare-sources list` names Debian's.
+- [The computer's firmware](installer.md#the-computers-firmware): the test has the installer find one small firmware package, as it does for a computer that needs it, and the new system has to have it at the pool's version, not at the version of the installer's own file. A virtual machine needs no firmware, so without this nothing would try that path. The test takes the package with the fewest files that both the installer's `/firmware` folder and the pool have, at two versions where it can, and never the microcode, which the installer installs by another way. An image with no firmware in its pool is not asked.
 - The country's formats: dates in the way of Portugal on a system in English. With `TEST_LANGUAGE=pt` the language's own locale has them, and the test does not ask.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.

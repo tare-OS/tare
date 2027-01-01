@@ -704,6 +704,30 @@ stage "Downloading the packages of every language, about 0.5 GB"
 # shellcheck disable=SC2086 # one word per task
 fetch_set "${system_packages[@]}" $languages "?and(?name(^firefox-l10n-),?version(^$firefox_version\$))"
 fetch_set "${bios_packages[@]}"
+# The firmware. The installer finds what a computer needs among the packages of its own disc, by the devices' names
+# and by what the kernel asked for, and those packages are Debian stable's, as old as the installer. An install takes
+# testing's of the same names from the pool (debian-hooks.sh), with more devices' files in them, and only those of the
+# computer: the system image has none. The names are the ones in the installer's list of its firmware, which has a line
+# for each file: the file, its package's file and the component. One that testing does not have is left to the
+# installer's own file, and so are all of them where the installer has no such list.
+firmware=()
+xorriso -osirrox on -indev "$netinst" -extract /firmware/Contents-firmware "$work/Contents-firmware" 2>"$work/xorriso.log" || true
+if [[ -s $work/Contents-firmware ]]; then
+	while read -r package; do
+		candidate=$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | sed -n 's/^ *Candidate: //p')
+		if [[ -n $candidate && $candidate != '(none)' ]]; then
+			firmware+=("$package")
+		else
+			printf "build-debian-iso: Debian testing has no %s: an install takes the installer's own file of it\n" "$package" >&2
+		fi
+	done < <(awk '{sub(/_.*/, "", $2); print $2}' "$work/Contents-firmware" | LC_ALL=C sort -u)
+else
+	printf 'build-debian-iso: %s has no list of its firmware (/firmware/Contents-firmware): the pool gets none\n' "$netinst" >&2
+fi
+if ((${#firmware[@]})); then
+	stage 'Downloading the firmware that the installer knows, about 0.3 GB'
+	fetch_set "${firmware[@]}"
+fi
 # gnome and gnome-core alone, without what they ask for: debian-late.sh reads its list of GNOME's packages from
 # them, and the install pins the two out. Without them in the index, the GNOME task installs no GNOME. The pin
 # that kept them out of the sets above goes first.
@@ -878,7 +902,7 @@ trim_pool() {
 	mv "$work/Packages" "$index/binary-amd64/Packages"
 	gzip -9nc "$index/binary-amd64/Packages" >"$index/binary-amd64/Packages.gz"
 	describe_pool
-	for package in "${always_in_pool[@]}"; do
+	for package in "${always_in_pool[@]}" "${firmware[@]}"; do
 		grep -q "^$package " "$disc/tare/pool" || absent+=("$package")
 	done
 	((${#absent[@]} == 0)) || {

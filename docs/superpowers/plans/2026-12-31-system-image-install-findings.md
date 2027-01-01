@@ -169,3 +169,69 @@ work that the image has done already.
 Cost if wrong: an English install pays tasksel's run with nothing to install (to be measured in the proof run), and
 tasksel's own AutomaticRemove=true may remove a package that the image has and an install the old way keeps: the
 parity diff of the package lists (image against classic) is the check.
+
+---
+
+## Finding of the owner's install from a USB stick (a laptop, UEFI, Secure Boot on)
+
+The image on the stick was one with the system inside, from `4a2e438`. The install ran to its end and the laptop did
+not start afterwards. Its disk was formatted again before anyone read the logs, so the cause below is from the
+installer's scripts and from a second install of the same image in QEMU, not from the laptop's own log.
+
+The laptop (HP Laptop 15s-eq2xxx, AMD graphics, `amdgpu`) needs three firmware packages and the microcode: Debian's
+own installer, run on it afterwards, installed firmware-amd-graphics, firmware-realtek, firmware-sof-signed and
+amd64-microcode. Without the first, `amdgpu` has nothing to load and the screen most likely stays dark.
+
+### Cause: the firmware packages are found and never installed
+
+The fix of the earlier firmware finding lets 50install-firmware (post-base-installer.d) run to its end. That part
+only finds: it copies the packages the computer needs from /cdrom/firmware to /var/cache/firmware. What installs them
+is another part of the same component, /usr/lib/pre-pkgsel.d/50install-firmware (`in-target dpkg --no-triggers -i` of
+every file there). A pre-pkgsel.d part is run by pkgsel, and pkgsel declares itself not installable once
+live-installer is used (its `isinstallable` ends with 1 when live-installer/enable is true): the same cause as the
+language's packages. So nothing installs them. The microcode arrives all the same, by another way: finish-install's
+08hw-detect installs it with apt-install.
+
+The earlier finding was proven in QEMU by the microcode alone, and a virtual machine needs no firmware package. The
+same image installed again in QEMU with Secure Boot on passes every check and starts to its login screen: the fault
+shows only on a computer that needs firmware.
+
+A second thing came out of the same look: the packages in /cdrom/firmware are the stable release's (36 packages,
+dated 20250410), while the kernel is testing's. They lack files that testing's drivers ask for (of the 769 files that
+this kernel's amdgpu names, they have 627, and testing's have 687). An install the old way has always installed
+those older packages.
+
+### Ruling (the owner's: "firmware from testing's pool")
+Debian's installer keeps finding; what it found is installed from testing's packages.
+1. build-debian-iso.sh puts testing's package of every name in /firmware/Contents-firmware in the image's pool, for
+   either kind of image. A name that testing does not have is said, and an install takes the installer's file. The
+   system image may not have any of them: the build stops where the pool lacks one.
+2. debian-hooks.sh, `firmware_from_pool`: for each file in /var/cache/firmware whose package the pool has, one
+   `apt-install --no-recommends` of all of them, and the installer's files of those are removed. A package the new
+   system already has loses its file too. When apt fails, the files stay. Run from `packages` in an install the old
+   way (pkgsel then installs what is left, as before) and from `late` once the system is copied.
+3. debian-hooks.sh, `firmware_from_installer`, from `late` once the system is copied: runs
+   /usr/lib/pre-pkgsel.d/50install-firmware itself for the files that are left. Debian's part is run as it is, not
+   copied or changed.
+4. install-test.sh has the installer "find" one small firmware package before that step, and asks the new system for
+   it at the pool's version: a virtual machine would otherwise never try this path.
+Cost: some 270 MiB more on either image, and on a computer that needs firmware one more run of apt in the install.
+What it touches of Debian's installer: nothing is edited or replaced; one of its parts is run by our step where pkgsel
+would have run it.
+
+### Proof so far (QEMU, Secure Boot, 2027-01-01)
+No image was built: the computer at hand was not set up for a build. The stick's image was given four of testing's
+firmware packages in its pool by hand (firmware-amd-graphics, firmware-realtek, firmware-ath9k-htc,
+firmware-carl9170, with the index, the Release file and /tare/pool written anew) and installed with this tree's
+debian-hooks.sh and install-test.sh.
+1. The test as it is: the installer "finds" firmware-carl9170 (its own file is 1.9.9-450), and the new system has
+   1.9.9-690, the pool's. The installer's log: `tare: Firmware from the image's packages: firmware-carl9170`.
+2. The laptop's case, by a change to the test for that run only: firmware-amd-graphics, firmware-realtek and
+   firmware-sof-signed "found" too. The first two came from the pool (20261124-1, not the installer's 20250410-2) in
+   one run of apt with firmware-carl9170; firmware-sof-signed, which that pool did not have, came from the installer's
+   own file (2025.01-1) through Debian's part. amd64-microcode came as before, and the initramfs was built once.
+Both systems start to their login screen with Secure Boot on. Both runs end with two checks failed that are the old
+image's and not this change's: it has ten of Tare's packages, not eleven, and its debian-late.sh is the older one.
+
+Not proven: a real build with all the firmware in its pool (the download, the pool's size, the build's guard), an
+install the old way with firmware found, and the laptop itself.

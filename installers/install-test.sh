@@ -31,6 +31,14 @@
 # country's (English in Portugal), and no word of a package's script that a part of it failed, in the installer's log or
 # in apt's, nor of the installer's that a part of its /usr/lib/post-base-installer.d did, as the one that finds the
 # computer's firmware. Whatever is not so is named together, each with what was found in its place.
+# A virtual machine needs no firmware, so the test gives the installer one package to have found, as it finds them for
+# a computer that needs one: before the step of debian-hooks.sh that installs firmware (packages, or late with the
+# system on the image) it copies one of the disc's own firmware files to /var/cache/firmware, where the installer keeps
+# what it found. The new system then has to have that package at the version of the image's pool, which is testing's,
+# and not at the version of the installer's file. The package is the one with the fewest files that both the
+# installer's list (/firmware/Contents-firmware) and the pool's (/tare/pool) have, one whose two versions differ where
+# there is one, and never the microcode, which the installer installs by another way. An image with no such package,
+# as one built before the pool had firmware, is not asked.
 # An image with the system on it as one file (/live/filesystem.squashfs) has more to answer for: the installer's log
 # has to say that it copied that file, with no word of a base system made from packages, and that it built the
 # initramfs exactly once, and the new system has to have an ID, a name and a certificate with its key of its own, and no
@@ -163,6 +171,33 @@ if [[ $(xorriso -indev "$iso" -find /live/filesystem.squashfs 2>/dev/null || tru
 	has_system=1
 	say 'the image has the system on it, as one file'
 fi
+# The firmware a computer needs. The installer finds it among the packages of its own disc, which are Debian stable's,
+# and keeps each one it found as that file; debian-hooks.sh then installs testing's package of the name from the
+# image's pool. QEMU's machine needs none, so the test plays the find, with one package that the installer's disc and
+# the pool both have: the one with the fewest files, and in another version in the pool where there is one, so that
+# the new system shows which of the two it got. The test's script in the installer puts the installer's file of it
+# where the installer keeps what it finds (steps_script), and the new system has to have the pool's version. An image
+# with none of the installer's firmware in its pool has none to try. A processor's microcode is not such a package: the
+# installer's last stage installs that itself, from the pool, whatever the hooks do.
+firmware_file='' firmware_name='' firmware_version=''
+xorriso -osirrox on -indev "$iso" -extract /tare/pool "$work/pool" >/dev/null 2>&1 || true
+xorriso -osirrox on -indev "$iso" -extract /firmware/Contents-firmware "$work/Contents-firmware" >/dev/null 2>&1 || true
+if [[ -s $work/pool && -s $work/Contents-firmware ]]; then
+	# The pool's list is a name and a version a line; the installer's has a line for each file of its firmware, with
+	# the file of the package it is in. A package's file is NAME_VERSION_ARCHITECTURE.deb.
+	read -r firmware_file firmware_name firmware_version < <(awk '
+		!installer { version[$1] = $2; next }
+		{ files[$2]++ }
+		END {
+			for (file in files) {
+				name = own = file
+				sub(/_.*/, "", name)
+				sub(/^[^_]*_/, "", own)
+				sub(/_[^_]*$/, "", own)
+				if (name in version && name !~ /-microcode$/) print (own == version[name]), files[file], file, name, version[name]
+			}
+		}' "$work/pool" installer=1 "$work/Contents-firmware" | LC_ALL=C sort -k1,1n -k2,2n -k3,3 | sed -n '1s/^[^ ]* [^ ]* //p') || true
+fi
 
 # OVMF's firmware, as Debian and Ubuntu name its files, and as Fedora does. With Secure Boot it is the code
 # that has it, and the settings that start with Microsoft's keys and Secure Boot on. Files that are named and are
@@ -220,6 +255,10 @@ prepare() {
 	cp "$work/image/tare/debian-hooks.sh" "$work/add/install-test/debian-hooks.sh"
 	steps_script >"$work/add/tare/debian-hooks.sh"
 	echo "$save" >"$work/add/install-test/pause"
+	if [[ -n $firmware_file ]]; then
+		echo "$firmware_file" >"$work/add/install-test/firmware"
+		added+=(install-test/firmware)
+	fi
 	# The installer reads every file of this folder as it starts: the one that puts its log on the serial port.
 	startup=$(grep -Ex '(usr/)?lib/debian-installer-startup\.d' <<<"$listing" | head -n 1)
 	[[ -n $startup ]] || fail "The installer of $iso no longer has /lib/debian-installer-startup.d."
@@ -340,6 +379,19 @@ if [ -n "$step" ] && [ "$step" = "$(cat /install-test/pause 2>/dev/null)" ]; the
 	say "waiting before $step"
 	until take_files; do sleep 1; done
 	say "going on with $step"
+fi
+# The firmware that the test has the installer find (/install-test/firmware names the file of its disc): where the
+# installer keeps what it finds, before the first of the two steps that install from there, and once.
+if [ "$step" = packages ] || [ "$step" = late ]; then
+	if [ -s /install-test/firmware ] && [ ! -e /install-test/firmware-found ]; then
+		: >/install-test/firmware-found
+		mkdir -p /var/cache/firmware
+		if cp "/cdrom/firmware/$(cat /install-test/firmware)" /var/cache/firmware/ 2>/dev/null; then
+			say "firmware found: $(cat /install-test/firmware)"
+		else
+			say "no firmware to find: $(cat /install-test/firmware)"
+		fi
+	fi
 fi
 say "$step"
 code=0
@@ -528,6 +580,12 @@ follow() {
 			;;
 		"install-test: no place for the tree's packages")
 			stop install "the installer could not put the tree's packages in the place of the image's, after $(clock): $iso has no /tare/packages, or nothing could be mounted over it. Its log is $log."
+			;;
+		"install-test: firmware found: "*)
+			say "the installer has ${line##* } as firmware that the computer needs, after $(clock)"
+			;;
+		"install-test: no firmware to find: "*)
+			stop install "the installer's disc has no /firmware/${line##* }, which its list of firmware names, after $(clock): the new system could not show where it takes a computer's firmware from. Its log is $log."
 			;;
 		"install-test: "*" ended "*)
 			read -r _ step _ code <<<"$line"
@@ -805,6 +863,12 @@ installed_checks() {
 	check "the initramfs's switch" \
 		'grep -Fqx update_initramfs=yes /etc/initramfs-tools/update-initramfs.conf && [ -z "$(dpkg --verify initramfs-tools)" ]' \
 		"grep '^update_initramfs' /etc/initramfs-tools/update-initramfs.conf; dpkg --verify initramfs-tools"
+	# The firmware that the installer was given to find (firmware_name, above): the pool's, and not the installer's own
+	# older file of it.
+	# shellcheck disable=SC2016 # dpkg-query's own field
+	[[ -z $firmware_name ]] || check "the computer's firmware, from the image's packages" \
+		'[ "$(dpkg-query -W -f='\''${Version}'\'' '"$firmware_name"' 2>/dev/null)" = '\'"$firmware_version"\'' ]' \
+		"dpkg-query -W $firmware_name"
 	# shellcheck disable=SC2016
 	check 'the package tare-desktop-settings' \
 		'[ "$(dpkg-query -W -f='\''${Status}'\'' tare-desktop-settings)" = '\''install ok installed'\'' ]' \
