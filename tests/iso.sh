@@ -2782,6 +2782,17 @@ chroot)
 		sed 's/^/pin: /' "$folder/etc/apt/preferences.d/tare-disc.pref" >>"$MOCK_LOG"
 		cmp "$folder/tmp/tare-install.sh" "$MOCK_HERE/install.sh" || exit 1
 		mkdir -p "$folder/var/log/tare"
+		if [[ $* == *' APT_CONFIG=/tmp/tare-apt.conf '* ]]; then
+			# An install that stands still for a while, as apt's settings have it seen, and then a step without one.
+			grep -Fqx 'APT::Status-Fd "3";' "$folder/tmp/tare-apt.conf" || exit 1
+			printf ' [ INFO ] %s\n' '1/5 System packages' 'Installing curl...' >"$folder/var/log/tare/system.log"
+			touch "$folder/tmp/installing"
+			echo 'pmstatus:curl:28.5714:Unpacking curl (amd64)' >&3
+			sleep 1.2
+			rm "$folder/tmp/installing"
+			printf ' [ INFO ] %s\n' '4/5 Tare Store' >>"$folder/var/log/tare/system.log"
+			sleep 1.2
+		fi
 		echo "${MOCK_LATE:-the setup is done}" >"$folder/var/log/tare/system.log"
 		# The real one takes itself away too. Here it stays, to see that the build does not count on it.
 		rm "$folder/etc/apt/preferences.d/tare-disc.pref"
@@ -2890,13 +2901,17 @@ EOF
 	[[ $(stat -c %a "$root/disc/tare/downloads/index.txt") == 600 && $(stat -c %a "$root/disc") == 700 ]]
 	# A log gets neither the progress bars nor what tar2sqfs says of each file, and apt is not asked how far it is.
 	if grep -E 'Installing:|Packing|Data bytes|%|'$'\033' "$root/err"; then return 1; fi
-	if grep -F 'Status-Fd' "$MOCK_LOG"; then return 1; fi
+	if grep -E 'Status-Fd|APT_CONFIG=' "$MOCK_LOG"; then return 1; fi
 	# On a terminal each of apt's five installs has a bar, which is taken away at its end. The one for the packing goes up
 	# to 100%, never back, and is taken away too.
 	output=$(script -qec "$(printf '%q ' "${build[@]}")" /dev/null </dev/null)
 	if grep_all -E 'Packing [.]|Data bytes' <<<"$output"; then return 1; fi
 	[[ $(grep -o 'Installing:  42% \[=* *\] Unpacking zstd' <<<"$output" | wc -l) == 5 ]]
 	[[ $output == *'Installing:  95% ['*$'\r\033[K'*'Installing GNOME'* && $output != *'Installing:  77%'* ]]
+	# So have the installs of the setup. The step's name is there only once apt is done, and is drawn once.
+	[[ $output == *'Setting up the desktop'*'Installing:  28% ['*'] Unpacking curl'*'Setting up: 4/5 Tare Store'*$'\r\033[K'*'Packing: '* ]]
+	[[ $(grep -o 'Setting up: [0-9]' <<<"$output") == 'Setting up: 4' ]]
+	if grep -E '^tmp: ./(tare-apt.conf|installing)$' "$MOCK_LOG"; then return 1; fi
 	grep -o 'Packing: *[0-9]*%' <<<"$output" | tr -dc '0-9\n' >"$root/percents"
 	sort -nuc "$root/percents"
 	[[ $(wc -l <"$root/percents") -gt 5 && $(tail -n 1 "$root/percents") == 100 ]]
@@ -2923,6 +2938,9 @@ EOF
 	output=$(script -qec "$(printf '%q ' env "${build[@]:1:$((${#build[@]} - 6))}" MOCK_APT=task-gnome-desktop "${build[@]: -5}")" \
 		/dev/null </dev/null) && return 1
 	[[ $output == *'E: no task-gnome-desktop'*'apt could not install'* ]]
+	output=$(script -qec "$(printf '%q ' env "${build[@]:1:$((${#build[@]} - 6))}" MOCK_LATE='FAILED Not finished: Firefox' \
+		"${build[@]: -5}")" /dev/null </dev/null) && return 1
+	[[ $output == *'FAILED Not finished: Firefox'*'The setup of the desktop ended with an error'* ]]
 	refused MOCK_PACK='ERROR: disk full' 'The system could not be made, or not be packed'
 	[[ $output == *'ERROR: disk full'* ]]
 	for extra in grub-pc amd64-microcode grub-efi-amd64-bin grub-efi-amd64-signed grub-efi-amd64-unsigned grub-pc-bin \

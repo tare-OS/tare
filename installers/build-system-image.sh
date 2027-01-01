@@ -98,17 +98,27 @@ prepare() {
 	unset LANGUAGE TMPDIR DEBCONF_NONINTERACTIVE_SEEN
 }
 
-# show_installing: a progress bar from apt's status lines (pmstatus:PACKAGE:PERCENT:TEXT), with what apt does beside it,
-# cut to the width of the terminal: a line that wraps could not be drawn over.
+# show_installing [LOG]: a progress bar from apt's status lines (pmstatus:PACKAGE:PERCENT:TEXT), with what apt does beside it,
+# cut to the width of the terminal: a line that wraps could not be drawn over. With the LOG of install.sh, the name of
+# its newest step is there instead while apt installs nothing, which the file /tmp/installing tells (set_up).
 show_installing() {
-	local line bar columns='' width=40
+	local line bar shown='' columns='' width=40
 	read -r _ columns < <(stty size <&2 2>/dev/null) || true
 	((columns > 0)) || columns=80
 	((columns >= 100)) || width=20
-	while IFS= read -r line; do
-		[[ $line =~ ^pmstatus:[^:]*:([0-9]+)[.0-9]*:(.*)$ ]] || continue
-		printf -v bar '%*s' "$((BASH_REMATCH[1] * width / 100))" ''
-		printf -v line '         Installing: %3d%% [%-*s] %s' "${BASH_REMATCH[1]}" "$width" "${bar// /=}" "${BASH_REMATCH[2]}"
+	while true; do
+		if IFS= read -r -t 0.5 line; then
+			[[ $line =~ ^pmstatus:[^:]*:([0-9]+)[.0-9]*:(.*)$ ]] || continue
+			printf -v bar '%*s' "$((BASH_REMATCH[1] * width / 100))" ''
+			printf -v line '         Installing: %3d%% [%-*s] %s' "${BASH_REMATCH[1]}" "$width" "${bar// /=}" "${BASH_REMATCH[2]}"
+		else
+			# More than 128 is half a second without a line, and anything else the end.
+			(($? > 128)) || break
+			[[ -n ${1-} && ! -e $root/tmp/installing ]] || continue
+			line=$(sed -n 's/^ \[ INFO \] \([0-9]*\/[0-9]* .*\)$/         Setting up: \1/p' "$1" 2>/dev/null | tail -n 1) || true
+		fi
+		[[ $line != "$shown" ]] || continue
+		shown=$line
 		printf '\r\033[K%s\r' "${line:0:columns-1}" >&2
 	done
 	printf '\r\033[K' >&2
@@ -131,8 +141,8 @@ install_packages() {
 
 # Everything that is installed, and the setup.
 set_up() {
-	local gnome found
-	local -a list
+	local gnome found code=0
+	local -a list late
 	# A package's script may write the computer's name down, as ssl-cert's does. It is not to be this one's: the
 	# namespace has a name of its own.
 	hostname localhost || fail 'The new system could not be given a neutral host name.'
@@ -171,7 +181,17 @@ set_up() {
 	cp "$work"/disc/tare/apt/archives/*.deb "$root/var/cache/apt/archives/"
 	printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990' >"$root/etc/apt/preferences.d/tare-disc.pref"
 	# Without a network, whatever the building computer has: the setup then takes from the disc what it takes there.
-	if ! unshare --net chroot "$root" env DEBIAN_FRONTEND=noninteractive sh /tmp/debian-late.sh >"$root/tmp/late.log" 2>&1; then
+	late=(unshare --net chroot "$root" env DEBIAN_FRONTEND=noninteractive)
+	if [[ -t 2 ]]; then
+		# For the progress bar, every apt in there says how far it is, and has a file there while it installs.
+		printf '%s\n' 'APT::Status-Fd "3";' 'DPkg::Pre-Invoke { "touch /tmp/installing"; };' \
+			'DPkg::Post-Invoke { "rm -f /tmp/installing"; };' >"$root/tmp/tare-apt.conf"
+		"${late[@]}" APT_CONFIG=/tmp/tare-apt.conf sh /tmp/debian-late.sh 3>&1 >"$root/tmp/late.log" 2>&1 |
+			show_installing "$root/var/log/tare/system.log" || code=$?
+	else
+		"${late[@]}" sh /tmp/debian-late.sh >"$root/tmp/late.log" 2>&1 || code=$?
+	fi
+	if ((code)); then
 		tail -n 5 "$root/tmp/late.log" >&2
 		tail -n 20 "$root/var/log/tare/system.log" >&2 || true
 		fail 'The setup of the desktop ended with an error: its last lines are above.'
@@ -198,7 +218,7 @@ clean() {
 	find "$root/etc/ssl/certs" -type l -lname '*ssl-cert-snakeoil.pem' -delete
 	# Of /tmp only what is this build's: mmdebstrap has its settings for apt there, needs them once more after this, and
 	# then empties the folder itself.
-	rm -rf "$root"/tmp/{apt.log,late.log,packages,debian-late.sh,tare-install.sh,tare-packages,tare-downloads}
+	rm -rf "$root"/tmp/{apt.log,late.log,packages,debian-late.sh,tare-install.sh,tare-packages,tare-downloads,tare-apt.conf,installing}
 	find "$root/var/tmp" -mindepth 1 -delete
 	: >"$root/etc/machine-id"
 	# The mark of a system that comes from the image and is not finished: no run of apt during the install reaches for
