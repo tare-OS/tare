@@ -180,6 +180,7 @@ The netinst image and the packages are kept in `dist/cache` for the next build. 
 | | |
 |---|---|
 | `make iso-system` | Also puts [the system on the image as one file](installer.md#the-system-as-one-file) |
+| `make iso-untested`, `make iso-system-untested` | Build the same two images without `make test` first. For a computer where the tests do not pass, such as Debian stable: they ask for the debhelper of Debian testing. `make check` still runs, and the Check workflow runs the tests |
 | `make iso CACHE=` | Downloads everything again |
 | `TARE_NETINST=FILE make iso` | Uses a netinst image you already have. It must still match Debian's signed checksums |
 | `TARE_DEBIAN_KEYRING=FILE make iso` | Uses another Debian archive keyring than the one from `debian-archive-keyring` |

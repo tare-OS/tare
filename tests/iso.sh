@@ -2773,6 +2773,17 @@ test_debian_iso_refusals() {
 		grep_all -Fx 'TARE_CACHE=dist/cache TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso'
 	make -n iso-system |
 		grep_all -Fx 'TARE_CACHE=dist/cache TARE_SYSTEM_IMAGE=1 TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso'
+	# Both run the tests first. make iso-untested and make iso-system-untested build the same images without them,
+	# for a computer where the tests do not pass: still after the lint and the packages.
+	for name in iso iso-system; do
+		make -n "$name" | grep_all -Fx 'bash test'
+		output=$(make -n "$name-untested")
+		if grep -Fx 'bash test' <<<"$output"; then return 1; fi
+		grep -q '^dist/cache/lint-tools/shellcheck -- ' <<<"$output"
+		diff -u <(make -n "$name" | grep -E '^(packages/|TARE_|cd dist )') <(grep -E '^(packages/|TARE_|cd dist )' <<<"$output")
+	done
+	make -n iso-system-untested | grep_all -F ' TARE_SYSTEM_IMAGE=1 '
+	if make -n iso-untested | grep_all -F TARE_SYSTEM_IMAGE; then return 1; fi
 	output=$(make -n iso DEBIAN_FOLDER=)
 	grep -Fqx "TARE_SOURCES=dist/cache/sources packages/build.sh '0~dev' dist/packages" <<<"$output"
 	grep -Fqx 'TARE_CACHE=dist/cache TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso' <<<"$output"

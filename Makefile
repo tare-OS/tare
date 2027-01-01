@@ -1,4 +1,4 @@
-.PHONY: help check test setup packages pins iso iso-system boot-test install-test clean
+.PHONY: help check test setup packages pins iso iso-system iso-untested iso-system-untested boot-test install-test clean
 .DEFAULT_GOAL := help
 
 # Read here, before any include, so it names this file even when MAKEFILES loads others.
@@ -21,7 +21,7 @@ ok := [  OK  ]
 endif
 
 help: ## List the targets
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf " %-12s %s\n", $$1, $$2}' $(THIS_MAKEFILE)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf " %-19s %s\n", $$1, $$2}' $(THIS_MAKEFILE)
 
 # The three tools make check runs, at the versions tests/install-lint-tools.sh names, here and in the Check workflow alike:
 # an installed one of another version says other things. They are downloaded once, and again when that script changes.
@@ -121,13 +121,25 @@ pins: ## Pin the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True
 SYSTEM_IMAGE ?=
 
 # The image gets the packages that make packages has just built, with the version TARE_VERSION.
-iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
+define build_image
 	@TARE_CACHE=$(CACHE) $(if $(SYSTEM_IMAGE),TARE_SYSTEM_IMAGE=$(SYSTEM_IMAGE) )TARE_PACKAGES=dist/packages installers/build-debian-iso.sh dist/tare-amd64.iso
 	@cd dist && sha256sum tare-amd64.iso >tare-amd64.iso.sha256
 	@echo ' $(ok) dist/tare-amd64.iso: with its SHA-256 in .sha256 beside it'
+endef
 
-iso-system: SYSTEM_IMAGE := 1
+iso: check test packages ## Build the installer image for Debian testing, dist/tare-amd64.iso
+	$(build_image)
+
+iso-system iso-system-untested: SYSTEM_IMAGE := 1
 iso-system: iso ## The same, with the system on it as one file, for faster installs
+
+# The same two images without make test before them, for a computer where the tests do not pass: they ask for the
+# debhelper of Debian testing, which Debian stable does not have. The Check workflow runs them on Debian testing. The
+# lint still runs, and the packages are built in a folder of Debian testing there (DEBIAN_FOLDER, above).
+iso-untested: check packages ## make iso without make test first, for a computer where the tests do not pass, such as Debian stable
+	$(build_image)
+
+iso-system-untested: iso-untested ## make iso-system without make test first
 
 boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMWARE=bios alone; pictures in dist/boot-test
 	@installers/boot-test.sh dist/tare-amd64.iso dist/boot-test $(FIRMWARE)
