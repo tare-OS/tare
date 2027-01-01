@@ -1664,15 +1664,16 @@ test_packages_settings_files() {
 	dconf compile "$root/db" "$fs/usr/share/tare/dconf"
 	dconf compile "$root/gdm-db" "$fs/usr/share/gdm/dconf"
 	if grep -r 'favorite-apps\|icon-theme\|cursor-theme' "$fs/usr/share/tare/dconf"; then return 1; fi
-	# What they say. NumLock on and no suspend while plugged in, for every user and at the login screen; the screen not
+	# What they say. NumLock on, no suspend while plugged in and the yellow accent, for every user and at the login screen; the screen not
 	# blank by itself; the dock, the top bar, Tiling Assistant and Coverflow Alt-Tab switched on, the last with its windows in a loop; the top
-	# bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E, Super+R and the yellow accent.
+	# bar solid, in the colour of what is behind it; the window buttons, Super+D, Super+E and Super+R.
 	[[ $(tail -n +2 "$fs/usr/share/tare/dconf/10-numlock") == $'[org/gnome/desktop/peripherals/keyboard]\nnumlock-state=true' ]]
 	diff -u <(printf '%s\n' '# Your own setting wins.' '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
 		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
 		<(tail -n +2 "$fs/usr/share/tare/dconf/20-power")
 	diff -u <(printf '%s\n' '[org/gnome/desktop/peripherals/keyboard]' 'numlock-state=true' '' \
-		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'") \
+		'[org/gnome/settings-daemon/plugins/power]' "sleep-inactive-ac-type='nothing'" '' \
+		'[org/gnome/desktop/interface]' "accent-color='yellow'") \
 		<(tail -n +2 "$fs/usr/share/gdm/dconf/95-tare")
 	diff -u <(printf '%s\n' '[org/gnome/shell]' "enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', '$tiling', '$coverflow']" '' \
 		'[org/gnome/shell/extensions/coverflowalttab]' "switcher-looping-method='Carousel'" '' \

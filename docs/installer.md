@@ -54,6 +54,7 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 | NumLock | On, for every user and at the login screen. GNOME starts with it off, and still remembers the state you leave it in. Text consoles and the prompt for a disk's password keep the state the computer starts with | `/etc/dconf/db/tare.d/10-numlock`, `/usr/share/gdm/dconf/95-tare` |
 | Screen | Does not blank by itself, where GNOME's does after 5 minutes, so it does not lock by itself either. It still dims | `/etc/dconf/db/tare.d/20-power` |
 | Suspend | Not by itself while plugged in, at the login screen too. On battery, after 15 minutes | `/etc/dconf/db/tare.d/20-power` |
+| Accent | Yellow, at the login screen too, which stays yellow when you choose another for yourself | `/etc/dconf/db/tare.d/40-look`, `/usr/share/gdm/dconf/95-tare` |
 
 ### Tare's packages
 

@@ -140,7 +140,7 @@ One rule decides what goes where. A file that is the same on every computer is i
 
 **In the package**, taken out of `install.sh` and `debian-late.sh` as they are:
 
-- GNOME's defaults (`/etc/dconf/db/tare.d`): NumLock, power, the extensions' list and settings, the window buttons, Super+D, Super+E and Super+R. The login screen's, in `/usr/share/gdm/dconf/95-tare`.
+- GNOME's defaults (`/etc/dconf/db/tare.d`): NumLock, power, the extensions' list and settings, the window buttons, Super+D, Super+E and Super+R. The login screen's (NumLock, power and the yellow accent), in `/usr/share/gdm/dconf/95-tare`.
 - The shell's settings and the prompt's (today `/etc/tare/bashrc` and `/etc/tare/starship.toml`).
 - The program that makes the app catalogue's icons PNG, and the apt setting that runs it.
 - The program and the user service with which GTK 3 apps follow GNOME's style and accent colour. The service is in systemd's folder for packages, and is switched on for every user.
