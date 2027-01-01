@@ -35,6 +35,9 @@ setup_system() {
 	echo '{"version": 96}' >"$root/fs/etc/skel/$coverflow_home/metadata.json"
 	echo '{"version": 95}' >"$root/fs/home/rui/$tiling_home/metadata.json"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
+	# The file of tare-desktop-settings that keeps crash dumps off.
+	mkdir -p "$root/fs/etc/systemd/coredump.conf.d"
+	printf '%s\n' '[Coredump]' 'Storage=none' 'ProcessSizeMax=0' >"$root/fs/etc/systemd/coredump.conf.d/tare-coredump-off.conf"
 	touch "$root/fs/usr/share/applications/"{firefox-esr,org.gnome.{Nautilus,Ptyxis,Settings,Software,TextEditor}}.desktop
 	printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'daemon:x:110:110::/var/lib/daemon:/usr/sbin/nologin' \
 		'ana:x:1000:1000:Ana:/home/ana:/bin/bash' 'rui:x:1001:1001:Rui:/home/rui:/bin/bash' \
@@ -68,7 +71,7 @@ apt-cache)
 	# The tools the setup can do without: apt has each, but for the ones MOCK_GONE names, which Debian testing does
 	# not have. apt does not know those: it says nothing of them, and an install that names one stops.
 	policy:jq | policy:ripgrep | policy:shellcheck | policy:shfmt | policy:starship | policy:rustup | policy:fastfetch | \
-		policy:gnome-boxes | policy:simple-scan)
+		policy:gnome-boxes | policy:amberol | policy:simple-scan)
 		[[ " ${MOCK_GONE:-} " == *" $last "* ]] || echo '  Candidate: 1.0-1'
 		;;
 	# The two packages that are left out with Boxes: apt knows each by its name, also where it has no version of it,
@@ -221,10 +224,10 @@ test_setup() {
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	if grep -E 'FAILED|NOTICE' <<<"$output"; then return 1; fi
 
-	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
+	diff -u <(printf '%s\n' amberol ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-boxes gnome-shell-extension-manager gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		ripgrep rustup shellcheck shfmt simple-scan starship tare-store) <(LC_ALL=C sort "$root/packages")
+		ripgrep rustup shellcheck shfmt simple-scan starship systemd-coredump tare-store) <(LC_ALL=C sort "$root/packages")
 	diff -u - <(LC_ALL=C sort "$root/addresses") <<'EOF'
 https://cli.github.com/packages/githubcli-archive-keyring.gpg
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/8793F200.pub
@@ -256,6 +259,7 @@ EOF
 ./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 ./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
 ./etc/skel/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/metadata.json
+./etc/systemd/coredump.conf.d/tare-coredump-off.conf
 ./home/ana/.config/gtk-4.0/gtk.css
 ./home/ana/.local/share/gnome-shell/extensions/CoverflowAltTab@palatis.blogspot.com/metadata.json
 ./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
@@ -303,8 +307,9 @@ EOF
 	[[ $(grep -c '^apt-get .* install ' "$root/log") == 2 ]]
 	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '1s/^.* install //p') == '-y ca-certificates curl gnupg' ]]
 	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2s/^.* install //p') == "-y --allow-downgrades git gh make \
-gnome-shell-extension-manager libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome tare-store \
-flatpak libjxl-tools jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes simple-scan libreoffice-l10n-pt \
+gnome-shell-extension-manager systemd-coredump libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome \
+tare-store flatpak libjxl-tools jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes amberol simple-scan \
+libreoffice-l10n-pt \
 firefox firefox-l10n-pt-pt libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-" ]]
 	grep -q '^apt-get .* purge -y firefox-esr$' "$root/log"
 
@@ -425,7 +430,7 @@ test_setup_failures() {
 	diff -u <(printf ' [NOTICE] Debian testing does not have %s now: it is left out. Once it is back, sudo apt install %s adds it\n' \
 		starship starship simple-scan simple-scan) <(grep -F NOTICE <<<"$output")
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
-	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes, except starship' <<<"$output"
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol and systemd-coredump, except starship' <<<"$output"
 	grep -Fqx ' [  OK  ] LibreOffice Writer, Calc and Impress, and Document Scanner, except simple-scan' <<<"$output"
 	grep -Fqx shfmt "$root/packages"
 	grep -Fqx gnome-shell-extension-manager "$root/packages"
@@ -441,7 +446,7 @@ test_setup_failures() {
 	output=$(MOCK_GONE=gnome-boxes "${run[@]}" 2>&1)
 	# What adds it later is the setup, and not apt alone, which would bring the two drivers with it.
 	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] Debian testing does not have gnome-boxes now: it is left out. Once it is back, sudo bash /usr/share/tare/install.sh adds it' ]]
-	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes, except gnome-boxes' <<<"$output"
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol and systemd-coredump, except gnome-boxes' <<<"$output"
 	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
 	grep -Fqx fastfetch "$root/packages"
 	if grep -Fqx gnome-boxes "$root/packages" || grep -q 'libvirt-daemon-driver-storage' "$root/log"; then return 1; fi
@@ -453,6 +458,22 @@ test_setup_failures() {
 	[[ $(grep '^apt-get .* install ' "$root/log" | sed -n '2p') == *' gnome-boxes '*' firefox-l10n-pt-pt libvirt-daemon-driver-storage-iscsi-' ]]
 	grep -q '^libvirt-daemon-driver-storage-logical ' "$root/state"
 	if grep -q '^libvirt-daemon-driver-storage-iscsi ' "$root/state"; then return 1; fi
+	# systemd-coredump is installed only where the file that keeps it off is there, so that the setup never turns crash
+	# dumps on: without tare-desktop-settings, or for who deleted the file and then removed the package, it is left
+	# out, and the setup says so and finishes.
+	rm -r "$root"
+	setup_system "$root"
+	rm "$root/fs/etc/systemd/coredump.conf.d/tare-coredump-off.conf"
+	output=$("${run[@]}" 2>&1)
+	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] systemd-coredump is left out: /etc/systemd/coredump.conf.d/tare-coredump-off.conf, which keeps crash dumps off, is not there' ]]
+	[[ $(tail -n 1 <<<"$output") == ' [  OK  ] Tare is set up' ]]
+	grep -Fqx ' [  OK  ] git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol and systemd-coredump, except systemd-coredump' <<<"$output"
+	grep -Fqx gnome-shell-extension-manager "$root/packages"
+	if grep -Fqx systemd-coredump "$root/packages"; then return 1; fi
+	# Where it is installed already, nothing is said: the dumps are then on by someone's choice.
+	echo 'systemd-coredump 1.0-1' >>"$root/state"
+	output=$("${run[@]}" 2>&1)
+	if grep -q NOTICE <<<"$output"; then return 1; fi
 	# A driver that apt does not know by name any more, as after Debian renames it, is not named to apt: apt installs
 	# nothing of a run that names a package it does not know, with the mark too.
 	rm -r "$root"
@@ -470,13 +491,13 @@ test_setup_failures() {
 	if output=$(MOCK_NO_PACKAGE=simple-scan "${run[@]}" 2>&1); then return 1; fi
 	[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: LibreOffice' ]]
 	[[ $(grep -F NOTICE <<<"$output") == ' [NOTICE] apt could not install them in one run: each step installs its own' ]]
-	diff -u <(printf '%s\n' ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
+	diff -u <(printf '%s\n' amberol ca-certificates curl fastfetch firefox firefox-l10n-pt-pt flatpak gh git \
 		gnome-boxes gnome-shell-extension-manager gnupg jq \
 		libjxl-tools libreoffice-calc libreoffice-gnome libreoffice-impress libreoffice-l10n-pt libreoffice-writer make \
-		ripgrep rustup shellcheck shfmt starship tare-store) <(LC_ALL=C sort "$root/packages")
+		ripgrep rustup shellcheck shfmt starship systemd-coredump tare-store) <(LC_ALL=C sort "$root/packages")
 	grep -q '^apt-get .* install -y --allow-downgrades firefox$' "$root/log"
 	# The first step's own run leaves the two drivers out as the one run does.
-	grep -q '^apt-get .* install -y jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
+	grep -q '^apt-get .* install -y jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes amberol libvirt-daemon-driver-storage-logical- libvirt-daemon-driver-storage-iscsi-$' "$root/log"
 	# A part of the desktop's settings that the package's script could not make fails the last step: the script names
 	# the part, and the setup the step.
 	if output=$(MOCK_SETTINGS_FAIL=1 "${run[@]}" 2>&1); then return 1; fi

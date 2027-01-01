@@ -1,0 +1,6 @@
+# Written by Tare (tare-desktop-settings): audio files open in Amberol, the music player that Tare's setup installs.
+# GNOME would take Amberol by itself for every kind but these two, which Firefox asks for as well. Where Amberol is not
+# installed, the lines do nothing. What you choose in Files, with Open With, is yours and wins.
+[Default Applications]
+audio/flac=io.bassi.Amberol.desktop
+audio/ogg=io.bassi.Amberol.desktop

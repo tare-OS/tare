@@ -1622,12 +1622,13 @@ test_packages_theme() {
 	# Adwaita's icons, in two versions with folders of another blue, and what the settings depend on. As on a computer,
 	# the folders that stay are also another package's, which has a file of its own: one with folders alone, all of
 	# them also in the packages of one run, is taken by dpkg for replaced, and forgotten.
+	# /etc/systemd is one of those folders, systemd's own on a computer: the settings have a file below it.
 	for name in 1-blue 2-navy; do
 		mkdir -p "$root/adwaita-icon-theme_$name/usr/share/icons/Adwaita/scalable/places"
 		echo "${name#*-}" >"$root/adwaita-icon-theme_$name/usr/share/icons/Adwaita/scalable/places/folder.svg"
 		stand_in_package "$root" adwaita-icon-theme "$name"
 	done
-	mkdir -p "$root/depends_1/etc" "$root/depends_1/usr/share/icons"
+	mkdir -p "$root/depends_1/etc/systemd" "$root/depends_1/usr/share/icons"
 	echo 'its own' >"$root/depends_1/usr/share/depends"
 	stand_in_package "$root" depends 1 "Provides: $(dpkg-deb -f "$settings" Depends)"
 	dpkg_in -i "$root/depends_1.deb"
@@ -1742,18 +1743,29 @@ test_packages_settings_files() {
 		skel_files+=("$skel_extensions/${name%/*}/"{extension.js,metadata.json,schemas/{gschemas.compiled,"org.gnome.shell.extensions.${name#*/}.gschema.xml"}})
 	done
 	skel_files+=("$skel_extensions/$usb/"{LICENSE,extension.js,metadata.json})
-	plain=(etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]}")
+	plain=(etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]}"
+		etc/systemd/coredump.conf.d/tare-coredump-off.conf)
 	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-png-catalog-icons ./etc/dconf/db/tare.d/10-numlock \
 		./etc/dconf/db/tare.d/20-power ./etc/dconf/db/tare.d/30-extensions ./etc/dconf/db/tare.d/40-look \
-		./etc/default/grub.d/tare-boot.cfg ./etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]/#/./}" "./$service" \
+		./etc/default/grub.d/tare-boot.cfg ./etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]/#/./}" \
+		./etc/systemd/coredump.conf.d/tare-coredump-off.conf ./etc/xdg/gnome-mimeapps.list "./$service" \
 		./usr/libexec/tare/desktop-settings ./usr/libexec/tare/gtk3-theme-auto ./usr/libexec/tare/png-catalog-icons \
 		./usr/share/doc/tare-desktop-settings/changelog.gz ./usr/share/doc/tare-desktop-settings/copyright \
 		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings ./usr/share/tare/accent-rules.awk \
 		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
 		./usr/share/tare/dconf/40-look ./usr/share/tare/grub/grub-mkconfig_lib ./usr/share/tare/install.sh \
-		./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
-	# Two plain files in /etc, and the three extensions'; every other entry there is a link into /usr/share/tare that resolves.
+		./usr/share/tare/mimeapps.list ./usr/share/tare/starship.toml) <(package_files tare-desktop-settings)
+	# Crash dumps are off: systemd-coredump, which the setup installs, keeps and reads nothing of a crash while this file
+	# is there. It is a plain file of /etc, which stays deleted for who deletes it to have the dumps.
+	diff -u <(printf '%s\n' '[Coredump]' 'Storage=none' 'ProcessSizeMax=0') \
+		<(grep -v '^#' "$root/files/etc/systemd/coredump.conf.d/tare-coredump-off.conf")
+	# Audio files open in Amberol, the music player the setup installs, also the two kinds that Firefox asks for too:
+	# GNOME reads the list from /etc/xdg before its own, and after each user's.
+	[[ $(readlink "$root/files/etc/xdg/gnome-mimeapps.list") == /usr/share/tare/mimeapps.list ]]
+	diff -u <(printf '%s\n' '[Default Applications]' 'audio/flac=io.bassi.Amberol.desktop' 'audio/ogg=io.bassi.Amberol.desktop') \
+		<(grep -v '^#' "$root/files/usr/share/tare/mimeapps.list")
+	# Three plain files in /etc, and the three extensions'; every other entry there is a link into /usr/share/tare that resolves.
 	diff -u <(printf '%s\n' "${plain[@]}") \
 		<(cd "$fs" && find etc -type f | LC_ALL=C sort)
 	diff -u <(printf '/%s\n' "${plain[@]}") \
@@ -1844,17 +1856,20 @@ EOF
 	# The rest is of the service as the package switches it on, which cannot be seen here.
 	units_in_a_root || return 0
 	[[ $(readlink "$fs/$wanted") == "/$service" ]]
-	# A deleted tare-boot.cfg stays deleted through an update, a gtk.css for new accounts that was changed stays as it
-	# is, without a question, which nobody is there to answer, and the service stays off for who switched it off.
-	rm "${fs:?}/etc/default/grub.d/tare-boot.cfg" "${fs:?}/${wanted:?}"
+	# A deleted tare-boot.cfg stays deleted through an update, and so does the file that keeps crash dumps off, a
+	# gtk.css for new accounts that was changed stays as it is, without a question, which nobody is there to answer,
+	# and the service stays off for who switched it off.
+	rm "${fs:?}/etc/default/grub.d/tare-boot.cfg" "${fs:?}/etc/systemd/coredump.conf.d/tare-coredump-off.conf" "${fs:?}/${wanted:?}"
 	echo '/* mine */' >"$fs/etc/skel/.config/gtk-4.0/gtk.css"
 	dpkg_in --force-depends -i "$settings" </dev/null
 	[[ ! -e $fs/etc/default/grub.d/tare-boot.cfg && ! -L $fs/$wanted ]]
+	[[ ! -e $fs/etc/systemd/coredump.conf.d/tare-coredump-off.conf ]]
 	[[ $(<"$fs/etc/skel/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
 	# Installed anew, all is back; removed, the plain files stay until the package is purged.
 	dpkg_in -P tare-desktop-settings
 	dpkg_in --force-depends -i "$settings"
 	[[ -e $fs/etc/default/grub.d/tare-boot.cfg && -L $fs/$wanted ]]
+	[[ -e $fs/etc/systemd/coredump.conf.d/tare-coredump-off.conf ]]
 	cmp "$fs/etc/skel/.config/gtk-4.0/gtk.css" "$root/files/etc/skel/.config/gtk-4.0/gtk.css"
 	dpkg_in -r tare-desktop-settings
 	diff -u <(printf '%s\n' "${plain[@]}") \

@@ -10,7 +10,7 @@ It has five steps:
 
 | | |
 |---|---|
-| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, Extension Manager, to manage GNOME's extensions, and [Boxes](#boxes), for virtual machines |
+| System packages | git, the GitHub CLI, make, jq, ripgrep, ShellCheck and shfmt, for a terminal, Starship, the prompt, rustup, which installs [Rust's own release](#rust-and-docker-from-their-makers), fastfetch, which shows the system beside Tare's mark, Extension Manager, to manage GNOME's extensions, [Boxes](#boxes), for virtual machines, [Amberol](#amberol), the music player, and systemd-coredump, with [crash dumps off](#crash-dumps) |
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
@@ -18,7 +18,7 @@ It has five steps:
 
 What the first four steps install comes in one run of apt, in the first of them, once every repository is there. One run for each step took several times as long: each reads apt's lists anew and ends with its own round of what follows an install, such as the index of the manual. When apt cannot make that run, because of one package, it installs nothing of it, and each step installs its own: the step with that package then fails, and the others do not.
 
-The system works without nine of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the nine, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Two can still be missing from an image: rustup, when Debian has it nowhere, and Boxes, when the image was built while testing did not have it.
+The system works without ten of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`), Amberol (`amberol`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the ten, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Three can still be missing from an image: rustup and Amberol, each when Debian has it nowhere, and Boxes, when the image was built while testing did not have it.
 
 ## The dock, the top bar and the theme
 
@@ -52,6 +52,8 @@ An account made before Tare had them does not get them from an update of Tare. R
 | GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress switched on, the top bar's background, the window buttons, Super+D for the desktop, Super+E for the default file manager, Super+R for the default terminal, the dark style, and the yellow accent, also at the login screen |
 | Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
+| Music files | FLAC and Ogg files open in [Amberol](#amberol), as the other music files do |
+| Crash dumps | [Off](#crash-dumps): nothing of a program that crashes is kept |
 | Theme service | GTK 3 apps in GNOME's light or dark style. The icons, the folders and GTK 3 apps follow the accent you choose |
 | App catalogue | Its icons made PNG after each update of apt's lists, because GTK does not draw JPEG XL |
 
@@ -115,6 +117,63 @@ To have it back, [run the setup again](#run-it-again). `sudo apt install gnome-b
 
 A computer that was installed before Tare had Boxes gets it when you [run the setup again](#run-it-again), and not from an update.
 
+## Amberol
+
+[Amberol](https://apps.gnome.org/Amberol/) is a small music player. It is Debian's package, `amberol`. It plays the files and folders you give it, and keeps no library: open a music file in Files and it plays.
+
+Amberol's launcher names the types it plays, MP3, M4A, AAC, WAV, Opus and Vorbis among them, and GNOME opens those in it. Two it would not: FLAC (`audio/flac`) and Ogg (`audio/ogg`) open in Firefox, which names them too. So `tare-desktop-settings` has a list of defaults with those two, `/etc/xdg/gnome-mimeapps.list`, which GNOME reads before its own.
+
+A choice of your own wins: in Files, "Open With" and then "Always use for this file type". It is kept in `~/.config/mimeapps.list`.
+
+Amberol is not in the dock. To remove it:
+
+```sh
+sudo apt remove amberol
+```
+
+The two types then open in Firefox again: a default that names an app which is not installed is passed over.
+
+A computer that was installed before Tare had Amberol gets it when you [run the setup again](#run-it-again), and not from an update.
+
+## Crash dumps
+
+When a program crashes, Linux can save what it had in memory at that moment: a crash dump, or core dump. A developer reads it to find the fault. `systemd-coredump` is the program that takes the dumps, and Tare installs it switched off.
+
+While it is off, nothing of a program that crashes is kept, and nothing of it is read. The journal gets one line that says which program crashed. A dump has everything the program had in memory, which can be a password or a document, so Tare does not keep them unless you ask.
+
+What keeps it off is one file of `tare-desktop-settings`, `/etc/systemd/coredump.conf.d/tare-coredump-off.conf`, with two settings:
+
+```ini
+[Coredump]
+Storage=none
+ProcessSizeMax=0
+```
+
+To switch crash dumps on, delete the file:
+
+```sh
+sudo rm /etc/systemd/coredump.conf.d/tare-coredump-off.conf
+```
+
+It holds from the next crash on, with no restart. The file stays deleted through updates, and the setup does not put it back.
+
+With crash dumps on:
+
+- **Each dump is a file** in `/var/lib/systemd/coredump`, compressed. The user whose program it was can read it, and so can root.
+- **The journal gets a stack trace** of each crash.
+- **`coredumpctl` lists them**, and `coredumpctl info` shows one. `coredumpctl debug` opens one in `gdb`, which is not installed: `sudo apt install gdb`.
+- **They take at most a tenth of the disk**, and never more than 4 GiB. systemd deletes each after two weeks.
+
+To switch them off again, write the file back:
+
+```sh
+printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' | sudo tee /etc/systemd/coredump.conf.d/tare-coredump-off.conf
+```
+
+The dumps already kept stay until systemd deletes them. To delete them now: `sudo rm -f /var/lib/systemd/coredump/*`.
+
+The setup installs `systemd-coredump` only while that file is there, so it never switches crash dumps on. A computer that was installed before Tare had this gets the file from an update, and the program when you [run the setup again](#run-it-again).
+
 ## CUDA and NVIDIA's driver
 
 Debian testing has no CUDA toolkit and only an old NVIDIA driver, in a section Tare does not turn on. So the setup adds NVIDIA's own apt repository as a source, on x86-64, and installs nothing from it:
@@ -148,6 +207,8 @@ Settings and files are made once, for every account. The package's own files are
 | Icon service | `/usr/lib/systemd/user`, enabled for every user and not for the login screen. It writes icons in each user's `~/.local/share/icons`. [The icon service](icon-service.md) says which, and how to turn it off | Its package |
 | Shell and prompt | `/usr/share/tare/bashrc`, which every interactive Bash reads through one line in `/etc/bash.bashrc`, with Starship's settings beside it. Your `~/.bashrc` is read after it and wins: Debian's own sets a shorter history | The package. Its script adds the line |
 | GRUB | `/etc/default/grub.d/tare-boot.cfg`. To see GRUB's menu at every start, delete the file and run `sudo update-grub`. That also brings back GRUB's lines "Loading Linux ..." and "Loading initial ramdisk ...", which the file has GRUB leave out of a normal start, with `/usr/share/tare/grub/grub-mkconfig_lib`. The advanced options always show them | The package |
+| Music files | `/etc/xdg/gnome-mimeapps.list`, a link to `/usr/share/tare/mimeapps.list`: the apps that open FLAC and Ogg files, which GNOME reads before its own list and after your `~/.config/mimeapps.list` | The package |
+| Crash dumps | `/etc/systemd/coredump.conf.d/tare-coredump-off.conf`, which keeps them off. To have them, [delete the file](#crash-dumps) | The package |
 
 The setup writes four things to home folders: `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there, and [Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress](#tiling-assistant-coverflow-alt-tab-and-true-usb-write-progress). New accounts get them from `/etc/skel`, where the package has them. Each account already there gets from the setup the ones it does not have. The theme service writes its own files later, when you log in.
 
@@ -161,7 +222,7 @@ sudo bash /usr/share/tare/install.sh
 
 This puts back what is missing of the programs, and leaves the rest as it is. Its last step runs the package's script, which makes again what it finds missing or changed: the dock, the icons as GNOME's default, the accent rules, LibreOffice's launcher, and its lines in `/etc/dconf/profile/user` and `/etc/bash.bashrc`. An account without one of these three extensions gets it, also where its owner had removed it.
 
-It does not put back a file of the package itself. Those come back when apt updates the package or installs it again. Some do not, once you have deleted them: `/etc/default/grub.d/tare-boot.cfg`, and the `gtk.css` and the two extensions of `/etc/skel`, which dpkg leaves deleted as your choice.
+It does not put back a file of the package itself. Those come back when apt updates the package or installs it again. Some do not, once you have deleted them: `/etc/default/grub.d/tare-boot.cfg`, `/etc/systemd/coredump.conf.d/tare-coredump-off.conf`, and the `gtk.css` and the two extensions of `/etc/skel`, which dpkg leaves deleted as your choice.
 
 ## When a step fails
 

@@ -188,6 +188,9 @@ xorriso -osirrox on -indev "$iso" -extract /firmware/Contents-firmware "$work/Co
 xorriso -osirrox on -indev "$iso" -extract /tare/system.packages "$work/system.packages" >/dev/null 2>&1 || true
 boxes_on_image=0
 ! grep -qs '^gnome-boxes ' "$work/pool" "$work/system.packages" || boxes_on_image=1
+# And whether it has Amberol, the music player, which the image is built without in the same way.
+amberol_on_image=0
+! grep -qs '^amberol ' "$work/pool" "$work/system.packages" || amberol_on_image=1
 if [[ -s $work/pool && -s $work/Contents-firmware ]]; then
 	# The pool's list is a name and a version a line; the installer's has a line for each file of its firmware, with
 	# the file of the package it is in. A package's file is NAME_VERSION_ARCHITECTURE.deb.
@@ -838,6 +841,9 @@ installed_checks() {
 	local setup=/var/log/tare/system.log apt=/var/log/apt/term.log as_user="runuser -u $user -- gsettings get" found
 	local launcher=/usr/local/share/applications/libreoffice-startcenter.desktop picture
 	local boxes='gnome-boxes libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi'
+	# shellcheck disable=SC2016 # the new system's own variable
+	local music='for type in audio/flac audio/ogg audio/mpeg; do LC_ALL=C XDG_CURRENT_DESKTOP=GNOME gio mime $type | head -n 1; done'
+	local dumps_off=/etc/systemd/coredump.conf.d/tare-coredump-off.conf
 	local downloads='Get:[0-9]+ https?://'
 	local setting='GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop' place=/usr/share/backgrounds/tare/
 	# Each file that the three picture settings name, read as the first account by GNOME's image library, which
@@ -915,6 +921,17 @@ installed_checks() {
 	((! boxes_on_image)) || check 'Boxes, without the two storage drivers' \
 		'[ "$(dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"$boxes"' 2>/dev/null | grep '\'' install ok installed$'\'')" = '\''gnome-boxes install ok installed'\'' ]' \
 		'dpkg-query -W -f='\''${Package} ${Status}\n'\'' '"$boxes"
+	# Music, where the image has Amberol: FLAC, Ogg and MP3 open in it. Amberol's own launcher gives it MP3; FLAC and
+	# Ogg are Firefox's without the list of defaults in tare-desktop-settings, which GLib reads for GNOME alone.
+	# shellcheck disable=SC2016
+	((! amberol_on_image)) || check 'music, in Amberol' \
+		'[ "$('"$music"' | grep -c '\'': io.bassi.Amberol.desktop$'\'')" = 3 ]' "$music"
+	# Crash dumps: systemd-coredump is installed, and so is the file of tare-desktop-settings that keeps them off,
+	# with its two settings.
+	# shellcheck disable=SC2016
+	check 'crash dumps, off' \
+		'[ "$(dpkg-query -W -f='\''${Status}'\'' systemd-coredump)" = '\''install ok installed'\'' ] && grep -qx Storage=none '"$dumps_off"' && grep -qx ProcessSizeMax=0 '"$dumps_off" \
+		'dpkg-query -W -f='\''${Package} ${Status}\n'\'' systemd-coredump; cat '"$dumps_off"
 	# The setup: its last step is the desktop's settings, the fifth of five, it ended well, and the script of
 	# tare-desktop-settings, which that step runs, named no part that it could not make.
 	check "the setup's log" \

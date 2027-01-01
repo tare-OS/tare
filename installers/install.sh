@@ -209,10 +209,13 @@ language_pack() {
 }
 
 # ---------- All the packages, in one run ----------
-# What the steps install with apt, each step's own. The tools, Boxes and the scanner are the ones the system works
-# without (apt_install_optional). Of what Boxes recommends, two packages are left out (apt_without).
+# What the steps install with apt, each step's own. The tools, Boxes, Amberol and the scanner are the ones the system
+# works without (apt_install_optional). Of what comes with Boxes, two packages are left out (apt_without).
+# systemd-coredump is systemd's own and there with it: tare-desktop-settings, which is installed before this runs, has
+# the file that keeps it off (dump_packages, below).
 readonly system_packages=(git gh make gnome-shell-extension-manager)
-readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes)
+readonly dumps_off=/etc/systemd/coredump.conf.d/tare-coredump-off.conf
+readonly system_tools=(jq ripgrep shellcheck shfmt starship rustup fastfetch gnome-boxes amberol)
 readonly boxes_without=(libvirt-daemon-driver-storage-logical libvirt-daemon-driver-storage-iscsi)
 readonly office_packages=(libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome)
 readonly office_tools=(simple-scan)
@@ -226,9 +229,18 @@ readonly store_packages=(tare-store flatpak libjxl-tools)
 # that is installed.
 # When apt cannot make the run, it installs nothing of it. Each step then installs its own, and the one with the
 # package that apt cannot install fails alone.
+# dump_packages: systemd-coredump, in dumps, only where the file that keeps it off is there. Installed without that
+# file it keeps every crash's dump, which the setup never turns on: the file is missing where tare-desktop-settings is
+# not installed, and where someone deleted it to have the dumps and later removed the package.
+dump_packages() {
+	dumps=()
+	[[ ! -e $root$dumps_off ]] || dumps=(systemd-coredump)
+}
+
 install_ahead() {
-	local package candidate pack missing=() options=() without
-	for package in "${system_packages[@]}" "${office_packages[@]}" "${store_packages[@]}"; do
+	local package candidate pack missing=() options=() without dumps
+	dump_packages
+	for package in "${system_packages[@]}" "${dumps[@]}" "${office_packages[@]}" "${store_packages[@]}"; do
 		pkg_installed "$package" || missing+=("$package")
 	done
 	for package in "${system_tools[@]}" "${office_tools[@]}"; do
@@ -257,14 +269,18 @@ install_ahead() {
 # ---------- Step 1: system packages ----------
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
 # prompt that the shell's settings in tare-desktop-settings start, Extension Manager, which opens the settings of
-# Tare's dock and top bar, and Boxes, GNOME's app for virtual machines. The dock, the top bar and Tare Theme are
-# packages of Tare's own, which debian-late.sh installs.
+# Tare's dock and top bar, Boxes, GNOME's app for virtual machines, and Amberol, which plays the audio files you
+# open: tare-desktop-settings has it as the app for the kinds that Firefox asks for too. The dock, the top bar and Tare
+# Theme are packages of Tare's own, which debian-late.sh installs.
+# systemd-coredump keeps what a program that crashes had in memory, for whoever looks for the fault. It is installed
+# and off: tare-desktop-settings has /etc/systemd/coredump.conf.d/tare-coredump-off.conf, and who deletes that file
+# has the dumps.
 # rustup is for Rust, which Debian has in an older release than its makers': it downloads Rust's own release for the
 # user who asks for it.
-# The tools and Boxes are installed where Debian testing has them (apt_install_optional): the shell's settings start
-# Starship, and name fastfetch neofetch, only where each is installed.
+# The tools, Boxes and Amberol are installed where Debian testing has them (apt_install_optional): the shell's
+# settings start Starship, and name fastfetch neofetch, only where each is installed.
 step_packages() {
-	local left_out bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
+	local left_out dumps bad=0 nvidia_repository=https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64
 	# What adding a repository takes. No update of apt's lists comes before every repository is there: it takes
 	# away the lists of a source that apt does not have yet, and an install with no network has those of Mozilla
 	# and GitHub from the installer image.
@@ -300,10 +316,15 @@ Pin: origin download.docker.com
 Pin-Priority: 100'
 	apt_update
 	install_ahead
-	apt_install "${system_packages[@]}"
+	dump_packages
+	apt_install "${system_packages[@]}" "${dumps[@]}"
 	apt_install_optional "${system_tools[@]}"
+	if ((! ${#dumps[@]})) && ! pkg_installed systemd-coredump; then
+		notice "systemd-coredump is left out: $dumps_off, which keeps crash dumps off, is not there"
+		left_out+=(systemd-coredump)
+	fi
 	((! bad)) || fail 'A package repository could not be added'
-	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager and Boxes${left_out[*]:+, except ${left_out[*]}}"
+	ok "git, GitHub CLI, make, jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Extension Manager, Boxes, Amberol and systemd-coredump${left_out[*]:+, except ${left_out[*]}}"
 }
 
 # ---------- Step 2: Firefox ----------

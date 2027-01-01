@@ -64,14 +64,15 @@ readonly installer_packages=(installation-report eject laptop-detect os-prober l
 	btrfs-progs xfsprogs mdadm dosfstools qemu-guest-agent spice-vdagent open-vm-tools open-vm-tools-desktop)
 readonly setup_packages=(ca-certificates curl gnupg git gh make firefox
 	libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gnome
-	flatpak libjxl-tools gnome-shell-extension-manager
+	flatpak libjxl-tools gnome-shell-extension-manager systemd-coredump
 	gnome-themes-extra plymouth plymouth-themes dconf-cli dconf-gsettings-backend libglib2.0-bin)
-# What the setup installs and the system works without: the terminal's tools, the scanner app and Boxes. Debian takes
-# a package out of testing while it has a serious bug, and puts it back later. One that testing does not have is left
-# out of the image, which is built all the same, and the setup leaves it out too (apt_install_optional in
-# install.sh, with the same packages), unless its maker has a release to take in its place (maker_releases), or
-# Debian a package of it elsewhere (debian_elsewhere). Boxes has neither, and is only ever left out.
-readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes)
+# What the setup installs and the system works without: the terminal's tools, the scanner app, Boxes and Amberol, the
+# music player. Debian takes a package out of testing while it has a serious bug, and puts it back later. One that
+# testing does not have is left out of the image, which is built all the same, and the setup leaves it out too
+# (apt_install_optional in install.sh, with the same packages), unless its maker has a release to take in its place
+# (maker_releases), or Debian a package of it elsewhere (debian_elsewhere). Boxes has neither, and is only ever left
+# out.
+readonly optional_packages=(jq ripgrep shellcheck shfmt starship rustup fastfetch simple-scan gnome-boxes amberol)
 # With Boxes comes libvirt, and two of the packages that recommends are left out of the pool, as the setup leaves them
 # out of the system (apt_without in install.sh, with the same two): its storage drivers for LVM and iSCSI, which bring
 # lvm2 and open-iscsi. apt leaves out a package that is named with a - at its end, and gives nothing for a set that
@@ -90,11 +91,11 @@ readonly maker_releases=(
 	'starship starship/starship ^starship-x86_64-unknown-linux-musl[.]tar[.]gz$ starship'
 	'fastfetch fastfetch-cli/fastfetch ^fastfetch-linux-amd64[.]tar[.]gz$ fastfetch libc6 (>= 2.34)'
 )
-# rustup and Document Scanner have no such release. Where Debian testing does not have one of the two, the image
-# gets Debian's own package from another place of Debian's, the first that has one which installs on testing
+# rustup, Document Scanner and Amberol have no such release. Where Debian testing does not have one of the three, the
+# image gets Debian's own package from another place of Debian's, the first that has one which installs on testing
 # (debian_package, below): unstable, which most often still has a package that testing lost, then testing as it was
 # so many days ago, from Debian's snapshots (snapshot.debian.org), which keep every package Debian ever had.
-readonly debian_elsewhere=(rustup simple-scan)
+readonly debian_elsewhere=(rustup simple-scan amberol)
 readonly snapshot_days=(7 30 90 180)
 # The image is not written without Document Scanner: with none of those places, the build stops.
 readonly never_left_out=(simple-scan)
