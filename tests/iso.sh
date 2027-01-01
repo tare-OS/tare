@@ -141,7 +141,7 @@ EOF
 		"db_metaget() { RET=\$(sed -n \"\\#^Template: \$1\\\$#,/^\\\$/s/^\$2: //p\" '$root/questions') && [ -n \"\$RET\" ]; }" \
 		>"$root/confmodule"
 	# shellcheck disable=SC2016
-	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; }' \
+	printf '%s\n' 'chroot_setup() { echo chroot_setup >>"$MOCK_LOG"; return "${MOCK_CHROOT_CODE:-0}"; }' \
 		'chroot_cleanup() { echo chroot_cleanup >>"$MOCK_LOG"; }' >"$root/chroot-setup.sh"
 	# A BusyBox built to run its own tools first (busybox-static, as on GitHub's runners) takes chroot, logger and
 	# sleep from itself and not from the PATH, whatever is on it. A function comes before both, in any shell.
@@ -153,7 +153,7 @@ EOF
 		sed -e "s#/usr/share/debconf/confmodule#$root/confmodule#; s#/usr/lib/chroot-setup.sh#$root/chroot-setup.sh#" \
 			-e "s#/usr/lib/pre-pkgsel.d#$root/pre-pkgsel.d#; s#/tare\$#$root/image#; s#/target\\([/ ]\\)#$root/target\\1#g" \
 			-e "s#^templates=/tmp/#templates=$root/#; s#^disc=/cdrom\$#disc=$root/cdrom#" \
-			-e "s#^initramfs_held=/tmp/#initramfs_held=$root/#" \
+			-e "s#^initramfs_held=/tmp/#initramfs_held=$root/#; s#^kept_conf=/tmp/#kept_conf=$root/#" \
 			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
 			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
 			-e "s#^meminfo=/proc/meminfo\$#meminfo=$root/meminfo#; s#^read_mark=/tmp/#read_mark=$root/#" \
@@ -723,7 +723,8 @@ EOF
 	fi
 	# A system copied from the image has Tare's packages installed: they are neither copied from the disc nor
 	# fetched, and the rest goes to it as ever.
-	touch "$root/target/etc/apt/apt.conf.d/00tare-install"
+	local hidden="$root/target/etc/apt/apt.conf.d/00tare-install"
+	echo 'Dir::Etc::SourceParts "/nonexistent";' >"$hidden"
 	for kind in disc none; do
 		[[ $kind == disc ]] || rm -r "$root/cdrom/tare/packages"
 		: >"$root/log"
@@ -746,6 +747,35 @@ EOF
 			return 1
 		fi
 	done
+	# debian-late.sh takes the file that says so away as it starts. Chosen again in the installer's menu after that, the
+	# step takes the system for a copied one still: the file is there as it was, before anything asks for it.
+	rm "$hidden"
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
+	[[ $(<"$hidden") == 'Dir::Etc::SourceParts "/nonexistent";' ]]
+	grep -Fqx 'in-target: tasks only 1, 00tare-install' "$root/log"
+	grep -Fqx 'logger -t tare The last step runs again: the system is one copied from the image, as before' "$root/log"
+	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
+	if grep -q 'chroot: has tare-release.deb\|^preseed_fetch' "$root/log"; then
+		return 1
+	fi
+	# Where that run cannot start, debian-late.sh does not take the file away: put back here, it goes again, as apt in
+	# the new system would see no source with it.
+	rm "$hidden"
+	: >"$root/log"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_CHROOT_CODE=1 $1 "$root/image/debian-hooks.sh" late || code=$?
+	((code == 1))
+	[[ ! -e $hidden ]]
+	grep -Fqx 'logger -t tare Unable to prepare the new system: debian-late.sh did not run' "$root/log"
+	# A first run that cannot start leaves it, for the next one.
+	echo 'Dir::Etc::SourceParts "/nonexistent";' >"$hidden"
+	code=0
+	# shellcheck disable=SC2086
+	"${run[@]}" MOCK_CHROOT_CODE=1 $1 "$root/image/debian-hooks.sh" late || code=$?
+	[[ $code == 1 && -e $hidden ]]
 	# A tasksel that fails is said in the log, the disc is back all the same, and the setup still runs, whose exit
 	# code is the hook's.
 	: >"$root/log"
@@ -856,17 +886,17 @@ EOF
 	fi
 	# Where the installer installed the packages itself, its software step has done all of this: "packages", below.
 	fill_firmware
-	rm "$root/target/etc/apt/apt.conf.d/00tare-install"
+	rm "$hidden" "$root/tare.image-conf"
 	: >"$root/log"
 	# shellcheck disable=SC2086
 	"${run[@]}" $1 "$root/image/debian-hooks.sh" late
 	if grep -q '^apt-install\|^50install-firmware' "$root/log"; then
 		return 1
 	fi
-	[[ $(find "$firmware" -type f | wc -l) == 4 ]]
-	touch "$root/target/etc/apt/apt.conf.d/00tare-install"
+	[[ $(find "$firmware" -type f | wc -l) == 4 && ! -e $hidden ]]
+	touch "$hidden"
 	rm -r "$firmware" "$part"
-	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list" "$root/target/etc/apt/apt.conf.d/00tare-install"
+	rm -r "$root/cdrom" "$root/target/etc/apt/sources.list" "$hidden"
 	# Sources: once the installer has turned the disc's line off and said so, its sources.list names no source any
 	# more, and goes: apt asks for that file to be modernized whatever is in it, comments alone too. Debian's
 	# sources are in debian.sources, where debian-late.sh wrote them, and stay as they are.

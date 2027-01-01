@@ -80,6 +80,8 @@ system_firmware=/target/usr/lib/firmware
 locale_link=/target/etc/default/locale
 # In the new system only where it was copied from the image, until debian-late.sh takes it away.
 install_conf=/target/etc/apt/apt.conf.d/00tare-install
+# A copy of it in the installer's memory, for a second run of "late", which finds it taken away.
+kept_conf=/tmp/tare.image-conf
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
 # NAME.deb, and under the same names beside the answers, as files of a release.
 packages=$disc/tare/packages
@@ -539,11 +541,26 @@ language_packages() {
 	fi
 }
 
+# debian-late.sh takes install_conf away as it starts. When it ends with an error, "late" can be chosen again in the
+# installer's menu, and would take the copied system for one installed package by package: Tare's packages would be said
+# to be missing, and GRUB's name, the computer's own certificate and Tare's sources left as they are. So the file is kept
+# here the first time and put back the next, and that run is like the first.
+keep_conf() {
+	put_back=
+	if [ -e "$install_conf" ]; then
+		cp "$install_conf" "$kept_conf" || true
+	elif [ -e "$kept_conf" ] && cp "$kept_conf" "$install_conf"; then
+		put_back=1
+		log 'The last step runs again: the system is one copied from the image, as before'
+	fi
+}
+
 # What in-target does, with the script in the background and this shell alone talking to the installer: the
 # script gets no way to answer it (no input, and descriptor 3 closed), so the two cannot mix their lines. This
 # shell names each step of the setup as it starts, and moves the bar with it. The script's exit code is this
 # one's.
 late() {
+	keep_conf
 	country=$(debconf-get debian-installer/country) || country=
 	cp "$here/debian-late.sh" /target/tmp/debian-late.sh
 	cp "$here/install.sh" /target/tmp/tare-install.sh
@@ -577,6 +594,9 @@ late() {
 	fi
 	if ! chroot_setup; then
 		log 'Unable to prepare the new system: debian-late.sh did not run'
+		# Put back by keep_conf, the file goes back to where it was kept: with it, apt in a system that may be finished
+		# already would see none of its sources.
+		[ -z "$put_back" ] || mv "$install_conf" "$kept_conf" || true
 		exit 1
 	fi
 	(load_texts) || true
