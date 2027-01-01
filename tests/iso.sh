@@ -2786,6 +2786,10 @@ chroot)
 		# What mmdebstrap's own setting would leave out.
 		! grep -qs 'Recommends false' "$folder/etc/apt/apt.conf.d/"* || echo 'no recommends' >>"$MOCK_LOG"
 		[[ -z $MOCK_APT || $* != *"$MOCK_APT"* ]] || { echo "E: no $MOCK_APT"; exit 100; }
+		# How far apt is, for who asks for it: the download's lines are no part of the bar.
+		[[ $* != *' APT::Status-Fd=3 '* ]] || printf '%s\n' 'dlstatus:1:77.0000:Retrieving file 1 of 1' \
+			'pmstatus:zstd:0.0000:Preparing zstd (amd64)' 'pmstatus:zstd:42.8571:Unpacking zstd (amd64)' \
+			'pmstatus:zstd:95.2381:Installed zstd (amd64)' >&3
 		;;
 	*dpkg-query*) printf '%s\n' 'zstd 1.5.7-1' 'apt 3.1.12' $MOCK_EXTRA ;;
 	esac
@@ -2874,12 +2878,16 @@ EOF
 	# Nothing of the build is left behind, and the disc is as it was.
 	[[ -z $(find "$root" -maxdepth 1 -name 'tmp.*') && -s $root/disc/pool/main/g/gnome-shell_51_amd64.deb ]]
 	[[ $(stat -c %a "$root/disc/tare/downloads/index.txt") == 600 && $(stat -c %a "$root/disc") == 700 ]]
-	# A log gets neither the progress bar nor what tar2sqfs says of each file.
-	if grep -E 'Packing|Data bytes|%|'$'\033' "$root/err"; then return 1; fi
-	# On a terminal the bar goes up to 100%, never back, and is taken away at the end.
+	# A log gets neither the progress bars nor what tar2sqfs says of each file, and apt is not asked how far it is.
+	if grep -E 'Installing:|Packing|Data bytes|%|'$'\033' "$root/err"; then return 1; fi
+	if grep -F 'Status-Fd' "$MOCK_LOG"; then return 1; fi
+	# On a terminal each of apt's five installs has a bar, which is taken away at its end. The one for the packing goes up
+	# to 100%, never back, and is taken away too.
 	output=$(script -qec "$(printf '%q ' "${build[@]}")" /dev/null </dev/null)
 	if grep_all -E 'Packing [.]|Data bytes' <<<"$output"; then return 1; fi
-	grep -o '[0-9]*%' <<<"$output" | tr -d % >"$root/percents"
+	[[ $(grep -o 'Installing:  42% \[=* *\] Unpacking zstd' <<<"$output" | wc -l) == 5 ]]
+	[[ $output == *'Installing:  95% ['*$'\r\033[K'*'Installing GNOME'* && $output != *'Installing:  77%'* ]]
+	grep -o 'Packing: *[0-9]*%' <<<"$output" | tr -dc '0-9\n' >"$root/percents"
 	sort -nuc "$root/percents"
 	[[ $(wc -l <"$root/percents") -gt 5 && $(tail -n 1 "$root/percents") == 100 ]]
 	[[ $output == *'100% ['*$'\r\033[K'*'build-system-image: '*' packages of forky in '* ]]
@@ -2901,6 +2909,10 @@ EOF
 	[[ $output == *'FAILED Not finished: Firefox'* ]]
 	refused MOCK_APT=task-gnome-desktop 'apt could not install'
 	[[ $output == *'E: no task-gnome-desktop'* ]]
+	# On a terminal too, where apt's status lines go through the bar.
+	output=$(script -qec "$(printf '%q ' env "${build[@]:1:$((${#build[@]} - 6))}" MOCK_APT=task-gnome-desktop "${build[@]: -5}")" \
+		/dev/null </dev/null) && return 1
+	[[ $output == *'E: no task-gnome-desktop'*'apt could not install'* ]]
 	refused MOCK_PACK='ERROR: disk full' 'The system could not be made, or not be packed'
 	[[ $output == *'ERROR: disk full'* ]]
 	for extra in grub-pc amd64-microcode grub-efi-amd64-bin grub-efi-amd64-signed grub-efi-amd64-unsigned grub-pc-bin \

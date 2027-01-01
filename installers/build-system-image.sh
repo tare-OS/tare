@@ -98,9 +98,30 @@ prepare() {
 	unset LANGUAGE TMPDIR DEBCONF_NONINTERACTIVE_SEEN
 }
 
-# apt_get ARGUMENT...: apt in the new system. It says a great deal, of which the end is shown when it fails.
+# show_installing: a progress bar from apt's status lines (pmstatus:PACKAGE:PERCENT:TEXT), with what apt does beside it,
+# cut to the width of the terminal: a line that wraps could not be drawn over.
+show_installing() {
+	local line bar columns='' width=40
+	read -r _ columns < <(stty size <&2 2>/dev/null) || true
+	((columns > 0)) || columns=80
+	((columns >= 100)) || width=20
+	while IFS= read -r line; do
+		[[ $line =~ ^pmstatus:[^:]*:([0-9]+)[.0-9]*:(.*)$ ]] || continue
+		printf -v bar '%*s' "$((BASH_REMATCH[1] * width / 100))" ''
+		printf -v line '         Installing: %3d%% [%-*s] %s' "${BASH_REMATCH[1]}" "$width" "${bar// /=}" "${BASH_REMATCH[2]}"
+		printf '\r\033[K%s\r' "${line:0:columns-1}" >&2
+	done
+	printf '\r\033[K' >&2
+}
+
+# apt_get ARGUMENT...: apt in the new system. It says a great deal, of which the end is shown when it fails. On a
+# terminal it also says how far it is, for the progress bar. A log gets nothing.
 apt_get() {
-	chroot "$root" apt-get -q -y "$@" >"$root/tmp/apt.log" 2>&1 && return 0
+	if [[ -t 2 ]]; then
+		chroot "$root" apt-get -q -y -o APT::Status-Fd=3 "$@" 3>&1 >"$root/tmp/apt.log" 2>&1 | show_installing && return 0
+	else
+		chroot "$root" apt-get -q -y "$@" >"$root/tmp/apt.log" 2>&1 && return 0
+	fi
 	tail -n 20 "$root/tmp/apt.log" >&2
 	return 1
 }
@@ -192,7 +213,7 @@ write_hook() {
 	{
 		printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail'
 		declare -p work codename base_packages report_packages desktop_packages boot_packages computer_packages
-		declare -f fail stage prepare apt_get install_packages "$1"
+		declare -f fail stage prepare show_installing apt_get install_packages "$1"
 		# shellcheck disable=SC2016 # the hook's own argument
 		printf '%s\n' 'prepare "$1"' "$1"
 	} >"$work/$1"
