@@ -69,7 +69,8 @@ if ! env -u DISPLAY -u WAYLAND_DISPLAY mmdebstrap --mode=unshare --variant=build
 	--customize-hook="upload $work/run /build/run" --customize-hook='chroot "$1" bash /build/run' \
 	--customize-hook="copy-out /build/tree/dist/packages $work/out" \
 	testing /dev/null "deb [signed-by=$keyring] http://deb.debian.org/debian testing main" >"$work/log" 2>&1; then
-	tail -n 25 "$work/log" >&2
+	# mmdebstrap ends with a line for each process that ended, often more of them than the lines shown here.
+	sed '/^I: PID /d' "$work/log" | tail -n 25 >&2
 	fail 'The packages could not be built in a folder of Debian testing: its last lines are above.'
 fi
 mkdir -p "$out"

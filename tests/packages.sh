@@ -2975,7 +2975,12 @@ test_packages_folder() {
 #!/bin/bash
 printf '%s\n' "$@" >"$MOCK/seen/arguments"
 printf '%s\n' "${!DISPLAY@}" "${!WAYLAND_DISPLAY@}" >"$MOCK/seen/displays"
-[[ -z ${MOCK_FAIL:-} ]] || { echo 'E: no such suite' >&2; exit 1; }
+if [[ -n ${MOCK_FAIL:-} ]]; then
+	echo 'E: no such suite' >&2
+	# What the real one says of each process as it ends, after the error and more of it than is shown.
+	printf 'I: PID %s exited with exit code 0\n' {1..40} >&2
+	exit 1
+fi
 for argument; do
 	case $argument in
 	--customize-hook=copy-in\ *) read -r _ tree _ <<<"${argument#*=}" && cp -R "$tree" "$MOCK/seen/tree" ;;
@@ -3036,6 +3041,7 @@ STAND_IN
 		output=$(run "$name" "$root/out" 2>&1) || code=$?
 		[[ $code == 1 && $output == "debian-testing: $name is not a version." && ! -e $root/out && ! -e $root/run-as-code ]]
 	done
+	# The lines of the log that are shown are the ones with the error, and not those of each process that ended.
 	code=0
 	output=$(MOCK_FAIL=1 run 1.0 "$root/out" 2>&1) || code=$?
 	[[ $code == 1 && ! -e $root/out ]]
