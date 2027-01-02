@@ -23,7 +23,7 @@ endif
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf " %-19s %s\n", $$1, $$2}' $(THIS_MAKEFILE)
 
-# The three tools make check runs, at the versions tests/install-lint-tools.sh names, here and in the Check workflow alike:
+# The three tools make check runs, at the versions tests/install-lint-tools.sh names, here and in the CI workflow alike:
 # an installed one of another version says other things. They are downloaded once, and again when that script changes.
 LINT_TOOLS := dist/cache/lint-tools
 lint_files := $(addprefix $(LINT_TOOLS)/,shellcheck shfmt actionlint)
@@ -116,7 +116,7 @@ else
 endif
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
-# A release takes the latest of the nine: the Check workflow stops its pull request at an older pin. Needs a network.
+# A release takes the latest of the nine: the CI workflow stops its pull request at an older pin. Needs a network.
 pins: ## Pin the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme, store, Git Accounts and actionlint in packages/sources.conf
 	@packages/pins.sh
 	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme, store, Git Accounts and actionlint'
@@ -138,7 +138,7 @@ iso-system iso-system-untested: SYSTEM_IMAGE := 1
 iso-system: iso ## The same, with the system on it as one file, for faster installs
 
 # The same two images without make test before them, for a computer where the tests do not pass: they ask for the
-# debhelper of Debian testing, which Debian stable does not have. The Check workflow runs them on Debian testing. The
+# debhelper of Debian testing, which Debian stable does not have. The CI workflow runs them on Debian testing. The
 # lint still runs, and the packages are built in a folder of Debian testing there (DEBIAN_FOLDER, above).
 iso-untested: check packages ## make iso without make test first, for a computer where the tests do not pass, such as Debian stable
 	$(build_image)

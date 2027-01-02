@@ -25,7 +25,7 @@ test_tare_names() {
 }
 
 # The tools make check runs, which it downloads itself: a download that is not the pinned one stops it before
-# anything is installed. curl is a stand-in that gives another file. The Check workflow runs it for real.
+# anything is installed. curl is a stand-in that gives another file. The CI workflow runs it for real.
 test_lint_tools() {
 	local root="$test_dir/lint-tools"
 	mkdir -p "$root/bin"

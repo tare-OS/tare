@@ -1,7 +1,25 @@
-# Tare
+<div align="center">
 
-[![Check](https://github.com/tare-OS/tare/actions/workflows/check.yml/badge.svg)](https://github.com/tare-OS/tare/actions/workflows/check.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<img src="media/tare-logo.svg" alt="Tare logo" width="160">
+
+<h1>Tare</h1>
+
+<p>A GNOME desktop distribution built on Debian testing.</p>
+
+<a href="https://github.com/tare-OS/tare/releases/latest"><img src="https://img.shields.io/github/v/release/tare-OS/tare?style=flat-square" alt="Latest release"></a>
+<a href="https://github.com/tare-OS/tare/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tare-OS/tare/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT license"></a>
+
+<p>
+<a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+<a href="#after-the-install"><b>After the install</b></a> &nbsp;·&nbsp;
+<a href="#documentation"><b>Documentation</b></a> &nbsp;·&nbsp;
+<a href="https://github.com/tare-OS/tare/releases"><b>Releases</b></a>
+</p>
+
+</div>
+
+> Tare was developed with the help of generative AI. See [Use of AI](#use-of-ai).
 
 Tare is a GNOME desktop distribution built on Debian testing. Its installer asks only what is yours to answer, works without a network, and leaves a desktop that is ready at the first login.
 
@@ -59,7 +77,19 @@ GRUB's menu is hidden: press `Esc` while the computer starts to see it.
 - [The icon service](docs/icon-service.md): how the icons of the apps you install get Tare's colours.
 - [Development](docs/development.md): how to build and test the image, and how to make a release.
 
-To report a vulnerability, see the [security policy](SECURITY.md).
+## Reporting problems
+
+Please report a problem in the [issue tracker](https://github.com/tare-OS/tare/issues). Say what you did, what happened and what you expected, and which version you have: the image you installed from, or what `dpkg-query -W tare-desktop-settings` prints. A problem with the dock, the store or another part with its own repository can go there.
+
+Please don't report a security problem in a public issue. Use GitHub's [private vulnerability reporting](https://github.com/tare-OS/tare/security/advisories/new), as the [security policy](SECURITY.md) says.
+
+## Use of AI
+
+AI tools are used to develop Tare. They help write its code, tests and documentation.
+
+## Maintainers
+
+Tare is maintained by [@mordilloSan](https://github.com/mordilloSan). It is not part of Debian or GNOME.
 
 ## License
 

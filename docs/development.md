@@ -11,7 +11,7 @@
 | `make boot-test` | Starts the image and checks its first screens | `make setup`, an image |
 | `make install-test` | Installs the image and starts the new system | `make setup`, an image |
 
-`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, QEMU, and `mmdebstrap`, `squashfs-tools-ng` and `uidmap` for [the system image](installer.md#the-system-as-one-file), and then what the builds of [Tare Store](#tare-store), [the icon service](icon-service.md) and [`tare-sources`](#tare-sources) need, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the Check workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
+`make setup` installs with apt what all but `make check` need: debhelper and the other tools that build the packages, xorriso, QEMU, and `mmdebstrap`, `squashfs-tools-ng` and `uidmap` for [the system image](installer.md#the-system-as-one-file), and then what the builds of [Tare Store](#tare-store), [the icon service](icon-service.md) and [`tare-sources`](#tare-sources) need, which Debian testing alone has. `make test` needs debhelper because it builds the packages to test them. `make check` downloads ShellCheck, shfmt and actionlint by itself to `dist/cache/lint-tools`, at the versions the CI workflow uses. It does not use installed ones, whose versions may differ. The versions and their checksums are in [`tests/install-lint-tools.sh`](../tests/install-lint-tools.sh), and `make check` downloads the tools again when that file changes.
 
 ### On a computer that is not Debian testing
 
@@ -19,7 +19,7 @@
 
 The folder is made anew each time, which takes about two minutes and needs a network. `make` takes a computer for Debian testing where `/etc/os-release` names Debian and no release number, which Debian stable has. `make packages DEBIAN_FOLDER=1` builds in the folder on Debian testing too, and `DEBIAN_FOLDER=` never does. `make setup` still installs what the folder needs: `mmdebstrap`, `uidmap` and Debian's archive keyring.
 
-For the same reason of debhelper, two tests cannot see on such a computer what they ask of the packages' user services: `test_packages_icons` and `test_packages_settings_files` then leave those checks out and say so in one line. They run in full on Debian testing, and so in the Check workflow's container.
+For the same reason of debhelper, two tests cannot see on such a computer what they ask of the packages' user services: `test_packages_icons` and `test_packages_settings_files` then leave those checks out and say so in one line. They run in full on Debian testing, and so in the CI workflow's container.
 
 The tests run side by side, as many at a time as the computer has processors, and each says its line as it ends. `TARE_TEST_JOBS=4 make test` runs four at a time, and `TARE_TEST_JOBS=1` one after another. Tare's packages are built once for all of them, by the first test that needs them.
 
@@ -66,7 +66,7 @@ To move to a newer dock, top bar, task switcher, window tiling or theme:
 
 The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive but [that of True USB Write Progress](#true-usb-write-progress): the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
 
-Every release of Tare takes the latest five, the latest True USB Write Progress, the latest store, the latest Git Accounts and the latest actionlint. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, task switcher, window tiling, True USB Write Progress, theme or store released after the last push is not seen until the next one.
+Every release of Tare takes the latest five, the latest True USB Write Progress, the latest store, the latest Git Accounts and the latest actionlint. On a pull request from a release branch, the CI workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, task switcher, window tiling, True USB Write Progress, theme or store released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
@@ -108,7 +108,7 @@ Between two releases of Tare nothing builds it again. When Debian testing moves 
 
 The build stops unless the archive has the pinned checksum, is the pinned version by its own `meson.build`, and makes one package, `tare-store`.
 
-On GitHub the store is compiled in a job of its own, [`store.yml`](../.github/workflows/store.yml), in a container of Debian testing: the runners are Ubuntu, which cannot build it. The job can only read. The Check workflow calls it for every pull request, and checks the package with lintian; the Image and Release workflows call it and hand its package to the job that builds the image. The same job compiles [Git Accounts](#git-accounts), [the icon service](icon-service.md#how-the-package-is-built) and [`tare-sources`](#tare-sources).
+On GitHub the store is compiled in a job of its own, [`store.yml`](../.github/workflows/store.yml), in a container of Debian testing: the runners are Ubuntu, which cannot build it. The job can only read. The CI workflow calls it for every pull request, and checks the package with lintian; the Image and Release workflows call it and hand its package to the job that builds the image. The same job compiles [Git Accounts](#git-accounts), [the icon service](icon-service.md#how-the-package-is-built) and [`tare-sources`](#tare-sources).
 
 The image's build reads what the store, Git Accounts, the icon service and `tare-sources` depend on from the packages themselves, and puts those packages on the image.
 
@@ -198,7 +198,7 @@ The netinst image and the packages are kept in `dist/cache` for the next build. 
 | | |
 |---|---|
 | `make iso-system` | Also puts [the system on the image as one file](installer.md#the-system-as-one-file) |
-| `make iso-untested`, `make iso-system-untested` | Build the same two images without `make test` first. For a computer where the tests do not pass, such as Debian stable: they ask for the debhelper of Debian testing. `make check` still runs, and the Check workflow runs the tests |
+| `make iso-untested`, `make iso-system-untested` | Build the same two images without `make test` first. For a computer where the tests do not pass, such as Debian stable: they ask for the debhelper of Debian testing. `make check` still runs, and the CI workflow runs the tests |
 | `make iso CACHE=` | Downloads everything again |
 | `TARE_NETINST=FILE make iso` | Uses a netinst image you already have. It must still match Debian's signed checksums |
 | `TARE_DEBIAN_KEYRING=FILE make iso` | Uses another Debian archive keyring than the one from `debian-archive-keyring` |
@@ -342,7 +342,7 @@ The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and
 
 A release is published only when:
 
-- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme and store, and that the store, the icon service and `tare-sources` compiled.
+- The pull request's CI workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme and store, and that the store, the icon service and `tare-sources` compiled.
 - The three compiled again after the merge. For that, the signing key of [each predefined source](#tare-sources) has to download again from its maker.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.

@@ -235,7 +235,7 @@ The address is written in one file. While it is `apt.example.org`:
   - GRUB's menu names Tare;
   - with UEFI and Secure Boot on, the test that decides GRUB's name (see `tare-release`), kept as a test of every release: GRUB is in the folder the chosen way says and in no other, and the machine starts again after GRUB is installed anew.
 - `tests/iso.sh` has the checks of the boot theme today, and `tests/setup.sh` those of the shell, the theme, the icons and the settings `install.sh` writes (some 260 of its lines); they move with the code. What is left of `install.sh` keeps its tests.
-- The Check workflow builds the packages and runs `lintian` on them. The packages' own shell scripts get ShellCheck and shfmt like the others.
+- The CI workflow builds the packages and runs `lintian` on them. The packages' own shell scripts get ShellCheck and shfmt like the others.
 
 ## Order of work
 

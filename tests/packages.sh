@@ -2668,7 +2668,7 @@ EOF
 	# The workflow that compiles the store installs what apt reads there, and the three that need the package call it.
 	grep -Fq "packages/store.sh unpack \"\$RUNNER_TEMP/store\"" .github/workflows/store.yml
 	grep -Fq "apt-get build-dep -y -q --no-install-recommends \"\$RUNNER_TEMP/store\"" .github/workflows/store.yml
-	for file in check image release; do
+	for file in ci image release; do
 		grep -Fqx '    uses: ./.github/workflows/store.yml' ".github/workflows/$file.yml"
 	done
 	pass "Tare Store: one package from its release's source, with its version and Tare's, and bad archives refused"
@@ -3355,8 +3355,8 @@ EOF
 	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
 	# Read to its end: make fails where grep -q leaves before its last line.
 	make -n pins | grep_all -Fx packages/pins.sh
-	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/check.yml
-	grep -Fqx '        run: packages/pins.sh check' .github/workflows/check.yml
+	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/ci.yml
+	grep -Fqx '        run: packages/pins.sh check' .github/workflows/ci.yml
 	pass "The pins: the latest dock, top bar, task switcher, window tiling and theme written by make pins, and a release stopped at an older one"
 }
 
