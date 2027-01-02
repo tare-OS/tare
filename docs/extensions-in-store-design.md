@@ -46,13 +46,14 @@ Tare Store could do it, but shows neither, because nothing describes them to it.
 
 ### In `tare-dock` and `tare-topbar`
 
-About six files in each, with the same layout in both:
+About seven files in each, with the same layout in both:
 
 | File | What it is |
 |---|---|
 | `data/dev.tareos.Dock.metainfo.xml` | What the store says: the name, a summary, a description, the licence and the links |
 | `data/dev.tareos.Dock.desktop` | A launcher that opens the extension's settings |
 | `icons/logo.svg` | The new icon, in place of the file that is there |
+| `media/screenshot.png` | The picture on the store's page. Tare Dock has a second one, of a window preview. They are not in the zip |
 | `Makefile` | `data` joins `SHIPPED`, so that it is in the zip, and the checks read both files |
 | `.github/scripts/install-build-tools.sh` | `appstream` and `desktop-file-utils`, which the checks need |
 | `README.md` | Where the description and the icon are |
@@ -63,6 +64,7 @@ Tare Topbar's two files are `dev.tareos.Topbar.metainfo.xml` and `dev.tareos.Top
 - **The description says what removal does:** it is for every account of the computer, and the extension stays on screen until you log out.
 - **The icon has one file.** The About page of each extension's settings shows `icons/logo.svg` already, so it gets the new icon by itself.
 - **Tare Dock's present `icons/logo.svg` is the logo of Dhruva,** the project it is a fork of. The new icon also replaces it on the App Grid button, for those who turn off the grid of dots that is the default. The code mirrored the old logo where that button is at the start of the dock, which would turn the "t" around, so that goes too. The credit to Dhruva on the About page stays.
+- **The pictures are downloaded.** The store takes each one from the extension's `main` branch on GitHub, so it shows once the branch that has it is merged, and only with a network. They are of Tare's desktop in a GNOME Shell of its own, with sample files, at 1600 by 900.
 - **No list of releases** in the metainfo file. The version of a release comes from its branch, and a list would have to be kept by hand.
 
 ### In `tare`
@@ -92,7 +94,7 @@ Updates of Tare do not bring back one that was removed: apt installs a recommend
 
 ### What it opens
 
-It adds no service and no new permission. The store asks GNOME's review server for the ratings of every app it shows, by its ID. That will include these two, so people can rate and review them.
+It adds no service and no new permission. The store asks GNOME's review server for the ratings of every app it shows, by its ID. That will include these two, so people can rate and review them. It also downloads their pictures from GitHub when someone opens their pages.
 
 ## The icons
 
@@ -114,9 +116,9 @@ The mark stays the same size and keeps its gold in every icon. Only the graphite
 | Extension | In place of | The graphite part |
 |---|---|---|
 | Tare Task Switcher, a fork that has a package since `v0.4.0` | Coverflow Alt-Tab | Two windows turned towards the mark |
-| Tare Tiling, a working name with no repository yet | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
+| Tare Tiling, a fork with no release and no package yet | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
 
-Tare Task Switcher has its description, launcher and icon already, on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Until then the other projects' extensions stay as they are, in each account's home.
+Both have their description, launcher, icon and pictures already, each on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Until then the other projects' extensions stay as they are, in each account's home.
 
 ## Order of work
 
