@@ -52,11 +52,19 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive SOURCE_DATE_EPOCH=$date
 cd /build/tree
 for name in store git-accounts icons tare-sources; do
+	printf 'debian-testing: Installing what %s needs...\n' "\$name"
 	packages/\$name.sh unpack "/tmp/needs-\$name"
 	apt-get build-dep -y -q --no-install-recommends "/tmp/needs-\$name"
 done
 make packages TARE_VERSION='$version' CACHE= DEBIAN_FOLDER=
 EOF
+
+# progress: of what is piped to it, the lines that say what is being done, each as it comes: mmdebstrap's own steps, and
+# what the scripts that build the packages say. The rest, apt's and the compilers' lines, is in the log alone.
+progress() {
+	sed -u -n -E -e 's/^I: (.*\.\.\.)$/debian-testing: \u\1/' \
+		-e '/^(debian-testing|build|store|git-accounts|icons|tare-sources): (.*\.\.\.|Made .*)$/p'
+}
 
 printf 'debian-testing: Building the packages in a folder of Debian testing...\n' >&2
 # The folder itself is thrown away: only the packages are taken out of it.
@@ -68,7 +76,7 @@ if ! env -u DISPLAY -u WAYLAND_DISPLAY mmdebstrap --mode=unshare --variant=build
 	--customize-hook='mkdir "$1/build"' --customize-hook="copy-in $work/tree /build" \
 	--customize-hook="upload $work/run /build/run" --customize-hook='chroot "$1" bash /build/run' \
 	--customize-hook="copy-out /build/tree/dist/packages $work/out" \
-	testing /dev/null "deb [signed-by=$keyring] http://deb.debian.org/debian testing main" >"$work/log" 2>&1; then
+	testing /dev/null "deb [signed-by=$keyring] http://deb.debian.org/debian testing main" 2>&1 | tee "$work/log" | progress >&2; then
 	# mmdebstrap ends with a line for each process that ended, often more of them than the lines shown here.
 	sed '/^I: PID /d' "$work/log" | tail -n 25 >&2
 	fail 'The packages could not be built in a folder of Debian testing: its last lines are above.'

@@ -3075,6 +3075,12 @@ if [[ -n ${MOCK_FAIL:-} ]]; then
 	printf 'I: PID %s exited with exit code 0\n' {1..40} >&2
 	exit 1
 fi
+cat "$MOCK/log"
+# The build is not over yet: what it says has to be on the screen by now, and not only once it has ended.
+for _ in {1..100}; do
+	! grep -Fqx 'build: Drawing the wallpapers...' "$MOCK/err" || { touch "$MOCK/seen/live" && break; }
+	sleep 0.1
+done
 for argument; do
 	case $argument in
 	--customize-hook=copy-in\ *) read -r _ tree _ <<<"${argument#*=}" && cp -R "$tree" "$MOCK/seen/tree" ;;
@@ -3093,10 +3099,34 @@ STAND_IN
 		MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/keyring SOURCE_DATE_EPOCH=1700000000 \
 			DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 packages/debian-testing.sh "$@"
 	}
+	# What the real one says, in short: its own steps, apt's lines, and those of the scripts that build the packages.
+	cat >"$root/log" <<'LOG'
+I: automatically chosen format: null
+I: downloading packages with apt...
+I: running --customize-hook in shell: sh -c 'mkdir "$1/build"' exec /tmp/mmdebstrap.n4HV7Wf52S
+debian-testing: Installing what store needs...
+Reading package lists...
+Setting up make (4.4.1-3) ...
+build: Drawing the wallpapers...
+dpkg-deb: building package 'tare-release' in '../tare-release_1.2~rc.1_all.deb'.
+build: Made dist/packages/tare-release_1.2~rc.1_all.deb
+git-accounts: Building Git Accounts 1.1.1...
+I: PID 12 exited with exit code 0
+LOG
 	# Debian testing, checked against Debian's own keyring, with make and the tools that build packages in it.
 	run '1.2~rc.1' "$root/out" 2>"$root/err"
+	# Of all that, the steps alone are shown, each as it starts.
+	diff -u - "$root/err" <<-SHOWN
+		debian-testing: Building the packages in a folder of Debian testing...
+		debian-testing: Downloading packages with apt...
+		debian-testing: Installing what store needs...
+		build: Drawing the wallpapers...
+		build: Made dist/packages/tare-release_1.2~rc.1_all.deb
+		git-accounts: Building Git Accounts 1.1.1...
+		debian-testing: Made 1 packages in $root/out
+	SHOWN
+	[[ -e $root/seen/live ]]
 	[[ $(<"$root/out/tare-release_1.2~rc.1_all.deb") == package && $(ls "$root/out") == 'tare-release_1.2~rc.1_all.deb' ]]
-	grep -Fqx "debian-testing: Made 1 packages in $root/out" "$root/err"
 	grep -Fqx -- '--mode=unshare' "$root/seen/arguments"
 	grep -Fqx "deb [signed-by=$root/keyring] http://deb.debian.org/debian testing main" "$root/seen/arguments"
 	grep -Eq -- '^--include=make,.*,debhelper,dpkg-dev,' "$root/seen/arguments"
@@ -3110,6 +3140,8 @@ STAND_IN
 	grep -Fqx "make packages TARE_VERSION='1.2~rc.1' CACHE= DEBIAN_FOLDER=" "$root/seen/run"
 	grep -Fq 'SOURCE_DATE_EPOCH=1700000000' "$root/seen/run"
 	bash -n "$root/seen/run"
+	# Each of those installs takes a while, and apt's own lines are not shown: the folder says whose needs they are.
+	grep -Fq "printf 'debian-testing: Installing what %s needs...\n' \"\$name\"" "$root/seen/run"
 	# Every package that make setup reads the needs of is one whose needs are installed in the folder.
 	diff -u <(make -n setup | sed -n 's#.*packages/\([a-z-]*\)\.sh unpack.*#\1#p' | LC_ALL=C sort -u) \
 		<(sed -n 's/^for name in \(.*\); do$/\1/p' "$root/seen/run" | tr ' ' '\n' | LC_ALL=C sort -u)
