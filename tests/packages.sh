@@ -2974,6 +2974,7 @@ test_packages_folder() {
 	cat >"$root/bin/mmdebstrap" <<'STAND_IN'
 #!/bin/bash
 printf '%s\n' "$@" >"$MOCK/seen/arguments"
+printf '%s\n' "${!DISPLAY@}" "${!WAYLAND_DISPLAY@}" >"$MOCK/seen/displays"
 [[ -z ${MOCK_FAIL:-} ]] || { echo 'E: no such suite' >&2; exit 1; }
 for argument; do
 	case $argument in
@@ -2991,7 +2992,7 @@ STAND_IN
 	echo key >"$root/keyring"
 	run() {
 		MOCK=$root PATH=$root/bin:$PATH TARE_DEBIAN_KEYRING=$root/keyring SOURCE_DATE_EPOCH=1700000000 \
-			packages/debian-testing.sh "$@"
+			DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 packages/debian-testing.sh "$@"
 	}
 	# Debian testing, checked against Debian's own keyring, with make and the tools that build packages in it.
 	run '1.2~rc.1' "$root/out" 2>"$root/err"
@@ -3000,6 +3001,8 @@ STAND_IN
 	grep -Fqx -- '--mode=unshare' "$root/seen/arguments"
 	grep -Fqx "deb [signed-by=$root/keyring] http://deb.debian.org/debian testing main" "$root/seen/arguments"
 	grep -Eq -- '^--include=make,.*,debhelper,dpkg-dev,' "$root/seen/arguments"
+	# The desktop's display stays out of it: an app's own tests would try to open it there, and be refused.
+	[[ -z $(tr -d '\n' <"$root/seen/displays") ]]
 	# This tree goes in as it is, without what git leaves out, such as dist, and without git's own folder.
 	[[ -x $root/seen/tree/packages/build.sh && -s $root/seen/tree/Makefile ]]
 	[[ ! -e $root/seen/tree/dist && ! -e $root/seen/tree/.git ]]

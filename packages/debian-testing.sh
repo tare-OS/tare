@@ -60,8 +60,10 @@ EOF
 
 printf 'debian-testing: Building the packages in a folder of Debian testing...\n' >&2
 # The folder itself is thrown away: only the packages are taken out of it.
+# The display of the desktop this runs on is kept from it: what runs in the folder may not open it, and an app's own
+# tests, which leave out what needs a display where there is none, would fail.
 # shellcheck disable=SC2016 # mmdebstrap gives each hook the folder as its $1
-if ! mmdebstrap --mode=unshare --variant=buildd \
+if ! env -u DISPLAY -u WAYLAND_DISPLAY mmdebstrap --mode=unshare --variant=buildd \
 	--include=make,ca-certificates,curl,xz-utils,debhelper,dpkg-dev,fakeroot,gnupg,librsvg2-bin,libglib2.0-bin,dconf-cli,unzip,python3,jq,cpio \
 	--customize-hook='mkdir "$1/build"' --customize-hook="copy-in $work/tree /build" \
 	--customize-hook="upload $work/run /build/run" --customize-hook='chroot "$1" bash /build/run' \
