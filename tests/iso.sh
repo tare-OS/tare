@@ -3703,9 +3703,9 @@ EOF
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list. They name testing,
-	# and apt has the setting that lets it have a new codename. The system's own codename is the one Debian's file has.
+	# where Tare's own source names tare, and apt has the setting that lets testing have a new codename. The system's own codename is the one Debian's file has.
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '"'"'Acquire::AllowReleaseInfoChange::Codename "true";'"'"' && grep -q ^VERSION_CODENAME= /etc/os-release && [ "$(grep ^VERSION_CODENAME= /etc/os-release)" = "$(grep ^VERSION_CODENAME= /usr/lib/os-release.debian)" ]' "$root/log"
+	grep -Fqx 'guest [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/tare.sources)" = tare ] && apt-config dump | grep -Fqx '"'"'Acquire::AllowReleaseInfoChange::Codename "true";'"'"' && grep -q ^VERSION_CODENAME= /etc/os-release && [ "$(grep ^VERSION_CODENAME= /etc/os-release)" = "$(grep ^VERSION_CODENAME= /usr/lib/os-release.debian)" ]' "$root/log"
 	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
 	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"
