@@ -395,12 +395,17 @@ if [ -n "$step" ] && [ "$step" = "$(cat /install-test/pause 2>/dev/null)" ]; the
 	say "going on with $step"
 fi
 # The firmware that the test has the installer find (/install-test/firmware names the file of its disc): where the
-# installer keeps what it finds, before the first of the two steps that install from there, and once.
+# installer keeps what it finds, before the first of the two steps that install from there, and once. It is taken from
+# the disc in the network step: the disc is a CD here, and the installer takes it away before the step packages.
+if [ "$step" = network ] && [ -s /install-test/firmware ]; then
+	mkdir -p /install-test/found
+	cp "/cdrom/firmware/$(cat /install-test/firmware)" /install-test/found/ 2>/dev/null || true
+fi
 if [ "$step" = packages ] || [ "$step" = late ]; then
 	if [ -s /install-test/firmware ] && [ ! -e /install-test/firmware-found ]; then
 		: >/install-test/firmware-found
 		mkdir -p /var/cache/firmware
-		if cp "/cdrom/firmware/$(cat /install-test/firmware)" /var/cache/firmware/ 2>/dev/null; then
+		if cp "/install-test/found/$(cat /install-test/firmware)" /var/cache/firmware/ 2>/dev/null; then
 			say "firmware found: $(cat /install-test/firmware)"
 		else
 			say "no firmware to find: $(cat /install-test/firmware)"

@@ -159,7 +159,7 @@ EOF
 			-e "s#^meminfo=/proc/meminfo\$#meminfo=$root/meminfo#; s#^read_mark=/tmp/#read_mark=$root/#" \
 			-e "s#^mounts=/proc/mounts\$#mounts=$root/mounts#; s#^disc_id=/var/lib/#disc_id=$root/#" \
 			-e "s#^base_parts=/usr/lib/#base_parts=$root/#; s#^installer_firmware=/usr/lib/#installer_firmware=$root/installer-#" \
-			-e "s#^firmware_cache=/var/cache/#firmware_cache=$root/cache-#" \
+			-e "s#^firmware_cache=/var/cache/#firmware_cache=$root/cache-#; s#^kept_pool=/tmp/#kept_pool=$root/#" \
 			-e "s#^keyboard_config=/usr/share/console-setup/#keyboard_config=$root/#" \
 			-e "s#^keyboard_mark=/tmp/#keyboard_mark=$root/#; s#^keyboard_settings=/etc/default/#keyboard_settings=$root/settings-#" \
 			installers/debian-hooks.sh
@@ -560,7 +560,7 @@ EOF
 		return 1
 	fi
 	[[ ! -e $root/tare.read-ahead && ! -e $parts ]]
-	rm -r "$root/cdrom" "$root/target/etc"
+	rm -r "$root/cdrom" "$root/target/etc" "$root/tare.pool"
 	# Late: debian-late.sh runs in the new system with the country chosen and no way to answer the installer, under
 	# a text of our own below the progress bar, which the installer is given first, and which then names each step
 	# of the setup's log, once. Its exit code is the hook's.
@@ -1004,8 +1004,26 @@ EOF
 		"logger -t tare Firmware from the image's packages: firmware-amd-graphics firmware-sof-signed") \
 		<(grep -E '^(apt-install|50install-firmware|logger -t tare (The initramfs|Firmware))' "$root/log")
 	[[ $(ls "$firmware") == $'components\nfirmware-realtek_20250410-2_all.deb' ]]
+	# From a CD or DVD, the installer's software step takes the disc away before it runs "packages", so that apt can
+	# mount it. The network step kept the pool's list while the disc was there: the firmware still comes from the pool,
+	# and the pool still goes before the other sources.
+	mkdir -p "$root/cdrom/.disk"
+	touch "$root/cdrom/.disk/base_installable"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" network
+	mv "$root/cdrom" "$root/cdrom-away"
+	rm "$root/target/etc/apt/preferences.d/tare-disc.pref"
+	fill_firmware
+	: >"$root/log"
+	# shellcheck disable=SC2086
+	"${run[@]}" $1 "$root/image/debian-hooks.sh" packages
+	diff -u <(printf '%s\n' 'apt-install --no-recommends firmware-amd-graphics firmware-sof-signed' \
+		"logger -t tare Firmware from the image's packages: firmware-amd-graphics firmware-sof-signed") \
+		<(grep -E '^(apt-install|50install-firmware|logger -t tare Firmware)' "$root/log")
+	[[ $(ls "$firmware") == $'components\nfirmware-realtek_20250410-2_all.deb' ]]
+	grep -Fqx 'Pin: release l=tare-disc' "$root/target/etc/apt/preferences.d/tare-disc.pref"
 	# Debian's own image has no pool: all of it is the installer's.
-	rm -r "$root/cdrom"
+	rm -r "$root/cdrom-away" "$root/tare.pool"
 	fill_firmware
 	: >"$root/log"
 	# shellcheck disable=SC2086
@@ -3813,16 +3831,20 @@ EOF
 	cp "$root/added/install-test/firmware" "$root/guest/install-test/firmware"
 	: >"$root/guest/serial"
 	"${run[@]}" early >/dev/null
+	"${run[@]}" network >/dev/null
 	[[ ! -e $root/guest/cache ]]
+	# The installer's software step has taken the disc away by then, where it is a CD.
+	mv "$root/guest/cdrom" "$root/guest/cdrom-away"
 	"${run[@]}" packages >/dev/null
 	[[ $(<"$root/guest/cache/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb") == "the installer's file" ]]
-	diff -u <(printf 'install-test: %s\n' early 'early ended 0' 'firmware found: firmware-carl9170_1.9.9-450-0.1_all.deb' packages \
+	diff -u <(printf 'install-test: %s\n' early 'early ended 0' network 'network ended 0' 'firmware found: firmware-carl9170_1.9.9-450-0.1_all.deb' packages \
 		'packages ended 0') <(grep -v '^hooks ' "$root/guest/serial")
 	rm "$root/guest/cache/firmware/firmware-carl9170_1.9.9-450-0.1_all.deb"
 	"${run[@]}" late >/dev/null
 	[[ -z $(ls "$root/guest/cache/firmware") ]]
 	# On a system from the image the first such step is the last one. A file that the disc does not have is said.
-	rm -r "$root/guest/cache" "$root/guest/install-test/firmware-found" "$root/guest/cdrom"
+	rm -r "$root/guest/cache" "$root/guest/install-test/firmware-found" "$root/guest/cdrom-away" "$root/guest/install-test/found"
+	"${run[@]}" network >/dev/null
 	: >"$root/guest/serial"
 	"${run[@]}" late >/dev/null
 	diff -u <(printf 'install-test: %s\n' 'no firmware to find: firmware-carl9170_1.9.9-450-0.1_all.deb' late 'late ended 0') \

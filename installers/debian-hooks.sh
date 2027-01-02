@@ -88,6 +88,9 @@ packages=$disc/tare/packages
 tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
+# The pool's list, kept by the network step while the disc is there: on a CD or DVD, the installer's software step takes
+# the disc away before it runs "packages", so that apt in the new system can mount it.
+kept_pool=/tmp/tare.pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref
 # The firmware that the installer found the computer to need (its hw-detect, by the devices' names and by what the
 # kernel asked for and did not get): each package as a file, from the installer's own disc, which has Debian stable's.
@@ -340,6 +343,8 @@ network() {
 	debconf-set apt-setup/use_mirror false
 	debconf-set apt-setup/services-select ''
 	log "Everything comes from the disc: Debian's mirror is not used during the install"
+	cp "$pool" "$kept_pool" ||
+		log "The list of the image's packages could not be kept: from a CD or DVD, the computer's firmware is the installer's own"
 	[ -e "$system_image" ] || return 0
 	if anna-install live-installer; then
 		log 'The system comes from the image: live-installer is loaded'
@@ -397,7 +402,9 @@ hold_initramfs() {
 # older file would go over. The others stay for the installer's part: what the pool does not have, and all of it where
 # apt fails or the disc is Debian's own image, with no pool.
 firmware_from_pool() {
-	[ -e "$pool" ] || return 0
+	pool_list=$pool
+	[ -e "$pool_list" ] || pool_list=$kept_pool
+	[ -e "$pool_list" ] || return 0
 	names=
 	for file in "$firmware_cache"/*.deb; do
 		[ -f "$file" ] || continue
@@ -406,7 +413,7 @@ firmware_from_pool() {
 		if [ -e "/target/var/lib/dpkg/info/$name.list" ]; then
 			rm -f "$file"
 			log "The new system has $name: the installer's older file of it is not installed over it"
-		elif awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$pool"; then
+		elif awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$pool_list"; then
 			names="$names $name"
 		fi
 	done
@@ -466,7 +473,7 @@ packages() {
 	# From the image, the disc's packages come before any other source's, newer ones included: Mozilla's and
 	# GitHub's repositories, which the setup adds with the network, give only what the disc does not have, and
 	# nothing is upgraded during the install. debian-late.sh takes the pin away at the end.
-	if [ -e "$pool" ]; then
+	if [ -e "$pool" ] || [ -e "$kept_pool" ]; then
 		mkdir -p "${disc_pin%/*}"
 		printf '%s\n' 'Package: *' 'Pin: release l=tare-disc' 'Pin-Priority: 990' >"$disc_pin"
 	fi
