@@ -688,6 +688,9 @@ offer_claude ||
 # says what it was.
 packages=/tmp/tare-packages
 packages_failed=
+# The codename of the Debian that was installed, read while the system's name file is still Debian's: what its installer
+# wrote in apt's sources, below.
+debian_codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
 
 # not_installed NAME...: those of them that are not installed, in missing, each after a space.
 not_installed() {
@@ -724,9 +727,8 @@ install_packages() {
 	done
 	theirs=$(dpkg-deb --fsys-tarfile "$packages/tare-release.deb" 2>/dev/null | tar -xO ./usr/lib/os-release 2>/dev/null |
 		sed -n 's/^VERSION_CODENAME=//p')
-	ours=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
-	if [ -z "$theirs" ] || [ "$theirs" != "$ours" ]; then
-		packages_failed="Tare's packages are left out: they are for ${theirs:-no Debian by name}, and this system is Debian ${ours:-with no codename}"
+	if [ -z "$theirs" ] || [ "$theirs" != "$debian_codename" ]; then
+		packages_failed="Tare's packages are left out: they are for ${theirs:-no Debian by name}, and this system is Debian ${debian_codename:-with no codename}"
 		return 0
 	fi
 	# shellcheck disable=SC2086 # one word per file
@@ -1037,22 +1039,74 @@ offer_firefox ||
 # security updates and the release updates, in apt's current format (debian.sources) and with Debian's key
 # named, which the package apt always brings. The installer's own sources.list is left to it: it switches the
 # disc off as a source there, and debian-hooks.sh sources then takes the file away.
+# Tare is always testing: the sources name it so, and not by its codename, which stays with that Debian when it is
+# released. tare-release has the setting with which apt goes on when testing gets another one.
 rm -f "$disc_pin"
 debian_sources=/etc/apt/sources.list.d/debian.sources
 if [ ! -e "$debian_sources" ] && ! grep -Eqs '^deb https?://' /etc/apt/sources.list; then
-	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
-	codename=${codename:-testing}
 	mkdir -p "${debian_sources%/*}"
-	printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' "Suites: $codename $codename-updates" \
+	printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing testing-updates' \
 		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
-		'Types: deb' 'URIs: http://security.debian.org/debian-security' "Suites: $codename-security" \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: testing-security' \
 		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
 		>"$debian_sources"
 	chmod 644 "$debian_sources"
 fi
 
+# From Debian's own image, its installer wrote the mirror to sources.list, by the codename that testing has that day,
+# also where it was asked for testing. Each such name becomes testing's there, and nothing else in the file changes.
+# All of them, or none: the packages and their security updates have to come from one Debian. So where an entry for
+# one of Debian's two addresses names anything else, or one for another address names that codename, which is then a
+# mirror of Debian's, the file stays as it is, and sources_failed says which entry it was.
+debian_list=/etc/apt/sources.list
+sources_failed=
+if [ -e "$debian_list" ]; then
+	if LC_ALL=C awk -v codename="$debian_codename" '
+		{ line = $0 }
+		match(line, /^[ \t]*deb(-src)?[ \t]+(\[[^]]*\][ \t]+)?https?:\/\/[^ \t]+[ \t]+/) {
+			head = substr(line, 1, RLENGTH)
+			rest = substr(line, RLENGTH + 1)
+			address = head
+			sub(/[ \t]+$/, "", address)
+			sub(/^.*[ \t]/, "", address)
+			sub(/\/$/, "", address)
+			debian = address ~ /^https?:\/\/(deb\.debian\.org\/debian|security\.debian\.org\/debian-security)$/
+			suite = rest
+			sub(/[ \t].*$/, "", suite)
+			part = suite
+			sub(/^[^-]*/, "", part)
+			known = part == "" || part == "-updates" || part == "-security"
+			named = codename != "" && known && suite == codename part
+			if (debian && named)
+				line = head "testing" part substr(rest, length(suite) + 1)
+			else if (named || debian && !(known && suite == "testing" part)) {
+				sub(/^[ \t]+/, "", line)
+				other = line
+				exit
+			}
+		}
+		{ text = text line "\n" }
+		END {
+			if (other != "") {
+				print other
+				exit 1
+			}
+			printf "%s", text
+		}' "$debian_list" >"$debian_list.tare"; then
+		cat "$debian_list.tare" >"$debian_list"
+	else
+		sources_failed="Debian's sources do not all name testing: $debian_list is left as it was, for this entry: $(cat "$debian_list.tare")"
+	fi
+	rm -f "$debian_list.tare"
+fi
+
 rm -f -- "$0"
-# The setup's own exit code is the script's. Tare's packages left out are an error too, and the last thing said.
+# The setup's own exit code is the script's. Sources that do not follow testing are an error too, and so are Tare's
+# packages left out, the last thing said.
+if [ -n "$sources_failed" ]; then
+	echo "debian-late: $sources_failed" >&2
+	[ "$code" -ne 0 ] || code=1
+fi
 if [ -n "$packages_failed" ]; then
 	echo "debian-late: $packages_failed" >&2
 	[ "$code" -ne 0 ] || code=1

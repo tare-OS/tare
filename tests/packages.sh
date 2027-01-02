@@ -484,9 +484,11 @@ test_packages_release() {
 	build_packages
 	release=$test_dir/packages/tare-release_0.1.0~test_all.deb
 	[[ $(dpkg-deb -f "$release" Architecture) == all ]]
-	diff -u <(printf '%s\n' ./etc/default/grub.d/tare-release.cfg ./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net \
+	diff -u <(printf '%s\n' ./etc/apt/apt.conf.d/60tare-testing ./etc/default/grub.d/tare-release.cfg \
+		./etc/dpkg/origins/tare ./etc/issue ./etc/issue.net \
 		./usr/lib/os-release ./usr/libexec/tare/grub-name ./usr/share/doc/tare-release/changelog.gz \
-		./usr/share/doc/tare-release/copyright ./usr/share/tare/grub-release.cfg ./usr/share/tare/issue \
+		./usr/share/doc/tare-release/copyright ./usr/share/tare/apt-testing.conf ./usr/share/tare/grub-release.cfg \
+		./usr/share/tare/issue \
 		./usr/share/tare/issue.net ./usr/share/tare/tare-face.svg) <(package_files tare-release)
 	# One plain file in /etc, the only one dpkg keeps when the package is removed; the others there are links.
 	[[ $(dpkg-deb --fsys-tarfile "$release" | tar -tv | awk '/^-/ && $NF ~ /^\.\/etc\// {print $NF}') == ./etc/dpkg/origins/tare ]]
@@ -500,6 +502,43 @@ test_packages_release() {
 	diff -u <(echo Tare) "$root/files/usr/share/tare/issue.net"
 	diff -u <(printf '%s\n' 'Vendor: Tare' 'Parent: Debian') "$root/files/etc/dpkg/origins/tare"
 	[[ $(grep -v '^#' "$root/files/usr/share/tare/grub-release.cfg") == GRUB_DISTRIBUTOR=Tare ]]
+	# The setting of apt's for the day that Debian releases and testing gets a new codename. Here with the real apt
+	# and a repository in a folder, which the source names testing: once its codename is another, apt updates no more,
+	# and with the file it does. Nothing else that a repository says of itself may change with it.
+	[[ $(readlink "$root/files/etc/apt/apt.conf.d/60tare-testing") == /usr/share/tare/apt-testing.conf ]]
+	local apt=$root/apt dist=$root/apt/repository/dists/testing setting=$root/files/usr/share/tare/apt-testing.conf
+	[[ $(grep -v '^//' "$setting") == 'Acquire::AllowReleaseInfoChange::Codename "true";' ]]
+	mkdir -p "$apt/lists/partial" "$apt/cache/archives/partial" "$apt/etc" "$dist/main/binary-amd64"
+	: >"$apt/status"
+	: >"$dist/main/binary-amd64/Packages"
+	echo "deb [trusted=yes arch=amd64] file:$apt/repository testing main" >"$apt/etc/sources.list"
+	# release_as DAY CODENAME [ORIGIN]: what the repository says of itself from that day on.
+	release_as() {
+		printf '%s\n' "Origin: ${3:-Debian}" 'Suite: testing' "Codename: $2" "Date: 0$1 Jan 2026 00:00:00 UTC" \
+			'Architectures: amd64' 'Components: main' SHA256: \
+			" $(sha256sum <"$dist/main/binary-amd64/Packages" | cut -d' ' -f1) 0 main/binary-amd64/Packages" >"$dist/Release"
+	}
+	# apt_update [FILE]: with none of this computer's settings, and with FILE's.
+	apt_update() {
+		{
+			printf 'Dir::Etc::%s "/dev/null";\n' main parts sourceparts preferences preferencesparts
+			printf '%s\n' "Dir::Etc::sourcelist \"$apt/etc/sources.list\";" "Dir::State::lists \"$apt/lists\";" \
+				"Dir::State::status \"$apt/status\";" "Dir::Cache \"$apt/cache\";" 'Debug::NoLocking "true";' \
+				"APT::Sandbox::User \"$(id -un)\";"
+			[[ -z ${1:-} ]] || cat "$1"
+		} >"$apt/apt.conf"
+		LC_ALL=C APT_CONFIG=$apt/apt.conf apt-get update -q >"$apt/log" 2>&1
+	}
+	release_as 1 forky
+	apt_update
+	release_as 2 duke
+	if apt_update; then return 1; fi
+	grep -q "changed its 'Codename' value from 'forky' to 'duke'" "$apt/log"
+	apt_update "$setting"
+	apt_update
+	release_as 3 duke Other
+	if apt_update "$setting"; then return 1; fi
+	grep -q "changed its 'Origin' value from 'Debian' to 'Other'" "$apt/log"
 
 	# base-files, as far as Tare takes its place, and essential as it is: version N calls the system DebianN.
 	for n in 1 2; do

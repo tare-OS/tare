@@ -180,6 +180,8 @@ Removing it takes away what the script made and the two lines; the links go with
 
 ## Versions and the suite
 
+A later design, [Always Debian testing](always-testing-design.md), answers what this section leaves open. Until all of it is built, the rest of this section still holds for Tare's repository and the packages' codename.
+
 - Release `v0.1.0` gives version `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`, which apt sorts before it. The build writes `debian/changelog` from the version it is given. The date is the commit's, so that a build can be repeated.
 - The suite is Debian's codename, `forky`, and not a fixed word. `VERSION_CODENAME` has to match the Debian that a computer follows, and once Debian starts its next testing, old and new installs will differ. The codename is written in one place, and the image's build stops when Debian's testing no longer has it. Serving two suites is designed when that happens.
 - An install from Debian's own image takes whatever testing is on that day. `debian-late.sh` compares the new system's codename with the packages' before it installs them. When they differ it leaves them out, and the install ends with an error that names it: the system is then Debian's next release, which these packages would label wrongly.

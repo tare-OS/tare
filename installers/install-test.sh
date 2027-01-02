@@ -958,6 +958,12 @@ installed_checks() {
 	check "Debian's sources" \
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
+	# They name testing, and not its codename, and apt has the setting with which it goes on once testing has another
+	# one (tare-release).
+	# shellcheck disable=SC2016
+	check 'always testing' \
+		'[ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '\''Acquire::AllowReleaseInfoChange::Codename "true";'\''' \
+		'grep ^Suites: /etc/apt/sources.list.d/debian.sources; apt-config dump | grep ReleaseInfoChange'
 	# The catalogues that list VS Code, Claude and Firefox in Tare Store (debian-late.sh), each with its icon, among the
 	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
 	# the three apps is shown with them.

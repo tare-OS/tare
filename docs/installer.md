@@ -12,7 +12,7 @@ Tare's installer is Debian's, with most of its questions answered. This page say
 | Countries | In English, one list of every country. Debian's own has only the countries with an English locale, such as Botswana and Hong Kong, and the others behind **other** and a continent. The other languages keep Debian's short lists, where they have one |
 | Keyboard | Still asked. In English, the one suggested is the chosen country's: Portuguese for Portugal, where Debian suggests the American one. It is the American one too for a country that Debian's installer has no keyboard for. Going back from that question to choose another country changes the suggestion. Later on, the installer does not ask again by itself: choose **Configure the keyboard** in its menu |
 | Time | The country's time zone, with the clock set from the network |
-| Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout. From Tare's image, the new system has them in apt's current format, in `/etc/apt/sources.list.d/debian.sources`, signed by Debian's key, and no `/etc/apt/sources.list` |
+| Package sources | During the install, the image alone. Afterwards, Debian's mirror (`deb.debian.org`), with security updates, updates and firmware. With Debian's own image, the mirror throughout. From Tare's image, the new system has them in apt's current format, in `/etc/apt/sources.list.d/debian.sources`, signed by Debian's key, and no `/etc/apt/sources.list`. Either way they name [`testing`](#always-testing), not its codename |
 | Accounts | No root password: your user gets `sudo` |
 | Software | GNOME without the apps below, and Debian's standard tools, upgraded during the install. No popularity contest |
 
@@ -207,13 +207,28 @@ This is for installs from the image. An [install from the network](../README.md#
 
 The build asks GitHub's API which release is the latest. GitHub answers 60 such questions an hour without a token, counted by network address. `GH_TOKEN`, where it is set, goes to the API with each question; the release and image workflows set it.
 
+### Always testing
+
+Debian testing has a codename, `forky` today, which stays behind with that Debian when it is released. So the new system's sources name `testing`, `testing-updates` and `testing-security`, and the system follows testing across Debian's releases.
+
+- From Tare's image, `debian-late.sh` writes them so.
+- From Debian's own image, its installer writes the codename to `/etc/apt/sources.list`, and `debian-late.sh` puts testing's names in its place. It changes all of Debian's entries or none. Where one of them names another suite, such as `forky-backports`, or a mirror of Debian's at another address, the file stays as it is. The install goes on and ends with an error, and the installer's log has a line with `debian-late:` that names the entry.
+
+When testing gets a new codename, apt updates nothing from it until someone accepts that. The package `tare-release` has the setting that does, `/etc/apt/apt.conf.d/60tare-testing`. It is for every source on the computer, and for the codename alone: apt checks each source's signature as before. To be asked again, put this in a file of your own with a later name, such as `/etc/apt/apt.conf.d/90local`:
+
+```
+Acquire::AllowReleaseInfoChange::Codename "false";
+```
+
+[The design](always-testing-design.md) says why, and what was tried.
+
 ### Installing from the image alone
 
 The system is the same with a network and without one: Debian's mirror is not used during the install, so nothing comes in a newer version than the image's own. Once the system is running, it takes newer packages from the mirror, with Tare Store's updates.
 
 The image's package index is not signed, because Debian's own for testing stops being valid a week after it is made. The new system trusts the image only during the install: at the end, the image's line in the package sources is turned off.
 
-The Debian installer always writes `/etc/apt/sources.list`, in apt's older format, and apt offers to convert that file (`apt modernize-sources`) whatever is in it, the comments the installer leaves there too. Tare writes Debian's sources itself, in the current format, to `debian.sources`. Once the installer has changed `sources.list` for the last time and it names no source any more, Tare removes it. From Debian's own image the installer writes the mirror there itself, and the file stays as it is: `apt modernize-sources` converts it on the new system.
+The Debian installer always writes `/etc/apt/sources.list`, in apt's older format, and apt offers to convert that file (`apt modernize-sources`) whatever is in it, the comments the installer leaves there too. Tare writes Debian's sources itself, in the current format, to `debian.sources`. Once the installer has changed `sources.list` for the last time and it names no source any more, Tare removes it. From Debian's own image the installer writes the mirror there itself, and the file stays, with [testing's names](#always-testing) in it: `apt modernize-sources` converts it on the new system.
 
 The build stops if the installer's kernel and the kernel module packages on the image are of different versions. That fault makes an installer stop at "No kernel modules were found".
 

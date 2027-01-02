@@ -1,3 +1,4 @@
 usr/share/tare/issue etc/issue
 usr/share/tare/issue.net etc/issue.net
 usr/share/tare/grub-release.cfg etc/default/grub.d/tare-release.cfg
+usr/share/tare/apt-testing.conf etc/apt/apt.conf.d/60tare-testing

@@ -1278,31 +1278,80 @@ EOF
 	grep -Fqx "install.sh with $root/fs/tmp/tare-downloads" "$root/log"
 	rmdir "$root/fs/tmp/tare-downloads"
 	# Installed from the image with no network, the system has no mirror in its sources: Debian's goes in, for
-	# the release the system is, with its security and release updates, after the setup, and the pin that put
-	# the disc first goes. It is written in apt's current format, in debian.sources, with Debian's key named; the
+	# testing by that name and not by its codename, with its security and release updates, after the setup, and the
+	# pin that put the disc first goes. It is written in apt's current format, in debian.sources, with Debian's key named; the
 	# installer's sources.list, with the disc's line, is left to the installer.
 	local debian_sources="$root/fs/etc/apt/sources.list.d/debian.sources"
 	echo 'deb cdrom:[Debian]/ forky main' >"$root/fs/etc/apt/sources.list"
 	echo pin >"$root/fs/etc/apt/preferences.d/tare-disc.pref"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
-	diff -u <(printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: forky forky-updates' \
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing testing-updates' \
 		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
-		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: forky-security' \
+		'Types: deb' 'URIs: http://security.debian.org/debian-security' 'Suites: testing-security' \
 		'Components: main non-free-firmware' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg') "$debian_sources"
 	[[ $(<"$root/fs/etc/apt/sources.list") == 'deb cdrom:[Debian]/ forky main' && $(stat -c %a "$debian_sources") == 644 ]]
 	[[ ! -e $root/fs/etc/apt/preferences.d/tare-disc.pref ]]
-	# With Debian's sources there already, they stay as they are: a debian.sources, or a mirror in sources.list,
-	# as the installer writes it from Debian's own image.
+	# With a debian.sources there already, it stays as it is.
 	echo theirs >"$debian_sources"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
 	[[ $(<"$debian_sources") == theirs ]]
 	rm "$debian_sources"
-	echo 'deb https://deb.debian.org/debian/ forky main' >"$root/fs/etc/apt/sources.list"
+	# From Debian's own image the installer has written sources.list, with testing's codename of that day: forky here,
+	# and then the next one, for which Tare's packages are left out. The three names become testing's, in Debian's
+	# entries alone, and the rest of the file stays as it is, to its blank last line: the comments, the disc's line,
+	# another maker's entry.
+	local list="$root/fs/etc/apt/sources.list" name_file="$root/fs/etc/os-release" codename bad
+	# installer_list CODENAME: that file, with the codename in place of each @.
+	installer_list() {
+		sed "s/@/$1/" <<'EOF'
+#deb cdrom:[Debian GNU/Linux @ - NETINST]/ @ main
+
+deb http://deb.debian.org/debian/ @ main non-free-firmware
+deb-src http://deb.debian.org/debian/ @ main non-free-firmware
+
+deb [arch=amd64] https://security.debian.org/debian-security @-security main non-free-firmware
+# @-updates, to get updates before a point release is made
+	deb http://deb.debian.org/debian @-updates main non-free-firmware
+deb [trusted=yes] cdrom:[Debian]/ forky main
+deb https://example.org/apt stable main
+
+EOF
+	}
+	for codename in forky duke; do
+		echo "VERSION_CODENAME=$codename" >"$name_file"
+		installer_list "$codename" >"$list"
+		late_script
+		code=0
+		PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh" 2>"$root/err" || code=$?
+		[[ ! -e $debian_sources && $(ls "$root/fs/etc/apt"/sources.list*) != *sources.list.tare* ]]
+		diff -u <(installer_list "$codename" | sed -E "/^\s*deb.*debian\.org/ s/ $codename/ testing/") "$list"
+		[[ $(grep -c ' testing' "$list") == 4 ]]
+		if [[ $codename == forky ]]; then ((code == 0)); else ((code == 1)); fi
+		if grep -q "Debian's sources" "$root/err"; then return 1; fi
+	done
+	# Once they name testing, a second run changes nothing. All of them change, or none: with one that names something
+	# else, or a mirror of Debian's that is not one of the two addresses, the file stays as it is, and the script ends
+	# with an error that names the entry. The system would follow two Debians.
+	echo 'VERSION_CODENAME=forky' >"$name_file"
+	installer_list testing >"$list"
+	cp "$list" "$root/list"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh"
-	[[ ! -e $debian_sources && $(<"$root/fs/etc/apt/sources.list") == 'deb https://deb.debian.org/debian/ forky main' ]]
+	cmp "$root/list" "$list"
+	for bad in 'deb http://deb.debian.org/debian/ trixie-backports main' 'deb-src http://deb.debian.org/debian sid main' \
+		'deb http://mirror.example.org/debian/ forky main'; do
+		{ installer_list forky && echo "$bad"; } >"$list"
+		cp "$list" "$root/list"
+		late_script
+		code=0
+		PATH="$root/bin:$PATH" MOCK_LOG="$root/log" TARE_COUNTRY=PT sh "$root/late.sh" 2>"$root/err" || code=$?
+		((code == 1))
+		cmp "$root/list" "$list"
+		[[ $(<"$root/err") == "debian-late: Debian's sources do not all name testing: $list is left as it was, for this entry: $bad" ]]
+		grep -Fqx install.sh "$root/log"
+	done
 	# The setup's exit code is the script's, and the sources are written all the same.
 	rm "$root/fs/etc/apt/sources.list"
 	late_script
@@ -3651,13 +3700,16 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 34 && $(grep -c '^\$ ' "$out/bios-checks.log") == 67 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 35 && $(grep -c '^\$ ' "$out/bios-checks.log") == 69 ]]
 	grep -Fqx "== the first account's picture" "$out/bios-checks.log"
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 67 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 69 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
-	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list.
+	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list. They name testing,
+	# and apt has the setting that lets it have a new codename.
+	# shellcheck disable=SC2016
+	grep -Fqx 'guest [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '"'"'Acquire::AllowReleaseInfoChange::Codename "true";'"'"'' "$root/log"
 	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
 	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"
@@ -3841,7 +3893,7 @@ test_debian_trial_uefi() {
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 39 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 40 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -3959,7 +4011,7 @@ test_debian_trial_checks() {
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 34 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 35 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
