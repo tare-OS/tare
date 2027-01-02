@@ -75,14 +75,11 @@ These come with the package `tare-desktop-settings`, which [`debian-late.sh`](..
 
 The image has them in `/tare/packages`. What they depend on comes from the image too, with a network and without one. An install from the network fetches the twelve from beside the answers.
 
-All twelve are installed, or none. They are left out when:
+All twelve are installed, or none. They are left out when one of the twelve is missing, or is damaged and cannot be read to its end.
 
-- One of the twelve is missing, or is damaged and cannot be read to its end.
-- The Debian that was installed has another codename than the one the packages were built for. That can happen with Debian's own image, which installs whatever testing is on that day.
+The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme, Tare Store and Git Accounts. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which one it was. The same happens when apt cannot install them.
 
-The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, Tare Theme, Tare Store and Git Accounts. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which of these it was. The same happens when apt cannot install them.
-
-To add them later, download the twelve `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`. Do not do this where the codename differs: the packages would give that Debian the other one's codename.
+To add them later, download the twelve `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`.
 
 ### VS Code
 
@@ -219,6 +216,8 @@ When testing gets a new codename, apt updates nothing from it until someone acce
 ```
 Acquire::AllowReleaseInfoChange::Codename "false";
 ```
+
+The system's own codename, which `lsb_release -cs` gives, is Debian's too. `tare-release` takes it from Debian's name file, which it keeps as `/usr/lib/os-release.debian`, when it is set up and each time `base-files` updates that file. So `dpkg --verify` lists `/usr/lib/os-release` as changed.
 
 [The design](always-testing-design.md) says why, and what was tried.
 

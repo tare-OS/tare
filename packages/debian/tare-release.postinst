@@ -1,11 +1,27 @@
 #!/bin/sh
 # tare-release, set up. The name itself needs nothing done here: it is in files, which are in place once the package
-# is unpacked. Left for here are dpkg's vendor, GRUB and the picture of new accounts.
+# is unpacked. Left for here are Debian's codename, dpkg's vendor, GRUB and the picture of new accounts. dpkg also runs
+# this when base-files has updated Debian's name file (tare-release.triggers), for the codename alone.
 # Files are under DPKG_ROOT, which is empty on a real system. A folder that is not a computer has neither
 # /sys/firmware/efi nor GRUB's menu, so nothing of GRUB's is run for it.
 set -e
 
 readonly root="${DPKG_ROOT:-}"
+
+# The codename is Debian's, and Tare's name file comes without one: its line is taken from Debian's own file, which
+# preinst moved aside, each time that file or this one is new. Where Debian's has none, Tare's gets none. The file is
+# written beside the old one and takes its place whole: programs read it at any time.
+case $1 in
+configure | triggered)
+	name=$root/usr/lib/os-release
+	{
+		sed '/^VERSION_CODENAME=/d' "$name"
+		[ ! -e "$name.debian" ] || sed -n '/^VERSION_CODENAME=/p' "$name.debian"
+	} >"$name.tare"
+	chmod 644 "$name.tare"
+	mv -f "$name.tare" "$name"
+	;;
+esac
 
 case $1 in
 configure | abort-remove)

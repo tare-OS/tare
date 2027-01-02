@@ -1,0 +1,4 @@
+# Debian's name file has the codename of the Debian that this is, and base-files brings a new one after each release of
+# Debian's: Tare's file follows. The path is the one preinst moved that file to, since dpkg activates no trigger for its
+# own name while it is moved aside. noawait: base-files does not wait for Tare's package to be set up.
+interest-noawait /usr/lib/os-release.debian

@@ -465,12 +465,6 @@ printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' 'Suites: testing
 update_lists deb.debian.org_debian_dists_testing_InRelease
 codename=$(sed -n 's/^Codename: //p' "$apt_dir/lists/deb.debian.org_debian_dists_testing_InRelease")
 [[ $codename =~ ^[a-z]+$ ]] || fail "Debian's package lists for testing do not name its codename."
-# Tare's packages are for one Debian, by its codename (packages/repository.conf): the system's name file has it, and
-# so has Tare's apt source. Once Debian's testing is the next one, an install would leave them out.
-# shellcheck source=../packages/repository.conf
-suite=$(. "$here/../packages/repository.conf" && printf '%s' "$suite")
-[[ $codename == "$suite" ]] ||
-	fail "Debian testing is $codename, and Tare's packages are for $suite (packages/repository.conf): an install from this image would leave them out."
 gnome=$(TARE_INSTALLER_PIN=$apt_dir/preferences/installer.pref sh "$here/debian-late.sh" packages) ||
 	fail "Unable to work out GNOME's packages without the apps Tare leaves out."
 printf '%s\n' 'Types: deb' 'URIs: https://packages.mozilla.org/apt' 'Suites: mozilla' 'Components: main' \

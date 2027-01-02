@@ -2,7 +2,6 @@ PRETTY_NAME="Tare"
 NAME="Tare"
 ID=tare
 ID_LIKE=debian
-VERSION_CODENAME=@SUITE@
 LOGO=tare-logo
 HOME_URL="https://github.com/tare-OS/tare"
 SUPPORT_URL="https://github.com/tare-OS/tare"

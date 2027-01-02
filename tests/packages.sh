@@ -540,8 +540,14 @@ test_packages_release() {
 	if apt_update "$setting"; then return 1; fi
 	grep -q "changed its 'Origin' value from 'Debian' to 'Other'" "$apt/log"
 
-	# base-files, as far as Tare takes its place, and essential as it is: version N calls the system DebianN.
-	for n in 1 2; do
+	# Tare's name file has no codename of Debian's as it comes: the package takes the line from Debian's own file.
+	diff -u <(printf '%s\n' 'PRETTY_NAME="Tare"' 'NAME="Tare"' ID=tare ID_LIKE=debian LOGO=tare-logo \
+		'HOME_URL="https://github.com/tare-OS/tare"' 'SUPPORT_URL="https://github.com/tare-OS/tare"' \
+		'BUG_REPORT_URL="https://github.com/tare-OS/tare/issues"') "$root/files/usr/lib/os-release"
+
+	# base-files, as far as Tare takes its place, and essential as it is: version N calls the system DebianN. The
+	# first two have a codename each, as testing before and after a release of Debian's, and the third has none.
+	for n in 1 2 3; do
 		deb=$root/base$n
 		mkdir -p "$deb/DEBIAN" "$deb/usr/lib" "$deb/etc/dpkg/origins"
 		printf '%s\n' 'Package: base-files' "Version: $n" 'Architecture: all' 'Essential: yes' \
@@ -556,6 +562,10 @@ fi
 EOF
 		chmod 755 "$deb/DEBIAN/postinst"
 		echo "NAME=Debian$n" >"$deb/usr/lib/os-release"
+		case $n in
+		1) echo VERSION_CODENAME=forky >>"$deb/usr/lib/os-release" ;;
+		2) echo VERSION_CODENAME=duke >>"$deb/usr/lib/os-release" ;;
+		esac
 		ln -s ../usr/lib/os-release "$deb/etc/os-release"
 		echo "Debian $n" >"$deb/etc/issue"
 		echo "Debian $n for the network" >"$deb/etc/issue.net"
@@ -577,6 +587,12 @@ EOF
 		printf '%s|%s|%s|%s\n' "$(sed -n 's/^NAME=//p' "$fs/usr/lib/os-release")" "$(head -n1 "$(in_fs /etc/issue)")" \
 			"$(readlink "$fs/etc/dpkg/origins/default")" "$(sed -n 's/^NAME=//p' "$fs/usr/lib/os-release.debian" 2>/dev/null || true)"
 	}
+	# named CODENAME: Tare's name file as it comes, with that codename's line after it, or with none, and nothing of
+	# the script's beside it.
+	named() {
+		diff -u <(cat "$root/files/usr/lib/os-release" && echo "${1:+VERSION_CODENAME=$1}" | sed '/^$/d') "$fs/usr/lib/os-release"
+		[[ $(stat -c %a "$fs/usr/lib/os-release") == 644 && $(cd "$fs/usr/lib" && echo os-release*) == 'os-release os-release.debian' ]]
+	}
 	# A computer with a BIOS, or a container: no /sys/firmware/efi, and no program of GRUB's. GRUB's folder is there
 	# to show that nothing touches it.
 	dpkg_tools "$tools"
@@ -594,23 +610,34 @@ EOF
 	dpkg_in --configure -a
 	warned
 	[[ $(state) == '"Tare"|Tare \n \l|tare|Debian1' ]]
+	named forky
 	dpkg_in --audit
 	[[ ! -s $fs.log && ! -s $fs.err ]]
+	# Debian releases: the codename follows in the run of dpkg that updates base-files, and stays through an update of
+	# Tare's own package, below.
 	dpkg_in -i "$root/base2.deb"
 	warned
 	[[ $(state) == '"Tare"|Tare \n \l|tare|Debian2' ]]
+	named duke
 	[[ $(<"$fs/etc/issue.debian") == 'Debian 2' && $(<"$fs/etc/issue.net.debian") == 'Debian 2 for the network' ]]
 	[[ $(<"$(in_fs /etc/issue.net)") == Tare && $(readlink "$fs/etc/os-release") == ../usr/lib/os-release ]]
 	dpkg_in -i "$release"
 	warned
 	[[ $(state) == '"Tare"|Tare \n \l|tare|Debian2' ]]
-	diff -u <(printf '%s\n' 'PRETTY_NAME="Tare"' 'NAME="Tare"' ID=tare ID_LIKE=debian VERSION_CODENAME=forky LOGO=tare-logo \
-		'HOME_URL="https://github.com/tare-OS/tare"' 'SUPPORT_URL="https://github.com/tare-OS/tare"' \
-		'BUG_REPORT_URL="https://github.com/tare-OS/tare/issues"') "$fs/usr/lib/os-release"
+	named duke
+	# Where Debian's file has no codename, Tare's has none either, and it is back with Debian's.
+	dpkg_in -i "$root/base3.deb"
+	warned
+	named ''
+	dpkg_in -i "$root/base2.deb"
+	named duke
+	dpkg_in --audit
+	[[ ! -s $fs.log && ! -s $fs.err ]]
 	# Removed: Debian's files are back, as base-files last updated them. Purged: nothing of Tare's is left.
 	dpkg_in -r tare-release
 	warned
 	[[ $(state) == 'Debian2|Debian 2|debian|' ]]
+	cmp "$root/base2/usr/lib/os-release" "$fs/usr/lib/os-release"
 	[[ $(<"$fs/etc/issue.net") == 'Debian 2 for the network' && ! -L $fs/etc/issue && ! -L $fs/etc/issue.net ]]
 	dpkg_in -P tare-release
 	dpkg_in --audit

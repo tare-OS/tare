@@ -1299,7 +1299,7 @@ EOF
 	[[ $(<"$debian_sources") == theirs ]]
 	rm "$debian_sources"
 	# From Debian's own image the installer has written sources.list, with testing's codename of that day: forky here,
-	# and then the next one, for which Tare's packages are left out. The three names become testing's, in Debian's
+	# and then the next one, where Tare's packages are installed all the same. The three names become testing's, in Debian's
 	# entries alone, and the rest of the file stays as it is, to its blank last line: the comments, the disc's line,
 	# another maker's entry.
 	local list="$root/fs/etc/apt/sources.list" name_file="$root/fs/etc/os-release" codename bad
@@ -1328,8 +1328,9 @@ EOF
 		[[ ! -e $debian_sources && $(ls "$root/fs/etc/apt"/sources.list*) != *sources.list.tare* ]]
 		diff -u <(installer_list "$codename" | sed -E "/^\s*deb.*debian\.org/ s/ $codename/ testing/") "$list"
 		[[ $(grep -c ' testing' "$list") == 4 ]]
-		if [[ $codename == forky ]]; then ((code == 0)); else ((code == 1)); fi
-		if grep -q "Debian's sources" "$root/err"; then return 1; fi
+		((code == 0))
+		[[ ! -s $root/err ]]
+		grep -q '^apt-get install .*/tare-release\.deb' "$root/log"
 	done
 	# Once they name testing, a second run changes nothing. All of them change, or none: with one that names something
 	# else, or a mirror of Debian's that is not one of the two addresses, the file stays as it is, and the script ends
@@ -1514,10 +1515,9 @@ EOF
 			return 1
 		fi
 	done
-	# Tare's packages are left out, all of them, where the system is another Debian than the one they are for (their
-	# codename is the one in tare-release's own system name file), where one is missing, as with no folder of them
-	# at all, and where one is damaged, be it at its start or at its end. The setup still runs, and the script ends
-	# with an error, one line that names what was wrong.
+	# Tare's packages are left out, all of them, where one is missing, as with no folder of them at all, and where one
+	# is damaged, be it at its start or at its end. The setup still runs, and the script ends with an error, one line
+	# that names what was wrong.
 	left_out() {
 		late_script
 		if PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED='' sh "$root/late.sh" 2>"$root/err"; then
@@ -1529,9 +1529,6 @@ EOF
 			return 1
 		fi
 	}
-	echo 'VERSION_CODENAME=duke' >"$root/fs/etc/os-release"
-	left_out 'they are for forky, and this system is Debian duke'
-	echo 'VERSION_CODENAME=forky' >"$root/fs/etc/os-release"
 	mv "$packages/tare-branding.deb" "$root/tare-branding.deb"
 	left_out 'tare-branding.deb is missing'
 	: >"$packages/tare-branding.deb"
@@ -2387,12 +2384,7 @@ EOF
 test_debian_iso_packages() {
 	local root="$test_dir/debian-iso-packages" iso build out kernel subtitle output file building
 	iso_stand_ins
-	# It stops where Debian's testing is no longer the Debian that Tare's packages are for (packages/repository.conf):
-	# an install would leave them out. And where the folder given does not have one of them.
-	if output=$(MOCK_SIG=good MOCK_CODENAME=duke "${build[@]}" 2>&1) ||
-		[[ $output != *"Debian testing is duke, and Tare's packages are for forky"* ]]; then
-		return 1
-	fi
+	# It stops where the folder given does not have one of them.
 	mkdir "$root/few"
 	cp "$test_dir/packages"/tare-{archive-keyring,release}_*.deb "$root/few/"
 	if output=$(MOCK_SIG=good "${build[@]/#TARE_PACKAGES=*/TARE_PACKAGES=$root/few}" 2>&1) ||
@@ -2408,7 +2400,11 @@ test_debian_iso_packages() {
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-release.deb" Package Version | xargs) == 'Package: tare-release Version: 0~dev' ]]
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-theme.deb" Version) == [0-9]*+tare0~dev ]]
 	rm -r "$out"
-	MOCK_SIG=good TARE_VERSION=0.1.0~rc.1 "${building[@]}" >/dev/null 2>&1
+	# Here Debian's testing has another codename, as after a release of Debian's: the image is built as before, with its
+	# index of packages under that.
+	MOCK_SIG=good MOCK_CODENAME=duke TARE_VERSION=0.1.0~rc.1 "${building[@]}" >/dev/null 2>&1
+	[[ $(ls "$out/dists") == duke ]]
+	grep -Fqx 'Codename: duke' "$out/dists/duke/Release"
 	[[ $(dpkg-deb -f "$out/tare/packages/tare-branding.deb" Package Version | xargs) == 'Package: tare-branding Version: 0.1.0~rc.1' ]]
 	# What that needs is asked for as packages/build.sh asks, and before anything is downloaded. Here the tools are
 	# the stand-ins and what the script itself runs first.
@@ -3707,9 +3703,9 @@ EOF
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list. They name testing,
-	# and apt has the setting that lets it have a new codename.
+	# and apt has the setting that lets it have a new codename. The system's own codename is the one Debian's file has.
 	# shellcheck disable=SC2016
-	grep -Fqx 'guest [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '"'"'Acquire::AllowReleaseInfoChange::Codename "true";'"'"'' "$root/log"
+	grep -Fqx 'guest [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '"'"'Acquire::AllowReleaseInfoChange::Codename "true";'"'"' && grep -q ^VERSION_CODENAME= /etc/os-release && [ "$(grep ^VERSION_CODENAME= /etc/os-release)" = "$(grep ^VERSION_CODENAME= /usr/lib/os-release.debian)" ]' "$root/log"
 	grep -Fqx "guest [ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" "$root/log"
 	grep -Fqx "== the installer's log, which is this computer's $out/bios-install.log" "$out/bios-checks.log"
 	grep -q "^\$ grep -aE '(grub-name|.*' $out/bios-install.log | head -n 3\$" "$out/bios-checks.log"

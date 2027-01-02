@@ -688,8 +688,7 @@ offer_claude ||
 # says what it was.
 packages=/tmp/tare-packages
 packages_failed=
-# The codename of the Debian that was installed, read while the system's name file is still Debian's: what its installer
-# wrote in apt's sources, below.
+# The codename of the Debian that was installed: what its installer wrote in apt's sources, below.
 debian_codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null || true)
 
 # not_installed NAME...: those of them that are not installed, in missing, each after a space.
@@ -700,11 +699,9 @@ not_installed() {
 	done
 }
 
-# install_packages NAME...: all of them, or none. None where a file is missing or cannot be read to its end, and
-# none where the system is another Debian than the one the packages are for. Their codename is the one in
-# tare-release's system name file, and the system's is read before that file takes its place: an install from
-# Debian's own image takes whatever its testing is that day, and the packages would call a later one by this
-# one's name. packages_failed is then what went wrong, in a line, and stays empty otherwise.
+# install_packages NAME...: all of them, or none. None where a file is missing or cannot be read to its end.
+# packages_failed is then what went wrong, in a line, and stays empty otherwise. They are for testing, whatever its
+# codename is that day: tare-release takes that from Debian's own name file.
 # A system from the system image has them already: there they are only checked, and none is installed.
 install_packages() {
 	if [ -n "$from_image" ]; then
@@ -725,12 +722,6 @@ install_packages() {
 		fi
 		files="$files $file"
 	done
-	theirs=$(dpkg-deb --fsys-tarfile "$packages/tare-release.deb" 2>/dev/null | tar -xO ./usr/lib/os-release 2>/dev/null |
-		sed -n 's/^VERSION_CODENAME=//p')
-	if [ -z "$theirs" ] || [ "$theirs" != "$debian_codename" ]; then
-		packages_failed="Tare's packages are left out: they are for ${theirs:-no Debian by name}, and this system is Debian ${debian_codename:-with no codename}"
-		return 0
-	fi
 	# shellcheck disable=SC2086 # one word per file
 	if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q $files; then
 		not_installed "$@"

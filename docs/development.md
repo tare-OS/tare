@@ -48,7 +48,7 @@ Twelve Debian packages hold what makes an installed system Tare's. Eight are bui
 
 `make packages` builds them in `dist/packages`. On a release branch, such as `dev/v0.4.0`, their version is `0.4.0~dev`, which apt sorts after the last release and before 0.4.0: a system installed from such a build keeps its packages until 0.4.0 is out. On any other branch it is `0~dev`, older than every release, so the first update of such a system brings the last release's packages. `make packages TARE_VERSION=0.1.0` gives them another version. Two builds of one branch have the same version, so apt does not update from one to the other. [`packages/build.sh`](../packages/build.sh) builds the first seven and actionlint, [`packages/icons.sh`](../packages/icons.sh) the icon service, [`packages/tare-sources.sh`](../packages/tare-sources.sh) `tare-sources`, [`packages/store.sh`](../packages/store.sh) the store, and [`packages/git-accounts.sh`](../packages/git-accounts.sh) Git Accounts.
 
-The repository's address and Debian's codename are written in one file, [`packages/repository.conf`](../packages/repository.conf).
+The repository's address and the name of its suite are written in one file, [`packages/repository.conf`](../packages/repository.conf). Debian's codename is written nowhere: a computer has it [from Debian](installer.md#always-testing).
 
 ### The dock, the top bar and the theme
 
@@ -254,7 +254,7 @@ The test asks the new system whether it is Tare's:
 - The desktop setup's log: the last of its five steps ran, and it ended well.
 - The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress: the five extensions that are switched on, each that has settings with its schema compiled, the last three as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher, the theme service and the icon service.
-- The computer's apt sources: `tare-sources list` names Debian's. They name [`testing`](installer.md#always-testing) and not its codename, and apt has the setting that accepts a new one.
+- The computer's apt sources: `tare-sources list` names Debian's. They name [`testing`](installer.md#always-testing) and not its codename, and apt has the setting that accepts a new one. The system's own codename is the one in Debian's name file.
 - [The computer's firmware](installer.md#the-computers-firmware): the test has the installer find one small firmware package, as it does for a computer that needs it, and the new system has to have it at the pool's version, not at the version of the installer's own file. A virtual machine needs no firmware, so without this nothing would try that path. The test takes the package with the fewest files that both the installer's `/firmware` folder and the pool have, at two versions where it can, and never the microcode, which the installer installs by another way. An image with no firmware in its pool is not asked.
 - The country's formats: dates in the way of Portugal on a system in English. With `TEST_LANGUAGE=pt` the language's own locale has them, and the test does not ask.
 

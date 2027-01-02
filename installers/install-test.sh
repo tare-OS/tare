@@ -959,11 +959,11 @@ installed_checks() {
 		"[ ! -e /etc/apt/sources.list ] && grep -Fqx 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' /etc/apt/sources.list.d/debian.sources" \
 		'ls /etc/apt/sources.list /etc/apt/sources.list.d; cat /etc/apt/sources.list.d/debian.sources'
 	# They name testing, and not its codename, and apt has the setting with which it goes on once testing has another
-	# one (tare-release).
+	# one (tare-release). The system's own codename is the one in Debian's name file, which that package moved aside.
 	# shellcheck disable=SC2016
 	check 'always testing' \
-		'[ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '\''Acquire::AllowReleaseInfoChange::Codename "true";'\''' \
-		'grep ^Suites: /etc/apt/sources.list.d/debian.sources; apt-config dump | grep ReleaseInfoChange'
+		'[ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && apt-config dump | grep -Fqx '\''Acquire::AllowReleaseInfoChange::Codename "true";'\'' && grep -q ^VERSION_CODENAME= /etc/os-release && [ "$(grep ^VERSION_CODENAME= /etc/os-release)" = "$(grep ^VERSION_CODENAME= /usr/lib/os-release.debian)" ]' \
+		'grep ^Suites: /etc/apt/sources.list.d/debian.sources; apt-config dump | grep ReleaseInfoChange; grep ^VERSION_CODENAME= /etc/os-release /usr/lib/os-release.debian'
 	# The catalogues that list VS Code, Claude and Firefox in Tare Store (debian-late.sh), each with its icon, among the
 	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
 	# the three apps is shown with them.

@@ -1,6 +1,6 @@
 # Always Debian testing: design
 
-Status: approved by the owner on 2027-01-02. Built so far: steps 1 and 2 of the [order of work](#order-of-work).
+Status: approved by the owner on 2027-01-02. Built so far: steps 1 to 3 of the [order of work](#order-of-work).
 
 ## Why
 
@@ -37,6 +37,8 @@ The owner decided on 2027-01-01 that Tare is always testing. [Tare's own package
 - An install, from the image or from the network, ends with a codename in Debian's sources.
 
 ## Today
+
+This is how it was on 2027-01-01, before any of this was built.
 
 | Where | What it has | Written by |
 |---|---|---|
@@ -191,7 +193,7 @@ Two things are worth a look at the next release of Tare, and get a short note in
 
 1. The test that decides, by hand, in a virtual machine. Done on 2027-01-02.
 2. The setting, and new installs that name `testing`, with their tests and the install test's check. Built on 2027-01-02.
-3. The name file's codename from Debian's, with the two comparisons taken out.
+3. The name file's codename from Debian's, with the two comparisons taken out. Built on 2027-01-02.
 4. The suite's new name, in a release that takes [three steps by hand](#tares-repository).
 5. The docs: what Tare promises in the README, the installer's and the setup's pages, the note in development.md, and a line in [packages-design.md](packages-design.md) that points here.
 
