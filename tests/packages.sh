@@ -1749,7 +1749,7 @@ test_packages_theme() {
 		"$topbar/schemas/org.gnome.shell.extensions.tare-topbar."{tray,bluetooth,hide}.gschema.xml \
 		"$topbar/src/"{'bluetooth/*','hide/*',hide/intellihide.js,hide/desktopIconsIntegration.js} \
 		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' 'actionlint/*' \
-		"extensions/$tiling/*" "extensions/$usb/*" "extensions/$switcher/"{'*',lib.js,effects/glitch_effect.glsl} \
+		"extensions/$tiling/*" "extensions/$usb/*" "extensions/$switcher/"{'*',src/lib.js,src/effects/glitch_effect.glsl} \
 		"extensions/$switcher/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
 		store/tare-{dock,topbar,task-switcher,tiling}'/*' 'store/*.xml' \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do

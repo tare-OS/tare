@@ -112,14 +112,14 @@ Comment:
  it, as its project published it. Its files name the projects that parts of
  them are from: Desktop Cube, Night Theme Switcher, Blur my Shell and Mutter.
 
-Files: extensions/tare-task-switcher@tare-os/lib.js
+Files: extensions/tare-task-switcher@tare-os/src/lib.js
 Copyright: 2011-2012 Giovanni Campagna
 License: BSD-3-clause
 Comment:
  One function in it is from Fly-Pie, https://github.com/Schneegans/Fly-Pie,
  by Simon Schneegans, under the Expat licence below.
 
-Files: extensions/tare-task-switcher@tare-os/effects/glitch_effect.glsl
+Files: extensions/tare-task-switcher@tare-os/src/effects/glitch_effect.glsl
 Copyright: 2011 Ashima Arts
 License: Expat
 Comment:
