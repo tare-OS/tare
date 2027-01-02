@@ -14,7 +14,7 @@
 # that is no version, an archive that is missing or has no SHA-256, and the pinned version with another SHA-256 than
 # the pinned one, since a release's archive does not change.
 # GH_TOKEN, where it is set, goes to GitHub, which answers an address without one only 60 times an hour. curl reads it
-# from its input: an argument is for every user of the computer to read.
+# from its input: an argument is for every user of the computer to read. make pins sets it to the token of gh.
 # TARE_PACKAGES_DIR=DIR takes that folder in place of packages/.
 # Needs curl and jq.
 # First of all, no trace of the commands, whoever asked for one: it would show the token.
@@ -73,7 +73,7 @@ unanswered() {
 	[[ $reset =~ ^[0-9]{1,12}$ ]] || fail "Unable to read the latest release of $1."
 	reset=$(date -d "@$reset" +%H:%M)
 	[[ -z $token ]] || fail "GitHub takes no more requests with this GH_TOKEN until $reset."
-	fail "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
+	fail "GitHub takes no more requests from this address without a token until $reset. With one it takes more: gh auth login, then make pins"
 }
 
 # pin KEY OWNER/NAME ARCHIVE: the latest release of that project, for the two lines of sources.conf that start with KEY.

@@ -3310,6 +3310,27 @@ EOF
 	if grep -Fq secret-of-the-test "$root/asked"; then return 1; fi
 	if grep -F extensions.gnome.org "$root/asked" | grep_all -F -- '@-'; then return 1; fi
 
+	# make pins takes the token of gh, unless it has a GH_TOKEN, and asks without one where gh has none.
+	mkdir "$root/gh"
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' '[ "$*" = "auth token" ] && [ -s "$MOCK/gh-token" ] && cat "$MOCK/gh-token"' >"$root/gh/gh"
+	chmod +x "$root/gh/gh"
+	make_pins() {
+		rm -f "$root/asked" "$root/header"
+		MOCK=$root PATH=$root/gh:$root/bin:$PATH TARE_PACKAGES_DIR=$root/tree GH_TOKEN=$token make pins >"$root/out" 2>"$root/err"
+		if grep -Fq secret-of "$root/asked" "$root/out" "$root/err"; then return 1; fi
+	}
+	echo secret-of-gh >"$root/gh-token"
+	make_pins
+	diff -u <(echo 'Authorization: Bearer secret-of-gh') "$root/header"
+	token='secret-of-the-test'
+	make_pins
+	diff -u <(echo 'Authorization: Bearer secret-of-the-test') "$root/header"
+	token=''
+	rm "$root/gh-token"
+	make_pins
+	[[ -s $root/asked && ! -e $root/header ]]
+
 	# stops MESSAGE: neither the script nor its check takes what GitHub says now: MESSAGE is the last each says, and
 	# the file stays as it was.
 	stopped() {
@@ -3335,12 +3356,12 @@ EOF
 	}
 	refusal 403 0 1700000000 403 0 1800000000
 	reset=$(date -d @1800000000 +%H:%M)
-	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
+	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: gh auth login, then make pins"
 	token='secret-of-the-test'
 	stops "GitHub takes no more requests with this GH_TOKEN until $reset."
 	token=''
 	refusal 429 0 1800000000
-	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
+	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: gh auth login, then make pins"
 	# Another refusal, another error with the limit reached, and a time that is none are not that.
 	refusal 403 12 1800000000
 	stops 'Unable to read the latest release of tare-dock.'
@@ -3381,7 +3402,8 @@ EOF
 
 	# make pins runs it, and a release's pull request, which comes from a branch dev/v, has to pass its check.
 	# Read to its end: make fails where grep -q leaves before its last line.
-	make -n pins | grep_all -Fx packages/pins.sh
+	# shellcheck disable=SC2016
+	make -n pins | grep_all -Fx 'GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null)}" packages/pins.sh'
 	grep -Fqx "    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dev/v')" .github/workflows/ci.yml
 	grep -Fqx '        run: packages/pins.sh check' .github/workflows/ci.yml
 	pass "The pins: the latest dock, top bar, task switcher, window tiling and theme written by make pins, and a release stopped at an older one"

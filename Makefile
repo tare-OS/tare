@@ -117,8 +117,9 @@ endif
 	@echo ' $(ok) dist/packages: version $(TARE_VERSION)'
 
 # A release takes the latest of the nine: the CI workflow stops its pull request at an older pin. Needs a network.
+# GitHub answers an address without a token only 60 times an hour: the one of gh goes to the script, where GH_TOKEN is not set and gh has one.
 pins: ## Pin the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme, store, Git Accounts and actionlint in packages/sources.conf
-	@packages/pins.sh
+	@GH_TOKEN="$${GH_TOKEN:-$$(gh auth token 2>/dev/null)}" packages/pins.sh
 	@echo ' $(ok) packages/sources.conf: the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme, store, Git Accounts and actionlint'
 
 # SYSTEM_IMAGE=1 also puts the system on the image as one file, which an install copies to the disk.

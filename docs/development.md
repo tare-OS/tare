@@ -61,7 +61,7 @@ The build also checks that each zip is the extension and the version it is taken
 To move to a newer dock, top bar, task switcher, window tiling or theme:
 
 1. Release it in its own repository.
-2. Run `make pins`. It writes, for each of the five, for True USB Write Progress, for the store, for Git Accounts and for actionlint, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+2. Run `make pins`. It writes, for each of the five, for True USB Write Progress, for the store, for Git Accounts and for actionlint, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network. GitHub answers an address without a token only 60 times an hour, so it uses the token of `gh` where you are signed in with `gh auth login`, or `GH_TOKEN` where that is set.
 3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
 
 The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive but [that of True USB Write Progress](#true-usb-write-progress): the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
