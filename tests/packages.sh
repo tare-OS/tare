@@ -2038,6 +2038,8 @@ test_packages_settings_script() {
 		(cd "$fs" && find . -printf '%p %i %T@\n' | LC_ALL=C sort)
 	}
 	system "$fs"
+	# setup_system's computer has the store's launcher. Here the store comes later, to take its place in the dock.
+	rm "$fs/usr/share/applications/org.gnome.Software.desktop"
 	tar -xzf "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" -C "$fs/usr/share/icons"
 	mkdir -p "$fs/var/lib/swcatalog/icons/debian/64x64"
 	printf '\xff\x0a one' >"$fs/var/lib/swcatalog/icons/debian/64x64/one.jxl"
@@ -2169,7 +2171,7 @@ test_packages_settings_script() {
 	touch "$fs/etc/dconf/db/tare"
 	run --remove 2>"$root/err"
 	[[ ! -s $root/err && $(<"$fs/etc/bash.bashrc") == '# Debian' ]]
-	diff -u <(grep -v '/tare-boot.cfg$' "$root/before") <(cd "$fs" && find . ! -name firefox.desktop | LC_ALL=C sort)
+	diff -u <(grep -v '/tare-boot.cfg$' "$root/before") <(cd "$fs" && find . ! -name firefox.desktop ! -name org.gnome.Software.desktop | LC_ALL=C sort)
 	run --remove
 	# A profile with a line of its own keeps it, and gets no line glued to one that has no end.
 	mkdir -p "$fs/etc/dconf/profile"
@@ -2206,7 +2208,7 @@ test_packages_settings_script() {
 	echo menu >"$fs/boot/grub/grub.cfg"
 	echo '# Debian' >"$fs/etc/bash.bashrc"
 	tar -xzf "$test_dir/sources/tare-theme-$theme_stand_in.tar.gz" -C "$fs/usr/share/icons"
-	mkdir -p "$root/depends/DEBIAN" "$root/depends/etc" "$root/depends/usr/share"
+	mkdir -p "$root/depends/DEBIAN" "$root/depends/etc/systemd" "$root/depends/usr/share"
 	printf '%s\n' 'Package: depends' 'Version: 1' 'Architecture: all' 'Maintainer: Nobody <nobody@tare.test>' \
 		"Provides: $(dpkg-deb -f "$settings" Depends)" 'Description: stands in for what the settings depend on' \
 		>"$root/depends/DEBIAN/control"
