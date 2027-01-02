@@ -1,6 +1,6 @@
 # Always Debian testing: design
 
-Status: approved by the owner on 2027-01-02. Built so far: steps 1 to 3 of the [order of work](#order-of-work).
+Status: approved by the owner on 2027-01-02. Built so far: steps 1 to 4 of the [order of work](#order-of-work).
 
 ## Why
 
@@ -194,7 +194,7 @@ Two things are worth a look at the next release of Tare, and get a short note in
 1. The test that decides, by hand, in a virtual machine. Done on 2027-01-02.
 2. The setting, and new installs that name `testing`, with their tests and the install test's check. Built on 2027-01-02.
 3. The name file's codename from Debian's, with the two comparisons taken out. Built on 2027-01-02.
-4. The suite's new name, in a release that takes [three steps by hand](#tares-repository).
+4. The suite's new name. Built on 2027-01-02. The release that brings it, v0.4.0, still takes [three steps by hand](#tares-repository).
 5. The docs: what Tare promises in the README, the installer's and the setup's pages, the note in development.md, and a line in [packages-design.md](packages-design.md) that points here.
 
 Step 2 has to be in the image that a computer is installed from before Debian releases. Debian has not given a date. Its last two releases were in June 2023 and August 2025.

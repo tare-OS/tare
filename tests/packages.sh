@@ -339,7 +339,7 @@ test_packages_keyring() {
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
 	dpkg-deb -x "$test_dir/packages"/tare-archive-keyring_*.deb "$root/fs"
-	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tareos.dev' 'Suites: forky' 'Components: main' \
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tareos.dev' 'Suites: tare' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/fs/$source"
 	# The key is this tree's, as apt reads it: not armored.
 	mkdir -m 700 "$root/gnupg"
@@ -363,7 +363,7 @@ test_packages_keyring() {
 	sed -i 's/^address=.*/address=apt.tare.test/' "$root/tree/repository.conf"
 	TARE_PACKAGES_DIR="$root/tree" packages/build.sh 0.1.0 "$root/both" >/dev/null
 	dpkg-deb -x "$root/both/tare-archive-keyring_0.1.0_all.deb" "$root/both/fs"
-	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: forky' 'Components: main' \
+	diff -u <(printf '%s\n' 'Types: deb' 'URIs: https://apt.tare.test' 'Suites: tare' 'Components: main' \
 		'Architectures: amd64' "Signed-By: $key" 'Enabled: yes') "$root/both/fs/$source"
 	cmp <(gpg --homedir "$root/gnupg" --batch --dearmor <installers/debian-cd-key.asc) "$root/both/fs$key"
 	# A key file that is cut short, that has no key, that has a secret key, alone or after the public one, or that has
@@ -2470,7 +2470,7 @@ test_packages_store() {
 	diff -u <(printf '%s\n' ./usr/bin/gnome-software ./usr/share/doc/tare-store/changelog.gz) <(package_files tare-store)
 	# Its changelog is the build's own: this version, for Tare's suite, at the date of the build.
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-store/changelog.gz | gzip -dc | sed -n 1p)
-	[[ $line == "tare-store ($version) forky; urgency=medium" ]]
+	[[ $line == "tare-store ($version) tare; urgency=medium" ]]
 	# make packages builds it after the others, from the same folder of archives.
 	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/store.sh '0~dev' dist/packages"
 	# The real file pins a release of the store.
@@ -2576,7 +2576,7 @@ test_packages_git_accounts() {
 	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == "Package: tare-git-accounts Version: $version Architecture: $architecture" ]]
 	[[ $(dpkg-deb -f "$deb" Depends) == 'gh, git' ]]
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-git-accounts/changelog.gz | gzip -dc | sed -n 1p)
-	[[ $line == "tare-git-accounts ($version) forky; urgency=medium" ]]
+	[[ $line == "tare-git-accounts ($version) tare; urgency=medium" ]]
 	# make packages builds it from the same folder of archives, and the real file pins a release of it.
 	# Read to its end: make fails where grep -q leaves before its last line.
 	make -n packages DEBIAN_FOLDER= | grep_all -Fx "TARE_SOURCES=dist/cache/sources packages/git-accounts.sh '0~dev' dist/packages"
@@ -2650,7 +2650,7 @@ test_packages_icons() {
 	# No file has the date of the release's archive, 1970, which Debian's checks refuse in a package.
 	if dpkg-deb --fsys-tarfile "$deb" | tar -tv | grep ' 1970-'; then return 1; fi
 	line=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-icons/changelog.gz | gzip -dc | sed -n 1p)
-	[[ $line == "tare-icons ($version) forky; urgency=medium" ]]
+	[[ $line == "tare-icons ($version) tare; urgency=medium" ]]
 	[[ $(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/doc/tare-icons/copyright | awk '/^License: / { print $2 }' | sort -u) == Expat ]]
 	# The real packaging is linked to its libraries, and names all that the build asks Meson for.
 	grep -Fqx "Depends: \${shlibs:Depends}, \${misc:Depends}" "$control"
@@ -3283,7 +3283,7 @@ keyring_debs() {
 
 # signed_site DIR KEY [OPTION...]: $root/site in DIR, with its index signed anew by that key alone.
 signed_site() {
-	local dir=$1/dists/forky key=$2
+	local dir=$1/dists/tare key=$2
 	shift 2
 	cp -R "$root/site" "${dir%/dists/*}"
 	rm "$dir/InRelease" "$dir/Release.gpg"
@@ -3325,7 +3325,7 @@ test_packages_repository() {
 	local release hashes secret_hex leaks packages=main/binary-amd64/Packages
 	# Every key here is one made for this test, in a GNUPGHOME of the test's.
 	local -x GNUPGHOME=$root/gnupg HOME=$root/home TMPDIR=$root/tmp
-	debs=$root/debs older_debs=$test_dir/packages release=$root/site/dists/forky/Release
+	debs=$root/debs older_debs=$test_dir/packages release=$root/site/dists/tare/Release
 	mkdir -p "$root/none" "$root/bin" "$root/reversed" "$HOME" "$TMPDIR"
 	mkdir -m 700 "$GNUPGHOME"
 	printf '%s\n' batch quiet 'trust-model always' >"$GNUPGHOME/gpg.conf"
@@ -3354,8 +3354,8 @@ test_packages_repository() {
 
 	# With no packages: a signed index that apt takes.
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$root/none" "$root/site" >"$root/out" 2>&1
-	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/InRelease" 2>/dev/null
-	[[ -e $root/site/dists/forky/main/binary-amd64/Packages && ! -s $root/site/dists/forky/main/binary-amd64/Packages ]]
+	gpgv --keyring "$root/key.gpg" "$root/site/dists/tare/InRelease" 2>/dev/null
+	[[ -e $root/site/dists/tare/main/binary-amd64/Packages && ! -s $root/site/dists/tare/main/binary-amd64/Packages ]]
 	packages/repository.sh verify "$root/site" "$debs"
 	# A system with version 0.1.0~test of the packages, and the apt source and the key of the new ones.
 	dpkg-deb -x "$debs"/tare-archive-keyring_*.deb "$root/fs"
@@ -3377,27 +3377,27 @@ test_packages_repository() {
 
 	# With the packages, in place of what the site had.
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$debs" "$root/site" >>"$root/out" 2>&1
-	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/InRelease" 2>/dev/null
-	gpgv --keyring "$root/key.gpg" "$root/site/dists/forky/Release.gpg" "$release" 2>/dev/null
+	gpgv --keyring "$root/key.gpg" "$root/site/dists/tare/InRelease" 2>/dev/null
+	gpgv --keyring "$root/key.gpg" "$root/site/dists/tare/Release.gpg" "$release" 2>/dev/null
 	# These thirteen files and no other.
-	diff -u <(printf '%s\n' dists/forky/InRelease dists/forky/Release dists/forky/Release.gpg "dists/forky/$packages" \
-		"dists/forky/$packages.gz" "pool/main/actionlint_$actionlint_stand_in~tare0.1.1_amd64.deb" \
+	diff -u <(printf '%s\n' dists/tare/InRelease dists/tare/Release dists/tare/Release.gpg "dists/tare/$packages" \
+		"dists/tare/$packages.gz" "pool/main/actionlint_$actionlint_stand_in~tare0.1.1_amd64.deb" \
 		"pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
 		"pool/main/gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.1_all.deb" \
 		pool/main/tare-archive-keyring_0.1.1_all.deb pool/main/tare-branding_0.1.1_all.deb \
 		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-release_0.1.1_all.deb \
 		"pool/main/tare-theme_$theme_stand_in+tare0.1.1_all.deb") \
 		<(find "$root/site" -type f -printf '%P\n' | LC_ALL=C sort)
-	diff -u <(printf '%s\n' 'Architectures: amd64' 'Codename: forky' 'Components: main' 'Label: Tare' 'Origin: Tare' \
-		'Suite: forky') <(grep '^[A-Z][a-z-]*: ' "$release" | grep -v '^Date: ' | LC_ALL=C sort)
+	diff -u <(printf '%s\n' 'Architectures: amd64' 'Codename: tare' 'Components: main' 'Label: Tare' 'Origin: Tare' \
+		'Suite: tare') <(grep '^[A-Z][a-z-]*: ' "$release" | grep -v '^Date: ' | LC_ALL=C sort)
 	if grep -q '^Valid-Until' "$release"; then return 1; fi
 	hashes=$(awk '/^[^ ]/ {on = $1 == "SHA256:"} on && NF == 3 {print $1, $2, $3}' "$release")
 	for file in main/binary-amd64/Packages main/binary-amd64/Packages.gz; do
-		grep -Fqx "$(sha256sum <"$root/site/dists/forky/$file" | cut -d ' ' -f 1) $(stat -c %s "$root/site/dists/forky/$file") $file" \
+		grep -Fqx "$(sha256sum <"$root/site/dists/tare/$file" | cut -d ' ' -f 1) $(stat -c %s "$root/site/dists/tare/$file") $file" \
 			<<<"$hashes"
 	done
 	[[ $(wc -l <<<"$hashes") == 2 ]]
-	cmp <(gzip -dc "$root/site/dists/forky/main/binary-amd64/Packages.gz") "$root/site/dists/forky/main/binary-amd64/Packages"
+	cmp <(gzip -dc "$root/site/dists/tare/main/binary-amd64/Packages.gz") "$root/site/dists/tare/main/binary-amd64/Packages"
 	# apt, on the system that has 0.1.0~test, sees 0.1.1 in the repository as an update, from that key alone: of all
 	# ten, five of them with their own version before Tare's: the three that are compiled are not among these.
 	apt_in "$root/apt" update >/dev/null
@@ -3409,8 +3409,8 @@ test_packages_repository() {
 		cp "$debs/$file" "$root/reversed/"
 	done
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$root/reversed" "$root/again" >>"$root/out" 2>&1
-	cmp "$root/site/dists/forky/main/binary-amd64/Packages" "$root/again/dists/forky/main/binary-amd64/Packages"
-	diff -u <(grep -v '^Date: ' "$release") <(grep -v '^Date: ' "$root/again/dists/forky/Release")
+	cmp "$root/site/dists/tare/main/binary-amd64/Packages" "$root/again/dists/tare/main/binary-amd64/Packages"
+	diff -u <(grep -v '^Date: ' "$release") <(grep -v '^Date: ' "$root/again/dists/tare/Release")
 
 	# The check passes, and verify on the folder, with the packages' names as a release has them too.
 	TARE_REPOSITORY_URL=file://$root/site packages/repository.sh check "$debs" >>"$root/out" 2>&1
@@ -3438,34 +3438,34 @@ test_packages_repository() {
 	TARE_REPOSITORY_URL=file://$root/site refused ' days left' packages/repository.sh check "$root/short-debs"
 	# An index changed after it was signed, and a folder where only Release.gpg is another key's.
 	changed_site
-	sed -i 's/^Origin: Tare$/Origin: Other/' "$root/changed/dists/forky/InRelease"
+	sed -i 's/^Origin: Tare$/Origin: Other/' "$root/changed/dists/tare/InRelease"
 	refused 'InRelease is not signed by' packages/repository.sh verify "$root/changed" "$debs"
 	changed_site
-	cp "$root/other-site/dists/forky/Release.gpg" "$root/changed/dists/forky/"
+	cp "$root/other-site/dists/tare/Release.gpg" "$root/changed/dists/tare/"
 	refused 'Release is not signed by' packages/repository.sh verify "$root/changed" "$debs"
 	# A good signature by the key, but of another text than Release's.
 	changed_site
 	sed 's/^Origin: Tare$/Origin: Other/' "$release" >"$root/other-release"
-	test_gpg --yes -u "$good" --clearsign -o "$root/changed/dists/forky/InRelease" "$root/other-release"
+	test_gpg --yes -u "$good" --clearsign -o "$root/changed/dists/tare/InRelease" "$root/other-release"
 	refused 'InRelease does not have the text of Release' packages/repository.sh verify "$root/changed" "$debs"
 	TARE_REPOSITORY_URL=file://$root/changed refused 'InRelease does not have the text of Release' \
 		packages/repository.sh check "$debs"
 	# Text before or after the signed block, two blocks, and a signed message that is not clear-signed. gpgv takes them.
 	test_gpg -u "$good" --sign -o "$root/binary" "$release"
 	test_gpg -u "$good" --armor --sign -o "$root/armored" "$release"
-	{ echo 'Origin: Other' && cat "$root/site/dists/forky/InRelease"; } >"$root/before-block"
-	{ cat "$root/site/dists/forky/InRelease" && echo 'Origin: Other'; } >"$root/after-block"
+	{ echo 'Origin: Other' && cat "$root/site/dists/tare/InRelease"; } >"$root/before-block"
+	{ cat "$root/site/dists/tare/InRelease" && echo 'Origin: Other'; } >"$root/after-block"
 	for file in before-block after-block binary armored; do
 		changed_site
-		cp "$root/$file" "$root/changed/dists/forky/InRelease"
-		gpgv --keyring "$root/key.gpg" "$root/changed/dists/forky/InRelease" 2>/dev/null
+		cp "$root/$file" "$root/changed/dists/tare/InRelease"
+		gpgv --keyring "$root/key.gpg" "$root/changed/dists/tare/InRelease" 2>/dev/null
 		refused 'InRelease is not one clear-signed block' packages/repository.sh verify "$root/changed" "$debs"
 		TARE_REPOSITORY_URL=file://$root/changed refused 'InRelease is not one clear-signed block' \
 			packages/repository.sh check "$debs"
 	done
 	# A file of the index and a package that changed after they were listed, in size or only in what they say, or are
 	# gone.
-	for file in "dists/forky/$packages" "dists/forky/$packages.gz" pool/main/tare-branding_0.1.1_all.deb; do
+	for file in "dists/tare/$packages" "dists/tare/$packages.gz" pool/main/tare-branding_0.1.1_all.deb; do
 		changed_site
 		echo >>"$root/changed/$file"
 		refused "$file is not the file that" packages/repository.sh verify "$root/changed" "$debs"
@@ -3496,7 +3496,7 @@ test_packages_repository() {
 	keyring_debs "$root/renewed-debs" "$renewed"
 	gpg --export "$renewed" >"$root/renewed.gpg"
 	for file in expired revoked; do
-		gpgv --keyring "$root/renewed.gpg" "$root/$file-site/dists/forky/InRelease" 2>/dev/null
+		gpgv --keyring "$root/renewed.gpg" "$root/$file-site/dists/tare/InRelease" 2>/dev/null
 		refused 'is not signed by' packages/repository.sh verify "$root/$file-site" "$root/renewed-debs"
 		TARE_REPOSITORY_URL=file://$root/$file-site refused 'is not signed by' \
 			packages/repository.sh check "$root/renewed-debs"
@@ -3528,7 +3528,7 @@ test_packages_repository() {
 	# Nothing of the script's own is left, whether it ends well, fails or is stopped, and what was in the folder stays
 	# as it was when it does not end well.
 	[[ -z $(ls -A "$TMPDIR") ]]
-	cp "$root/again/dists/forky/InRelease" "$root/before"
+	cp "$root/again/dists/tare/InRelease" "$root/before"
 	refused 'TARE_SIGNING_KEY is not set' packages/repository.sh index "$debs" "$root/again"
 	TARE_SIGNING_KEY=${secret:0:300} refused 'TARE_SIGNING_KEY has no key that gpg can read' \
 		packages/repository.sh index "$debs" "$root/again"
@@ -3553,7 +3553,7 @@ test_packages_repository() {
 	kill "$(<"$root/waiting")"
 	[[ -z $(ls -A "$TMPDIR") ]]
 	[[ ! -e $(<"$root/sockets") ]]
-	cmp "$root/before" "$root/again/dists/forky/InRelease"
+	cmp "$root/before" "$root/again/dists/tare/InRelease"
 	# Traced, it does not show the key either.
 	TARE_SIGNING_KEY=$secret env SHELLOPTS=xtrace packages/repository.sh index "$debs" "$root/again" >"$root/traced" 2>&1
 	TARE_SIGNING_KEY=$secret bash -x packages/repository.sh index "$debs" "$root/again" >"$root/traced-too" 2>&1

@@ -380,6 +380,8 @@ Until then, an image can only be tried without a network. apt takes a repository
 
 Steps 6 and 7 can be part of the first release: its merge brings the key, the address and the workflow to `main`, and the release stops at the check. Run **Repository**, and then the release's failed job again.
 
+A new name for the suite goes the same way, because the repository has no index under it yet. v0.4.0 is such a release: it changes the name from `forky` to `tare` ([why](always-testing-design.md#tares-repository)).
+
 ### The copy of the signing subkey
 
 GitHub signs with nobody there to type a passphrase, and an exported key keeps the one it has. So make a copy of the subkey without one, on the computer with the main key. The copy stays in memory, but swap can write memory to the disk: turn swap off first, with `sudo swapoff -a`. Use a new terminal for all of this, and close it at the end:
