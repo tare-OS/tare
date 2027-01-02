@@ -359,6 +359,13 @@ When only this part fails, the release is out and the repository still has the o
 
 The repository signs the files of the release as they are on GitHub. So the setting for immutable releases has to stay on: without it, someone who can edit a release could change what gets signed. A run by hand with an older tag publishes that release's packages in place of the newer ones.
 
+### When Debian releases
+
+Nothing has to be done on that day. Installed computers go on with [the next testing](installer.md#always-testing), and no file here names testing's codename. Before the next release of Tare, look at two things:
+
+- **The installer.** The image is built on the netinst image of Debian's stable release, which is then a new one. Build the image and run [`make install-test`](#test-the-install), which shows whether Tare's answers still fit it. If the build says that Debian's checksums are not signed by the key, Debian signs with another: compare it with [Debian's list](https://www.debian.org/CD/verify), then change `installers/debian-cd-key.asc` and `cd_key_fingerprint` in [`build-debian-iso.sh`](../installers/build-debian-iso.sh).
+- **Docker's and NVIDIA's sources.** They name the stable release before, `trixie` and `debian13`, and go on working. Once Docker has the new codename, and NVIDIA the new number, change each in [`install.sh`](../installers/install.sh), in its file in [`packages/tare-sources/data/sources`](../packages/tare-sources/data/sources) and in the tests. NVIDIA's is also in `packages/tare-sources/data/keys` and `build-debian-iso.sh`, in the address of its key. Leave `legacy_entries` in [`ts-system.c`](../packages/tare-sources/src/ts-system.c) as it is: it is what older installs wrote, by which `tare-sources` knows them.
+
 ### Before the first release
 
 Tare did these steps for `v0.1.0`. They are kept for a repository at a new address, or one made anew. Until the repository answers at its address with a signed index, every release, prereleases too, stops at `packages/repository.sh check`, before the image is built. A computer installed without a working source could never be sent one.

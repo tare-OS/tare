@@ -86,7 +86,7 @@ sudo apt install docker-ce         # Docker's own engine, with its command-line 
 ```
 
 - **rustup** is Debian's package. The Rust it downloads is Rust's own current release, and `rustup update` keeps it current. It needs a network the first time: it comes with no Rust. It cannot be installed beside Debian's `rustc` and `cargo`.
-- **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
+- **Docker's repository is a source with nothing installed from it.** It is the one for Debian's stable release, the newest Docker has, and its packages install on testing today. After Debian's next release it goes on naming this one until an update of Tare changes it. It gives only what Debian does not have: a package that both have stays Debian's (`/etc/apt/preferences.d/docker.pref`). `docker-ce` cannot be installed beside Debian's `docker.io`.
 
 To do without the repository, run `sudo tare-sources remove docker`. It removes the source, its key and `docker.pref`. Running the setup again puts them back.
 
@@ -204,7 +204,7 @@ sudo apt install nvidia-container-toolkit            # NVIDIA cards in container
 
 - **The driver needs the kernel's headers**, which it does not ask for itself. Without `linux-headers-amd64` it installs and its module is never built.
 - **With Secure Boot on**, the module that is built here is signed with a key of this computer, which the firmware has to be told about once. `sudo mokutil --import /var/lib/dkms/mok.pub` asks for a password, and the next start asks for it again to enrol the key.
-- **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. Nobody has tried the driver on Tare with an NVIDIA card.
+- **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. After Debian's next release, an update of Tare moves the source to the new one, once NVIDIA has it. Nobody has tried the driver on Tare with an NVIDIA card.
 - **Debian's `dkms` stays** the one apt installs, though NVIDIA's repository has a newer one (`/etc/apt/preferences.d/nvidia.pref`). `firmware-nvidia-gsp`, where Debian's is installed, is updated to NVIDIA's: the driver asks for its own version of it.
 
 To do without the repository, run `sudo tare-sources remove nvidia`. It removes the source, its key and `nvidia.pref`. Running the setup again puts them back.

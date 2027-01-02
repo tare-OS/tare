@@ -1,6 +1,6 @@
 # Always Debian testing: design
 
-Status: approved by the owner on 2027-01-02. Built so far: steps 1 to 4 of the [order of work](#order-of-work).
+Status: approved by the owner on 2027-01-02. Built on 2027-01-02, all but one of the [tests](#tests): the change of codename with PackageKit was run by hand, and is not yet a mode of the install test. The release that brings it, v0.4.0, takes [three steps by hand](#tares-repository).
 
 ## Why
 
@@ -174,7 +174,7 @@ Between steps 2 and 3 the repository has no packages, which only means that no c
 
 Nothing has to be done, on that day or after: installed computers go on updating, their name follows Debian's, and the image builds.
 
-Two things are worth a look at the next release of Tare, and get a short note in [development.md](development.md):
+Two things are worth a look at the next release of Tare, and have a note in [development.md](development.md#when-debian-releases):
 
 - **The installer is a new one.** The image is built on Debian's stable installer, which changes that day. The install test shows whether Tare's answers still fit it.
 - **The makers' fixed names.** Docker's source names `trixie` because Docker has no `forky`; after the release it will. NVIDIA may get a `debian14`. Nothing breaks while they stay.
@@ -187,7 +187,7 @@ Two things are worth a look at the next release of Tare, and get a short note in
 - **The packages** ([`tests/packages.sh`](../tests/packages.sh)): `tare.sources` names `tare`, the index has `tare` as `Suite` and `Codename`, and the changelogs have `tare`.
 - **The name file** (the same file's test of the system's name): the packaged file has no `VERSION_CODENAME`; set up, it has the line of the stand-in for `base-files`; an update of that stand-in with another codename changes Tare's line in the same run of dpkg; an update of `tare-release` keeps it; with no such line in Debian's file there is none in Tare's; removing the package gives Debian's file back whole.
 - **The install test:** the new system's Debian sources name `testing`, `testing-updates` and `testing-security`, and `apt-config dump` has the setting.
-- **PackageKit through a codename change,** as [above](#the-test-that-decided), kept as a mode of the install test. It needs no network: the machine serves the repository to itself, and the whole run took some 20 seconds.
+- **PackageKit through a codename change,** as [above](#the-test-that-decided), kept as a mode of the install test. Not built yet. It needs no network: the machine serves the repository to itself, and the whole run took some 20 seconds.
 
 ## Order of work
 
@@ -195,7 +195,7 @@ Two things are worth a look at the next release of Tare, and get a short note in
 2. The setting, and new installs that name `testing`, with their tests and the install test's check. Built on 2027-01-02.
 3. The name file's codename from Debian's, with the two comparisons taken out. Built on 2027-01-02.
 4. The suite's new name. Built on 2027-01-02. The release that brings it, v0.4.0, still takes [three steps by hand](#tares-repository).
-5. The docs: what Tare promises in the README, the installer's and the setup's pages, the note in development.md, and a line in [packages-design.md](packages-design.md) that points here.
+5. The docs: what Tare promises in the README, the installer's and the setup's pages, the note in development.md, and a line in [packages-design.md](packages-design.md) that points here. Written on 2027-01-02.
 
 Step 2 has to be in the image that a computer is installed from before Debian releases. Debian has not given a date. Its last two releases were in June 2023 and August 2025.
 

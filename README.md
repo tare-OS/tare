@@ -6,6 +6,7 @@
 Tare is a GNOME desktop distribution built on Debian testing. Its installer asks only what is yours to answer, works without a network, and leaves a desktop that is ready at the first login.
 
 - **Debian underneath.** The packages are Debian's own, with Firefox from Mozilla and the GitHub CLI from GitHub. apt and Tare Store update all of them. CUDA and NVIDIA's driver are [an `apt install` away](docs/desktop-setup.md#cuda-and-nvidias-driver), from NVIDIA's own repository.
+- **Always Debian testing.** New versions of GNOME and everything else come as ordinary updates. When Debian makes a release, Tare [goes on with the next testing](docs/installer.md#always-testing) by itself, with no upgrade to run and nothing to reinstall.
 - **Rust and Docker from their makers.** [rustup](docs/desktop-setup.md#rust-and-docker-from-their-makers) installs Rust's own current release, and Docker's own packages are an `apt install` away.
 - **GNOME's own apps.** Calendar, Contacts, Clocks, Weather and Maps are there. A few, such as Evolution and Tweaks, are left out. You can install any of them later.
 - **Set up for you.** A dock, tray icons, Flatpak apps from Flathub, LibreOffice, Boxes for virtual machines, Amberol for music, and icons that follow your accent colour.

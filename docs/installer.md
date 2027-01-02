@@ -219,6 +219,10 @@ Acquire::AllowReleaseInfoChange::Codename "false";
 
 The system's own codename, which `lsb_release -cs` gives, is Debian's too. `tare-release` takes it from Debian's name file, which it keeps as `/usr/lib/os-release.debian`, when it is set up and each time `base-files` updates that file. So `dpkg --verify` lists `/usr/lib/os-release` as changed.
 
+In the weeks after a Debian release, testing takes in the changes that Debian held back for it. Expect more and larger updates then, and sometimes a package that waits for another.
+
+All of this is for a computer installed from the image of v0.4.0 or later. One installed from an older image keeps the codename in its sources, so it stays on that Debian once it is released, and its source of Tare's own updates no longer answers. Install it again, or [change its sources by hand](always-testing-design.md#computers-installed-before).
+
 [The design](always-testing-design.md) says why, and what was tried.
 
 ### Installing from the image alone
