@@ -207,8 +207,8 @@ A later design, [Always Debian testing](always-testing-design.md), takes the pla
 
 - The main key is made and kept offline by the owner, and is used only to certify. A signing subkey, valid for two years, is the only secret GitHub has.
 - The subkey is a secret of the `github-pages` environment, which only `main` may use. A pull request's run is not one of `main`, merged or open: the first release showed that. So the release starts the publishing workflow on `main` and waits for it, and does not call it.
-- The release stops when the valid signing subkey that ends last, read from the package's public key alone, has less than 90 days left, and it takes a live index signed by any valid signing subkey of that key. Renewing moves the subkey's end date, as `SECURITY.md` describes, and the renewed key has to reach computers through `tare-archive-keyring` before the old date.
-- Whoever gets the subkey can run code as root on every Tare computer. `SECURITY.md` says how to revoke it.
+- The release stops when the valid signing subkey that ends last, read from the package's public key alone, has less than 90 days left, and it takes a live index signed by any valid signing subkey of that key. Renewing moves the subkey's end date, as [the page on the signing key](signing-key.md) describes, and the renewed key has to reach computers through `tare-archive-keyring` before the old date.
+- Whoever gets the subkey can run code as root on every Tare computer. [The package signing key](signing-key.md) says how to revoke it.
 
 ### The placeholder
 

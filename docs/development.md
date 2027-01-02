@@ -481,4 +481,4 @@ rm -r "$copy"
 
 Whoever has the copy can sign the repository's index until the subkey is revoked. Its end date does not stop them, because renewing the subkey makes old copies good again. The copy cannot renew, add or revoke a key, which takes the main key. `packages/repository.sh` refuses a secret that has the main key's secret part.
 
-[SECURITY.md](../SECURITY.md#the-package-signing-key) says how to renew the key, and what to do when it leaks.
+[The package signing key](signing-key.md) says how to renew the key, and what to do when it leaks.

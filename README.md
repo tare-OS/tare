@@ -81,7 +81,7 @@ GRUB's menu is hidden: press `Esc` while the computer starts to see it.
 
 Please report a problem in the [issue tracker](https://github.com/tare-OS/tare/issues). Say what you did, what happened and what you expected, and which version you have: the image you installed from, or what `dpkg-query -W tare-desktop-settings` prints. A problem with the dock, the store or another part with its own repository can go there.
 
-Please don't report a security problem in a public issue. Use GitHub's [private vulnerability reporting](https://github.com/tare-OS/tare/security/advisories/new), as the [security policy](SECURITY.md) says.
+Please don't report a security problem in a public issue. Use GitHub's [private vulnerability reporting](https://github.com/tare-OS/tare/security/advisories/new), as the [security policy](https://github.com/tare-OS/.github/blob/main/SECURITY.md) says.
 
 ## Use of AI
 
