@@ -971,6 +971,12 @@ installed_checks() {
 	check "the apps' catalogues" \
 		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
 		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop; appstreamcli get com.anthropic.Claude.desktop'
+	# What the store shows of Tare's extensions: each package's own files, and the catalogue, which keeps one that was
+	# removed in the store, with its icon.
+	# shellcheck disable=SC2016
+	check 'the extensions in Tare Store' \
+		'for id in dev.tareos.Dock dev.tareos.Topbar dev.tareos.TaskSwitcher dev.tareos.Tiling; do [ -s /usr/share/metainfo/$id.metainfo.xml ] && [ -s /usr/share/applications/$id.desktop ] && [ -s /usr/share/icons/hicolor/scalable/apps/$id.svg ] && grep -Fq "<id>$id</id>" /usr/share/swcatalog/xml/tare-extensions.xml && [ -s "$(echo /usr/share/swcatalog/icons/*/128x128/$id.png)" ] || exit 1; done' \
+		'find /usr/share/metainfo /usr/share/applications /usr/share/icons/hicolor /usr/share/swcatalog -name "dev.tareos.*"; for id in dev.tareos.Dock dev.tareos.Topbar dev.tareos.TaskSwitcher dev.tareos.Tiling; do appstreamcli get $id; done'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
 	# first account: the dock with its five apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.

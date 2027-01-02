@@ -1,6 +1,8 @@
-# Tare Dock and Tare Topbar in the store: design
+# Tare's extensions in the store: design
 
-Status: proposed on 2027-01-02. The owner chose the approach and the icons. The files of `tare-dock` and `tare-topbar` were added the same day, on their `dev/v1.6.0` and `dev/v1.4.0` branches. Both are still to be released, and the work in `tare` is still to do.
+Status: proposed on 2027-01-02. The owner chose the approach and the icons. The files of `tare-dock` and `tare-topbar` were added the same day, on their `dev/v1.6.0` and `dev/v1.4.0` branches. The work in `tare` was done that day too, for `v0.4.0`, and for all four of Tare's extensions: Tare Task Switcher and Tare Tiling had a package by then. The releases that it needs, and [the checks in a virtual machine](#tests), are still to come.
+
+The page below was written for the dock and the top bar. What it says of the two holds for [the other two](#later-extensions) as well.
 
 It adds to [the dock, the top bar and the theme as packages](packages-extensions-design.md) and changes nothing that page decided: both extensions stay packages, for every user of the computer, updated by apt.
 
@@ -80,8 +82,8 @@ About ten files: `packages/build.sh`, the packaging in `packages/debian`, `packa
 | `data/dev.tareos.Dock.desktop` | `/usr/share/applications/` |
 | `icons/logo.svg` | `/usr/share/icons/hicolor/scalable/apps/dev.tareos.Dock.svg` |
 
-- `tare-desktop-settings` gets a catalogue of the two, `/usr/share/swcatalog/xml/tare-extensions.xml`, and their icons at 128 by 128 in `/usr/share/swcatalog/icons`. It is what keeps a removed extension in the store: the package's own files are gone by then. The setup does the same for VS Code, which it offers without installing.
-- The build makes the catalogue from the two metainfo files and adds only the names of the packages and of the icons, so that no text is written twice. Its origin is the address in `packages/repository.conf`.
+- `tare-desktop-settings` gets a catalogue of them, `/usr/share/swcatalog/xml/tare-extensions.xml`, and their icons at 128 by 128 in `/usr/share/swcatalog/icons`. It is what keeps a removed extension in the store: the package's own files are gone by then. The setup does the same for VS Code, which it offers without installing.
+- The build makes the catalogue from the metainfo files and adds only the names of the packages and of the icons, so that no text is written twice. Its origin is the address in `packages/repository.conf`.
 
 ### What a person sees
 
@@ -118,15 +120,15 @@ The mark stays the same size and keeps its gold in every icon. Only the graphite
 | Tare Task Switcher, a fork that has a package since `v0.4.0` | Coverflow Alt-Tab | Two windows turned towards the mark |
 | Tare Tiling, a fork that has a package since `v0.4.0` | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
 
-Both have their description, launcher, icon and pictures already, each on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Another project's extension stays as it is, in each account's home.
+Both have the layout above: their description, launcher, icon and pictures in their own repositories, each on its `dev/v1.0.0` branch, their files in their packages and a place in the catalogue. Another project's extension stays as it is, in each account's home.
 
 ## Order of work
 
 1. `tare-dock` and `tare-topbar`: the files above, and a release of each.
-2. `tare`: `make pins` takes both releases, then the packaging, the catalogue, the tests and the docs.
+2. `tare`: the packaging, the catalogue, the tests and the docs, and `make pins`, which takes the releases.
 3. The checks in a virtual machine, below, before Tare's release.
 
-Step 1 can be released by itself: in a zip, the new files change nothing. Step 2 cannot come first, since its build needs them.
+Step 1 can be released by itself: in a zip, the new files change nothing. Step 2 was written first, but its packages cannot be built before the releases are there: the build stops at a zip without the files.
 
 ## Tests
 
@@ -146,7 +148,9 @@ Tried on 2027-01-02 with the command-line tool of Tare Store 1.2.0 and a catalog
 
 Read in the store's source, not tried: the Installed page lists what has a metainfo file on the computer, not what is only in a catalogue.
 
+Tried later the same day, with the packages built from the four `dev` branches, in a sandbox: AppStream finds each of the four by its name and in a search, with its package, both with the packages' files there and with the catalogue alone, as after a removal.
+
 Not tried yet:
 
 - The store's window: its Uninstall and Open buttons, and how it shows an app whose launcher has `NoDisplay=true`.
-- What the icon service does with the two icons. It recolours the icons of apps that Tare Theme has no drawing for, so their gold may follow the accent colour. That would suit them, but should be seen.
+- What the icon service does with the icons. It recolours the icons of apps that Tare Theme has no drawing for, so their gold may follow the accent colour. That would suit them, but should be seen.

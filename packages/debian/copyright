@@ -7,6 +7,7 @@ Copyright: 2026 Miguel Mariz
 License: Expat
 
 Files: extensions/tare-dock@tare-os/*
+       store/tare-dock/*
 Copyright: 2026 NarkAgni
            2026 Miguel Mariz
 License: GPL-3+
@@ -17,6 +18,7 @@ Comment:
  published it.
 
 Files: extensions/tare-topbar@tare-os/*
+       store/tare-topbar/*
 Copyright: 2026 Miguel Mariz
 License: GPL-3+
 Comment:
@@ -98,6 +100,7 @@ Comment:
  The widgets of the settings window, from Dhruva by way of Tare Dock.
 
 Files: extensions/tare-task-switcher@tare-os/*
+       store/tare-task-switcher/*
 Copyright: Daniel Sheeler
            the contributors and translators of Coverflow Alt-Tab
            2027 Miguel Mariz
@@ -130,6 +133,7 @@ Copyright: 2021 Romain Vigier
 License: CC-BY-SA-4.0
 
 Files: extensions/tare-tiling@tare-os/*
+       store/tare-tiling/*
 Copyright: 2020-2023 Leleat
            the contributors and translators of Tiling Assistant
            2027 Miguel Mariz
@@ -139,6 +143,13 @@ Comment:
  Assistant, https://github.com/ubuntu/Tiling-Assistant, with Tare's changes.
  The package gnome-shell-extension-tare-tiling is a release of it, as its
  project published it.
+
+Files: store/*.xml
+Copyright: 2027 Miguel Mariz
+License: CC0-1.0
+Comment:
+ What Tare Store shows of Tare's extensions: the description of each, from its
+ release, and the catalogue that is made from them.
 
 Files: extensions/true-usb-progress@ktauchathuranga.github.io/*
 Copyright: 2026 Ashen Chathuranga
@@ -322,3 +333,10 @@ License: MPL-2.0
  .
  On Debian systems, the complete text of the Mozilla Public License version
  2.0 can be found in "/usr/share/common-licenses/MPL-2.0".
+
+License: CC0-1.0
+ To the extent possible under law, the author has waived all copyright and
+ related or neighbouring rights to this work.
+ .
+ On Debian systems, the complete text of the CC0 1.0 Universal licence can be
+ found in "/usr/share/common-licenses/CC0-1.0".

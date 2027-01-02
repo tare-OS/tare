@@ -46,6 +46,8 @@ Description: Tare's settings for the GNOME desktop
  login screen, the shell and its prompt, and the menu of GRUB, the boot loader,
  which is hidden. It has an extension of GNOME Shell, True USB Write Progress,
  and each new account gets its own copy of it, which GNOME keeps up to date.
+ It also lists Tare's own extensions in Tare Store, so that one that was
+ removed can be installed again.
  With the package, GTK 3 apps and Tare's icons follow GNOME's style and accent
  colour, and the app catalogue's icons are made PNG, which GTK can draw. Tare's
  setup script comes with it, to run again by hand.

@@ -20,14 +20,26 @@ checksum() {
 	sha256sum <"$1" | cut -d' ' -f1
 }
 
+# store_id NAME: the name to Tare Store of that extension of Tare's.
+store_id() {
+	case $1 in
+	tare-dock) echo dev.tareos.Dock ;;
+	tare-topbar) echo dev.tareos.Topbar ;;
+	tare-task-switcher) echo dev.tareos.TaskSwitcher ;;
+	tare-tiling) echo dev.tareos.Tiling ;;
+	esac
+}
+
 # extension_zip FILE NAME UUID VERSION SHELLS [DEFAULT]: the zip of an extension's release. SHELLS is the list of
 # GNOME Shell's versions in its metadata.json, as JSON. Its settings schema is not compiled, and has two keys; a file
 # beside it gives them Tare's defaults, or the one line DEFAULT. It has its licence, long enough for a package to
 # compress it as it does the real one: none with NO_LICENSE set, and an empty one with NO_LICENSE=empty. The top
 # bar's has a notice of the other projects' work too. True USB Write Progress's is as its project makes it: VERSION is
-# the number in "version", with no "version-name", and no schema: it has no settings.
+# the number in "version", with no "version-name", and no schema: it has no settings. Each of Tare's own has what the
+# store shows of it too: a description in the shape of the real ones and a launcher, in data, and an icon. NO_STORE names
+# one file of them that it goes without.
 extension_zip() {
-	local file=$1 name=$2 dir
+	local file=$1 name=$2 dir id
 	dir=$(mktemp -d -p "$test_dir")
 	mkdir "$dir/schemas"
 	jq -n --arg uuid "$3" --arg version "$4" --argjson shells "$5" \
@@ -59,7 +71,37 @@ EOF
 	printf '%s\n' "[org.gnome.shell.extensions.$name]" "${6-active-preset='tare'}" \
 		>"$dir/schemas/10_$name.gschema.override"
 	[[ -n ${6-} ]] || echo 'show-overview-at-login=false' >>"$dir/schemas/10_$name.gschema.override"
-	[[ $name != true-usb-progress ]] || rm -r "$dir/schemas"
+	if [[ $name == true-usb-progress ]]; then
+		rm -r "$dir/schemas"
+	else
+		id=$(store_id "$name")
+		mkdir "$dir/data" "$dir/icons"
+		cat >"$dir/data/$id.metainfo.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What Tare Store says of this extension. -->
+<component type="desktop-application">
+  <id>$id</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>A stand-in</name>
+  <summary>Stand in for $name</summary>
+  <description>
+    <p>This stands in for an extension of GNOME Shell, in the tests of its package.</p>
+  </description>
+  <launchable type="desktop-id">$id.desktop</launchable>
+  <icon type="stock">$id</icon>
+  <developer id="dev.tareos">
+    <name>Tare</name>
+  </developer>
+  <url type="homepage">https://github.com/tare-OS/$name</url>
+  <content_rating type="oars-1.1"/>
+</component>
+EOF
+		printf '%s\n' '[Desktop Entry]' Type=Application "Name=$name" "Exec=gnome-extensions prefs $3" "Icon=$id" \
+			NoDisplay=true 'Categories=GNOME;GTK;Settings;' >"$dir/data/$id.desktop"
+		echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>' >"$dir/icons/logo.svg"
+		[[ -z ${NO_STORE-} ]] || rm "$dir/$NO_STORE"
+	fi
 	rm -f "$file"
 	(cd "$dir" && python3 -m zipfile -c "$file" ./*)
 	rm -r "$dir"
@@ -1420,8 +1462,8 @@ installed() {
 # schema compiled, for the GNOME Shell the zip names and every later one; and what stops the build: an archive that
 # is not the pinned one, a zip that is another extension or version, and a schema that does not compile.
 test_packages_extensions() {
-	local root="$test_dir/packages-extensions" fs tools name dir doc notice sources before file
-	local extensions=usr/share/gnome-shell/extensions address=https://github.com/tare-OS
+	local root="$test_dir/packages-extensions" fs tools name dir doc notice sources before file id catalog settings icons
+	local extensions=usr/share/gnome-shell/extensions address=https://github.com/tare-OS origin
 	mkdir -p "$root/bin" "$root/web"
 	build_packages
 	# The releases this tree pins, in the shape make and sh both read: a version and a checksum for each.
@@ -1442,18 +1484,47 @@ test_packages_extensions() {
 	for name in dock topbar task-switcher tiling; do
 		dir=./$extensions/tare-$name@tare-os
 		# The zip's own files, and in the package's own folder its licence, compressed as a long one is, and the top
-		# bar's notice of the projects it joins.
-		doc=./usr/share/doc/gnome-shell-extension-tare-$name
+		# bar's notice of the projects it joins. What the store shows is where the store looks, and not in the
+		# extension's folder, which keeps the icon for its settings.
+		doc=./usr/share/doc/gnome-shell-extension-tare-$name id=$(store_id "tare-$name")
 		[[ $name == topbar ]] && notice=("$doc/NOTICE" "$dir/NOTICE") || notice=()
-		diff -u <(printf '%s\n' "$doc/LICENSE.gz" "${notice[@]::1}" "$doc/changelog.gz" "$doc/copyright" "$dir/LICENSE" \
-			"${notice[@]:1}" "$dir/extension.js" "$dir/metadata.json" \
+		diff -u <(printf '%s\n' "./usr/share/applications/$id.desktop" "$doc/LICENSE.gz" "${notice[@]::1}" \
+			"$doc/changelog.gz" "$doc/copyright" "$dir/LICENSE" "${notice[@]:1}" "$dir/extension.js" \
+			"$dir/icons/logo.svg" "$dir/metadata.json" \
 			"$dir/schemas/10_tare-$name.gschema.override" "$dir/schemas/gschemas.compiled" \
-			"$dir/schemas/org.gnome.shell.extensions.tare-$name.gschema.xml") \
+			"$dir/schemas/org.gnome.shell.extensions.tare-$name.gschema.xml" \
+			"./usr/share/icons/hicolor/scalable/apps/$id.svg" "./usr/share/metainfo/$id.metainfo.xml") \
 			<(package_files "gnome-shell-extension-tare-$name")
 		# Root's, and for everybody to read, whatever the zip said.
 		if dpkg-deb --fsys-tarfile "$test_dir/packages/gnome-shell-extension-tare-$name"_*.deb | tar -tv |
 			grep -v '^\(-rw-r--r--\|drwxr-xr-x\) root/root '; then return 1; fi
 	done
+	# The catalogue that keeps each in the store once its package is removed: in the package of the settings, under the
+	# address of Tare's packages, with each description as it is but for the names of the package and of the icon, which
+	# is there as a PNG of the size that the catalogue gives.
+	settings=$root/settings
+	dpkg-deb -x "$test_dir/packages"/tare-desktop-settings_*.deb "$settings"
+	catalog=$settings/usr/share/swcatalog/xml/tare-extensions.xml
+	origin=$(sed -n 's/^address=//p' packages/repository.conf)
+	icons=$settings/usr/share/swcatalog/icons/$origin/128x128
+	{
+		printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' "<components version=\"1.0\" origin=\"$origin\">"
+		for name in tare-dock tare-topbar tare-task-switcher tare-tiling; do
+			id=$(store_id "$name")
+			unzip -p "$test_dir/sources/$name"-*.zip "data/$id.metainfo.xml" | tail -n +3 |
+				sed "s|  <id>.*|&\n  <pkgname>gnome-shell-extension-$name</pkgname>|
+					s|<icon .*|<icon type=\"cached\" width=\"128\" height=\"128\">$id.png</icon>|"
+		done
+		echo '</components>'
+	} | diff -u - "$catalog"
+	diff -u <(printf '%s\n' dev.tareos.{Dock,TaskSwitcher,Tiling,Topbar}.png) <(ls "$icons")
+	for file in "$icons"/*; do
+		[[ $(od -An -tx1 -N8 "$file" | tr -d ' \n') == 89504e470d0a1a0a ]]
+		[[ $(od -An -tu1 -j16 -N8 "$file" | tr -s ' ') == ' 0 0 0 128 0 0 0 128' ]]
+	done
+	if command -v appstreamcli >/dev/null; then
+		appstreamcli validate --no-net "$catalog" >/dev/null
+	fi
 
 	# Installed beside a GNOME Shell (a stand-in): the zip's own files, and the defaults that came beside the schema
 	# are the ones GNOME reads. gsettings reads the compiled file alone here, and no setting of this computer.
@@ -1535,6 +1606,7 @@ EOF
 	[[ $(installed gnome-shell-extension-tare-tiling) == "install ok installed $tiling_stand_in+tare0.1.1" ]]
 	dpkg_in -r gnome-shell-extension-tare-dock
 	[[ ! -e $fs/$extensions/tare-dock@tare-os && -e $fs/$extensions/tare-topbar@tare-os/extension.js ]]
+	[[ ! -e $fs/usr/share/metainfo/dev.tareos.Dock.metainfo.xml && -s $fs/usr/share/metainfo/dev.tareos.Topbar.metainfo.xml ]]
 	dpkg_in -i "$root/next"/gnome-shell-extension-tare-dock_*.deb
 	[[ -s $fs/$extensions/tare-dock@tare-os/schemas/gschemas.compiled ]]
 	dpkg_in -P gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling gnome-shell
@@ -1605,6 +1677,24 @@ EOF
 	NO_LICENSE=empty extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
 	pins "$sources" >"$root/tree/sources.conf"
 	stops "$file has no LICENSE."
+	# One without a file that the store needs, and one whose description names no icon, which the catalogue needs.
+	for name in data/dev.tareos.Dock.metainfo.xml data/dev.tareos.Dock.desktop icons/logo.svg; do
+		NO_STORE=$name extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
+		pins "$sources" >"$root/tree/sources.conf"
+		if [[ $name == *.metainfo.xml ]]; then
+			stops "$file does not have one data/*.metainfo.xml."
+		else
+			stops "$file has no $name."
+		fi
+	done
+	extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]'
+	mkdir "$root/other"
+	unzip -q "$file" -d "$root/other"
+	sed -i '/<icon /d' "$root/other/data/dev.tareos.Dock.metainfo.xml"
+	rm "$file"
+	(cd "$root/other" && python3 -m zipfile -c "$file" ./*)
+	pins "$sources" >"$root/tree/sources.conf"
+	stops "$file has a data/dev.tareos.Dock.metainfo.xml that the catalogue cannot be made from."
 	# A schema that does not compile, here for a default of a key it does not have: what the compiler says, and whose
 	# schema it is.
 	extension_zip "$file" tare-dock tare-dock@tare-os "$dock_stand_in" '["51"]' 'no-such-key=1'
@@ -1661,13 +1751,14 @@ test_packages_theme() {
 		"$topbar/src/prefs/"{PrefsWidgets,ResetButtons,SettingsSignals,ShortcutRow,AboutPage}.js 'icons/*' 'actionlint/*' \
 		"extensions/$tiling/*" "extensions/$usb/*" "extensions/$switcher/"{'*',lib.js,effects/glitch_effect.glsl} \
 		"extensions/$switcher/ui/icons/hicolor/scalable/actions/"{code,contribute,support,translate}-symbolic.svg \
+		store/tare-{dock,topbar,task-switcher,tiling}'/*' 'store/*.xml' \
 		'icons/Tare-*/scalable/apps/libreoffice-'{writer,calc,impress,draw,math,base}.svg; do
 		grep -Fxq -e "Files: $name" -e "       $name" "$root/copyright" || {
 			echo "No part for $name in the copyright file." >&2
 			return 1
 		}
 	done
-	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause BSD-3-clause-Go Apache-2.0 CC-BY-SA-4.0 MPL-2.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
+	diff -u <(printf '%s\n' Expat GPL-3+ GPL-2+ BSD-1-clause BSD-3-clause BSD-3-clause-Go Apache-2.0 CC-BY-SA-4.0 MPL-2.0 CC0-1.0) <(awk -v RS= '/^License: / { print $2 }' "$root/copyright")
 	# A part can be under more than one of them, as the program actionlint is with the libraries in it.
 	diff -u <(awk -v RS= '/^License: / { print $2 }' "$root/copyright" | sort) \
 		<(awk -v RS= -F '\n' '/^Files: / { for (i = 1; i <= NF; i++) if ($i ~ /^License: /) print substr($i, 10) }' "$root/copyright" | sed 's/ and /\n/g' | sort -u)
@@ -1795,7 +1886,7 @@ EOF
 # The desktop's settings that are the same on every computer: where each file is, that programs which read /etc find
 # it there, and what an update does to a file or a service the person took away.
 test_packages_settings_files() {
-	local root="$test_dir/packages-settings" fs tools settings link name dropped skel_files=() plain service=usr/lib/systemd/user/tare-gtk3-theme.service
+	local root="$test_dir/packages-settings" fs tools settings link name dropped skel_files=() plain origin service=usr/lib/systemd/user/tare-gtk3-theme.service
 	local wanted=etc/systemd/user/graphical-session.target.wants/tare-gtk3-theme.service
 	local old_wanted=etc/systemd/user/graphical-session.target.wants/gtk3-theme-auto.service state=var/lib/systemd/deb-systemd-user-helper-enabled
 	fs=$root/files tools=$root/tools
@@ -1808,6 +1899,7 @@ test_packages_settings_files() {
 	# The dock, the top bar, the task switcher, the window tiling, the theme, Git Accounts and actionlint come with it, also to a computer that had it before them, and each of
 	# them can be taken away again.
 	[[ $(dpkg-deb -f "$settings" Recommends) == 'gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, gnome-shell-extension-tare-task-switcher, gnome-shell-extension-tare-tiling, tare-theme, tare-icons, tare-git-accounts, actionlint' ]]
+	origin=$(sed -n 's/^address=//p' packages/repository.conf)
 	# True USB Write Progress's, which has no schema, in the folder that a new account's home is copied from.
 	skel_files+=("$skel_extensions/$usb/"{LICENSE,extension.js,metadata.json})
 	plain=(etc/default/grub.d/tare-boot.cfg etc/skel/.config/gtk-4.0/gtk.css "${skel_files[@]}"
@@ -1818,7 +1910,9 @@ test_packages_settings_files() {
 		./etc/systemd/coredump.conf.d/tare-coredump-off.conf ./etc/xdg/gnome-mimeapps.list "./$service" \
 		./usr/libexec/tare/desktop-settings ./usr/libexec/tare/gtk3-theme-auto ./usr/libexec/tare/png-catalog-icons \
 		./usr/share/doc/tare-desktop-settings/changelog.gz ./usr/share/doc/tare-desktop-settings/copyright \
-		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings ./usr/share/tare/accent-rules.awk \
+		./usr/share/gdm/dconf/95-tare ./usr/share/lintian/overrides/tare-desktop-settings \
+		"./usr/share/swcatalog/icons/$origin/128x128/dev.tareos."{Dock,TaskSwitcher,Tiling,Topbar}.png \
+		./usr/share/swcatalog/xml/tare-extensions.xml ./usr/share/tare/accent-rules.awk \
 		./usr/share/tare/apt-png-catalog-icons.conf ./usr/share/tare/bashrc \
 		./usr/share/tare/dconf/10-numlock ./usr/share/tare/dconf/20-power ./usr/share/tare/dconf/30-extensions \
 		./usr/share/tare/dconf/40-look ./usr/share/tare/grub/grub-mkconfig_lib ./usr/share/tare/install.sh \

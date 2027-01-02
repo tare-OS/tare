@@ -120,19 +120,53 @@ extension() {
 }
 # tare_extension NAME VERSION SHA256: one of Tare's own, which has a package of its name. Its licence, and its notice of
 # the other projects' work in it where it has one, go in the package's /usr/share/doc too, beside the copyright file
-# that names them.
+# that names them. What Tare Store shows of it, its description and its launcher, comes in the zip's folder data, and
+# its icon is the one its settings show: the package puts them where the store finds them, under the description's
+# name, and the extension's own folder goes without data. Its entry in the catalogue, with the icon as a PNG, is in
+# tare-desktop-settings, so that the store still offers it once its package is removed. The entry is the description
+# with the names of the package and of that PNG.
+store=$source/store entries=$work/entries.xml
 tare_extension() {
-	local name=$1 uuid=$1@tare-os file dir=$source/extensions/$1@tare-os
+	local name=$1 uuid=$1@tare-os file dir=$source/extensions/$1@tare-os zip=$sources/$1-$2.zip id entry
+	local package=gnome-shell-extension-$1 description
 	extension "$name" "$uuid" "$2" "$3" "https://github.com/tare-OS/$name/releases/download/v$2/$uuid.zip"
-	[[ -s $dir/LICENSE ]] || fail "$sources/$name-$2.zip has no LICENSE."
+	[[ -s $dir/LICENSE ]] || fail "$zip has no LICENSE."
 	for file in LICENSE NOTICE; do
-		[[ ! -e $dir/$file ]] || echo "extensions/$uuid/$file" >>"$source/debian/gnome-shell-extension-$name.docs"
+		[[ ! -e $dir/$file ]] || echo "extensions/$uuid/$file" >>"$source/debian/$package.docs"
 	done
+	description=("$dir"/data/*.metainfo.xml)
+	[[ ${#description[@]} == 1 && -s ${description[0]} ]] || fail "$zip does not have one data/*.metainfo.xml."
+	id=${description[0]##*/}
+	id=${id%.metainfo.xml}
+	for file in "data/$id.desktop" icons/logo.svg; do
+		[[ -s $dir/$file ]] || fail "$zip has no $file."
+	done
+	entry=$(sed -e '/^<?xml .*?>$/d' -e '/^<!--.*-->$/d' \
+		-e "s|^\( *\)<id>$id</id>\$|&\n\1<pkgname>$package</pkgname>|" \
+		-e "s|<icon type=\"stock\">$id</icon>|<icon type=\"cached\" width=\"128\" height=\"128\">$id.png</icon>|" \
+		"${description[0]}")
+	[[ $entry == '<component '*'</component>' && $entry == *"<pkgname>$package</pkgname>"* &&
+		$entry == *">$id.png</icon>"* ]] || fail "$zip has a data/$id.metainfo.xml that the catalogue cannot be made from."
+	printf '%s\n' "$entry" >>"$entries"
+	mkdir -p -- "$store"
+	mv -- "$dir/data" "$store/$name"
+	cp -- "$dir/icons/logo.svg" "$store/$name/$id.svg"
+	rsvg-convert -w 128 -h 128 -o "$store/$name/$id.png" "$store/$name/$id.svg" || fail "Unable to draw $id.png."
+	printf '%s\n' "store/$name/$id.metainfo.xml usr/share/metainfo" "store/$name/$id.desktop usr/share/applications" \
+		"store/$name/$id.svg usr/share/icons/hicolor/scalable/apps" >>"$source/debian/$package.install"
+	echo "store/$name/$id.png usr/share/swcatalog/icons/$address/128x128" >>"$source/debian/tare-desktop-settings.install"
 }
 tare_extension tare-dock "$dock_version" "$dock_sha256"
 tare_extension tare-topbar "$topbar_version" "$topbar_sha256"
 tare_extension tare-task-switcher "$task_switcher_version" "$task_switcher_sha256"
 tare_extension tare-tiling "$tiling_version" "$tiling_sha256"
+# The store names an app's source after its catalogue's origin, which is the address of Tare's packages.
+{
+	printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' "<components version=\"1.0\" origin=\"$address\">"
+	cat -- "$entries"
+	echo '</components>'
+} >"$store/tare-extensions.xml"
+echo 'store/tare-extensions.xml usr/share/swcatalog/xml' >>"$source/debian/tare-desktop-settings.install"
 # True USB Write Progress, which is another project's and goes in tare-desktop-settings, for the homes of new accounts.
 # debian/copyright names its licence.
 usb='true-usb-progress@ktauchathuranga.github.io'

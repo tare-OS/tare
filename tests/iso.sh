@@ -3696,9 +3696,10 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 35 && $(grep -c '^\$ ' "$out/bios-checks.log") == 69 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 36 && $(grep -c '^\$ ' "$out/bios-checks.log") == 71 ]]
 	grep -Fqx "== the first account's picture" "$out/bios-checks.log"
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 69 ]]
+	grep -Fqx '== the extensions in Tare Store' "$out/bios-checks.log"
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 71 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
@@ -3889,7 +3890,7 @@ test_debian_trial_uefi() {
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 40 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 41 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -4007,7 +4008,7 @@ test_debian_trial_checks() {
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 35 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 36 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then
