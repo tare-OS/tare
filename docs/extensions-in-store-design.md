@@ -1,6 +1,6 @@
 # Tare Dock and Tare Topbar in the store: design
 
-Status: proposed on 2027-01-02. The owner chose the approach and the icons. This page is still to be approved, and nothing is built.
+Status: proposed on 2027-01-02. The owner chose the approach and the icons. The files of `tare-dock` and `tare-topbar` were added the same day, on their `dev/v1.6.0` and `dev/v1.4.0` branches. Both are still to be released, and the work in `tare` is still to do.
 
 It adds to [the dock, the top bar and the theme as packages](packages-extensions-design.md) and changes nothing that page decided: both extensions stay packages, for every user of the computer, updated by apt.
 
@@ -61,8 +61,8 @@ Tare Topbar's two files are `dev.tareos.Topbar.metainfo.xml` and `dev.tareos.Top
 
 - **The type is `desktop-application`.** AppStream's check refuses one with no launcher, so each has one. It runs `gnome-extensions prefs tare-dock@tare-os`, a command of the `gnome-shell` package, which both packages depend on already. It has `NoDisplay=true`, so the app grid does not show it.
 - **The description says what removal does:** it is for every account of the computer, and the extension stays on screen until you log out.
-- **The icon has one file.** The About page of each extension's settings shows `icons/logo.svg` already, so it gets the new icon with no change to the code.
-- **Tare Dock's present `icons/logo.svg` is the logo of Dhruva,** the project it is a fork of. The new icon also replaces it on the App Grid button, for those who turn off the grid of dots that is the default. The credit to Dhruva on the About page stays.
+- **The icon has one file.** The About page of each extension's settings shows `icons/logo.svg` already, so it gets the new icon by itself.
+- **Tare Dock's present `icons/logo.svg` is the logo of Dhruva,** the project it is a fork of. The new icon also replaces it on the App Grid button, for those who turn off the grid of dots that is the default. The code mirrored the old logo where that button is at the start of the dock, which would turn the "t" around, so that goes too. The credit to Dhruva on the About page stays.
 - **No list of releases** in the metainfo file. The version of a release comes from its branch, and a list would have to be kept by hand.
 
 ### In `tare`
@@ -116,16 +116,15 @@ The mark stays the same size and keeps its gold in every icon. Only the graphite
 | Tare Task Switcher, a fork that has a package since `v0.4.0` | Coverflow Alt-Tab | Two windows turned towards the mark |
 | Tare Tiling, a working name with no repository yet | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
 
-Neither is part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Until then the other projects' extensions stay as they are, in each account's home.
+Tare Task Switcher has its description, launcher and icon already, on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Until then the other projects' extensions stay as they are, in each account's home.
 
 ## Order of work
 
-1. The owner approves this page.
-2. `tare-dock` and `tare-topbar`: the files above, and a release of each.
-3. `tare`: `make pins` takes both releases, then the packaging, the catalogue, the tests and the docs.
-4. The checks in a virtual machine, below, before Tare's release.
+1. `tare-dock` and `tare-topbar`: the files above, and a release of each.
+2. `tare`: `make pins` takes both releases, then the packaging, the catalogue, the tests and the docs.
+3. The checks in a virtual machine, below, before Tare's release.
 
-Step 2 can be released by itself: in a zip, the new files change nothing. Step 3 cannot come first, since its build needs them.
+Step 1 can be released by itself: in a zip, the new files change nothing. Step 2 cannot come first, since its build needs them.
 
 ## Tests
 
