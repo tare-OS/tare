@@ -2,7 +2,7 @@
 
 The desktop setup, [`install.sh`](../installers/install.sh), adds to Debian's GNOME the programs that make it Tare's. The installer runs it at the end of the install, as root and for every account, so the first login finds the desktop ready and has nothing to run.
 
-The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar, the task switcher, Tare Theme and Tare Store are five of those.
+The desktop's settings are not the setup's. They come with a package, `tare-desktop-settings`, which the installer installs just before the setup runs, with [Tare's other packages](development.md#tares-packages). The dock, the top bar, the task switcher, the window tiling, Tare Theme and Tare Store are six of those.
 
 ## What it sets up
 
@@ -14,13 +14,13 @@ It has five steps:
 | Firefox | Mozilla's own, in the system's language, in place of Debian's Firefox ESR |
 | LibreOffice | Writer, Calc and Impress, in the system's language, with GNOME's Document Scanner |
 | Tare Store | Flatpak, with the apps of Flathub and FlatPark for [Tare Store](https://github.com/tare-OS/tare-store) to offer. The store is Tare's package `tare-store`, which is installed before the setup and takes the place of Debian's GNOME Software |
-| Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons, Tiling Assistant and True USB Write Progress for the accounts that are there |
+| Desktop settings | The settings that depend on what the steps before installed, which the package's script makes, and the spacing of the window buttons and True USB Write Progress for the accounts that are there |
 
 What the first four steps install comes in one run of apt, in the first of them, once every repository is there. One run for each step took several times as long: each reads apt's lists anew and ends with its own round of what follows an install, such as the index of the manual. When apt cannot make that run, because of one package, it installs nothing of it, and each step installs its own: the step with that package then fails, and the others do not.
 
 The system works without eleven of these packages: jq, ripgrep, ShellCheck, shfmt, Starship, rustup, fastfetch, Boxes (`gnome-boxes`), Amberol (`amberol`), fingerprint sign-in (`libpam-fprintd`) and Document Scanner (`simple-scan`). Debian takes a package out of testing while it has a serious bug, and puts it back once the bug is fixed. While testing does not have one of the eleven, the setup installs the rest and names the one it left out. Without Starship the shell keeps its plain prompt. Once the package is back, `sudo apt install` with its name adds it. Boxes is the exception: [run the setup again](#run-it-again), since apt alone also brings [the two packages the setup leaves out](#boxes). Tare's image has all but Boxes and fingerprint sign-in either way: where testing does not have one, [the image has its maker's release, or Debian's package from another place](installer.md#a-tool-that-testing-does-not-have), which the setup installs as it would testing's package. Four can still be missing from an image: rustup and Amberol, each when Debian has it nowhere, and Boxes and fingerprint sign-in, each when the image was built while testing did not have it.
 
-## The dock, the top bar, the task switcher and the theme
+## The dock, the top bar, the task switcher, the window tiling and the theme
 
 Each is a package of its own, made from a release of its project. The theme's release makes two:
 
@@ -29,22 +29,25 @@ Each is a package of its own, made from a release of its project. The theme's re
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), the dock, which also keeps GNOME's overview closed when you log in |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar): tray icons, the battery of Bluetooth devices, and a top bar that hides |
 | `gnome-shell-extension-tare-task-switcher` | [Tare Task Switcher](https://github.com/tare-OS/tare-task-switcher), which takes the place of GNOME's window switcher: Alt+Tab goes through the open windows as large pictures, one behind the other |
+| `gnome-shell-extension-tare-tiling` | [Tare Tiling](https://github.com/tare-OS/tare-tiling), which tiles windows in halves and quarters: drag one to an edge or a corner of the screen, or press Super with an arrow key, and it offers the other windows for the space that is left |
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme): Tare's icons and pointer, with folders in each accent's colour |
 | `tare-icons` | [The icon service](icon-service.md) of Tare Theme, which gives the icons of other apps Tare's colours |
 
-Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` adds two for the top bar: its background is solid (Opacity at 100%) and takes the main colour of the window or wallpaper behind it (Match What Is Behind). What you choose in the top bar's settings wins. The package recommends the five, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`. Without the task switcher, Alt+Tab is GNOME's own again.
+Each extension starts with Tare's settings as its own defaults. `tare-desktop-settings` adds two for the top bar: its background is solid (Opacity at 100%) and takes the main colour of the window or wallpaper behind it (Match What Is Behind). What you choose in the top bar's settings wins. The package recommends the six, so they come with it, and you can remove any of them, as with `sudo apt remove gnome-shell-extension-tare-topbar`. Without the task switcher, Alt+Tab is GNOME's own again, and without the window tiling, GNOME tiles windows itself, in halves only.
 
 The task switcher took the place of Coverflow Alt-Tab, which it is made from, in Tare 0.4.0. An account that had Coverflow Alt-Tab keeps its copy, switched off, and Extension Manager removes it. If you changed which extensions are on, your own list wins: Coverflow Alt-Tab stays on, and you switch it off and Tare Task Switcher on in Extension Manager. Have only one of the two on, for both take Alt+Tab.
 
-## Tiling Assistant and True USB Write Progress
+The window tiling took the place of Tiling Assistant in the same way, also in Tare 0.4.0. It starts with its own defaults, and your settings and layouts of Tiling Assistant stay with Tiling Assistant. Have only one of the two on, for both take the same shortcuts.
 
-[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) tiles windows in halves and quarters: drag one to an edge or a corner of the screen, or press Super with an arrow key. [True USB Write Progress](https://github.com/ktauchathuranga/true-usb-progress) shows in the top bar what is still being written to a USB drive, so you know when it is safe to take out. They are other projects', so none is a package of its own. Each account has its own copies, in `~/.local/share/gnome-shell/extensions`, because GNOME updates only the extensions it finds there: it looks on extensions.gnome.org when you log in and once a day, and an update is in place at the next login. Those updates do not come from Tare, which has not tried them.
+## True USB Write Progress
 
-They are switched on, with their own defaults. Extension Manager has their settings, switches them off or removes them, for your account alone. Tare does not put back what you remove, unless you [run the setup again](#run-it-again).
+[True USB Write Progress](https://github.com/ktauchathuranga/true-usb-progress) shows in the top bar what is still being written to a USB drive, so you know when it is safe to take out. It is another project's, so it is no package of its own. Each account has its own copy, in `~/.local/share/gnome-shell/extensions`, because GNOME updates only the extensions it finds there: it looks on extensions.gnome.org when you log in and once a day, and an update is in place at the next login. Those updates do not come from Tare, which has not tried them.
 
-After Debian moves to a new GNOME, either can be off for a while, until its project has a version for it.
+It is switched on, and has no settings. Extension Manager switches it off or removes it, for your account alone. Tare does not put back what you remove, unless you [run the setup again](#run-it-again).
 
-An account made before Tare had them does not get them from an update of Tare. Running the setup again adds them, and Extension Manager can install them too. If you changed which extensions are on, your own list wins: switch them on in Extension Manager.
+After Debian moves to a new GNOME, it can be off for a while, until its project has a version for it.
+
+An account made before Tare had it does not get it from an update of Tare. Running the setup again adds it, and Extension Manager can install it too. If you changed which extensions are on, your own list wins: switch it on in Extension Manager.
 
 ## What the package sets
 
@@ -52,7 +55,7 @@ An account made before Tare had them does not get them from an update of Tare. R
 
 | | |
 |---|---|
-| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, the task switcher, Tiling Assistant and True USB Write Progress switched on, the top bar's background, the window buttons, Super+D for the desktop, Super+E for the default file manager, Super+R for the default terminal, the dark style, and the yellow accent, also at the login screen |
+| GNOME's defaults | NumLock on, the screen and suspend, the dock, the top bar, the task switcher, the window tiling and True USB Write Progress switched on, the top bar's background, the window buttons, Super+D for the desktop, Super+E for the default file manager, Super+R for the default terminal, the dark style, and the yellow accent, also at the login screen |
 | Shell and prompt | Bash's history settings, the Starship prompt, and `neofetch` as a name for fastfetch, unless you installed neofetch yourself |
 | GRUB | Its menu hidden, with the boot screen in place of the kernel's messages: press `Esc` while the computer starts to see the menu |
 | Music files | FLAC and Ogg files open in [Amberol](#amberol), as the other music files do |
@@ -231,7 +234,7 @@ Settings and files are made once, for every account. The package's own files are
 | Music files | `/etc/xdg/gnome-mimeapps.list`, a link to `/usr/share/tare/mimeapps.list`: the apps that open FLAC and Ogg files, which GNOME reads before its own list and after your `~/.config/mimeapps.list` | The package |
 | Crash dumps | `/etc/systemd/coredump.conf.d/tare-coredump-off.conf`, which keeps them off. To have them, [delete the file](#crash-dumps) | The package |
 
-The setup writes three things to home folders: `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there, and [Tiling Assistant and True USB Write Progress](#tiling-assistant-and-true-usb-write-progress). New accounts get them from `/etc/skel`, where the package has them. Each account already there gets from the setup the ones it does not have. The theme service writes its own files later, when you log in.
+The setup writes two things to home folders: `~/.config/gtk-4.0/gtk.css`, for the spacing of the window buttons, which GTK 4 reads only from there, and [True USB Write Progress](#true-usb-write-progress). New accounts get them from `/etc/skel`, where the package has them. Each account already there gets from the setup the ones it does not have. The theme service writes its own files later, when you log in.
 
 ## Run it again
 

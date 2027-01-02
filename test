@@ -61,7 +61,7 @@ unset SHELLCHECK_OPTS XDG_CURRENT_DESKTOP XDG_STATE_HOME XDG_CONFIG_HOME XDG_DAT
 # The Makefile takes the packages' version from the branch that is checked out: for the tests none is, so that they say
 # the same on each.
 export TARE_BRANCH=
-# The dock, the top bar, the task switcher and the theme that four of the packages are made from are stand-ins, which tests/packages.sh
+# The dock, the top bar, the task switcher, the window tiling and the theme that five of the packages are made from are stand-ins, which tests/packages.sh
 # makes in this folder: a build of a test finds each of them there and downloads nothing.
 export TARE_SOURCES=$test_dir/sources
 

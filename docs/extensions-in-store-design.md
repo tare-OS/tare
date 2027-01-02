@@ -25,7 +25,7 @@ Tare Store could do it, but shows neither, because nothing describes them to it.
 
 - A remove button in Extension Manager. GNOME allows none for these.
 - Removing one for a single account. Each account can switch it off instead.
-- Tiling Assistant and True USB Write Progress. They are in each account's home, and Extension Manager removes them.
+- True USB Write Progress. It is in each account's home, and Extension Manager removes it.
 - Tare Theme, the icon service and the other packages with no window.
 - A change to Tare Store, or a catalogue in Tare's apt repository. Neither is needed.
 
@@ -116,9 +116,9 @@ The mark stays the same size and keeps its gold in every icon. Only the graphite
 | Extension | In place of | The graphite part |
 |---|---|---|
 | Tare Task Switcher, a fork that has a package since `v0.4.0` | Coverflow Alt-Tab | Two windows turned towards the mark |
-| Tare Tiling, a fork with no release and no package yet | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
+| Tare Tiling, a fork that has a package since `v0.4.0` | Tiling Assistant | Tiles of a split screen, with the mark in the last one |
 
-Both have their description, launcher, icon and pictures already, each on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Until then the other projects' extensions stay as they are, in each account's home.
+Both have their description, launcher, icon and pictures already, each on its `dev/v1.0.0` branch. The rest is not part of this work. Once one is an extension of Tare's with a package, it takes the layout above: its description, launcher and icon in its own repository, and a place in the catalogue. Another project's extension stays as it is, in each account's home.
 
 ## Order of work
 

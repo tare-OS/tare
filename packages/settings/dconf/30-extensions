@@ -1,6 +1,6 @@
 # Written by Tare (tare-desktop-settings): the defaults of every user, whose own settings win.
 [org/gnome/shell]
-enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', 'tare-task-switcher@tare-os', 'tiling-assistant@leleat-on-github', 'true-usb-progress@ktauchathuranga.github.io']
+enabled-extensions=['tare-dock@tare-os', 'tare-topbar@tare-os', 'tare-task-switcher@tare-os', 'tare-tiling@tare-os', 'true-usb-progress@ktauchathuranga.github.io']
 
 [org/gnome/shell/extensions/tare-topbar]
 background-opacity=100

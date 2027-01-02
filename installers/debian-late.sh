@@ -748,7 +748,7 @@ lend_github() {
 		"Architectures: $(dpkg --print-architecture)" "Signed-By: $github_key" >"$github_source" || true
 }
 lend_github
-install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint
+install_packages tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint
 [ -z "$github_lent" ] || rm -f "$github_source" "$github_key"
 
 # The installer makes the first account before this, so its picture is Debian's, copied from /etc/skel before

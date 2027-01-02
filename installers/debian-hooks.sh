@@ -85,7 +85,7 @@ kept_conf=/tmp/tare.image-conf
 # Tare's own packages, the ones debian-late.sh installs: on the disc of Tare's image (build-debian-iso.sh), each as
 # NAME.deb, and under the same names beside the answers, as files of a release.
 packages=$disc/tare/packages
-tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint'
+tare_packages='tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint'
 # The image's own package pool, and the pin that puts it before Debian's mirror while the installer installs.
 pool=$disc/tare/pool
 disc_pin=/target/etc/apt/preferences.d/tare-disc.pref

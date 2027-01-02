@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tare: pin the latest releases of the dock, the top bar, the task switcher, Tiling Assistant, True USB Write Progress, the theme, the store,
+# Tare: pin the latest releases of the dock, the top bar, the task switcher, the window tiling, True USB Write Progress, the theme, the store,
 # Git Accounts and actionlint, which Tare's packages are made from, or check that they are the pinned ones.
 #
 # Usage: packages/pins.sh [check]
@@ -108,7 +108,7 @@ pin_gnome() {
 pin dock tare-OS/tare-dock tare-dock@tare-os.zip
 pin topbar tare-OS/tare-topbar tare-topbar@tare-os.zip
 pin task_switcher tare-OS/tare-task-switcher tare-task-switcher@tare-os.zip
-pin tiling ubuntu/Tiling-Assistant tiling-assistant@leleat-on-github.shell-extension.zip
+pin tiling tare-OS/tare-tiling tare-tiling@tare-os.zip
 pin_gnome usb true-usb-progress@ktauchathuranga.github.io
 pin theme tare-OS/tare-theme tare-theme-VERSION.tar.gz
 pin store tare-OS/tare-store tare-store-VERSION.tar.xz

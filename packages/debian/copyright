@@ -129,14 +129,16 @@ Files: extensions/tare-task-switcher@tare-os/ui/icons/hicolor/scalable/actions/c
 Copyright: 2021 Romain Vigier
 License: CC-BY-SA-4.0
 
-Files: extensions/tiling-assistant@leleat-on-github/*
+Files: extensions/tare-tiling@tare-os/*
 Copyright: 2020-2023 Leleat
            the contributors and translators of Tiling Assistant
+           2027 Miguel Mariz
 License: GPL-2+
 Comment:
- Tiling Assistant, https://github.com/ubuntu/Tiling-Assistant. The package
- tare-desktop-settings has a release of it, as its project published it, in
- /etc/skel.
+ Tare Tiling, https://github.com/tare-OS/tare-tiling, which is Tiling
+ Assistant, https://github.com/ubuntu/Tiling-Assistant, with Tare's changes.
+ The package gnome-shell-extension-tare-tiling is a release of it, as its
+ project published it.
 
 Files: extensions/true-usb-progress@ktauchathuranga.github.io/*
 Copyright: 2026 Ashen Chathuranga

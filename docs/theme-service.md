@@ -112,4 +112,4 @@ The colours in `apply` are the ones GNOME's GTK 4 apps use. If GNOME adds an acc
 
 ### Take a new release of Tare Theme
 
-The icons are in their own repository, [tare-OS/tare-theme](https://github.com/tare-OS/tare-theme), and the package `tare-theme` is made from one of its releases, which [`packages/sources.conf`](../packages/sources.conf) pins. `make pins` writes the latest one there: see [the dock, the top bar, the task switcher and the theme](development.md#the-dock-the-top-bar-the-task-switcher-and-the-theme).
+The icons are in their own repository, [tare-OS/tare-theme](https://github.com/tare-OS/tare-theme), and the package `tare-theme` is made from one of its releases, which [`packages/sources.conf`](../packages/sources.conf) pins. `make pins` writes the latest one there: see [the dock, the top bar, the task switcher, the window tiling and the theme](development.md#the-dock-the-top-bar-the-task-switcher-the-window-tiling-and-the-theme).

@@ -91,7 +91,7 @@ set -euo pipefail
 
 readonly steps='connect network packages late'
 # Tare's own packages, as build-debian-iso.sh and debian-hooks.sh name them.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 # The test's user, with its name as its password, and the computer's name.
 readonly user=tare host=tare-test
 
@@ -978,18 +978,18 @@ installed_checks() {
 		"$as_user org.gnome.shell favorite-apps"
 	check 'the icons' "[ \"\$($as_user org.gnome.desktop.interface icon-theme)\" = \"'Tare-yellow'\" ]" \
 		"$as_user org.gnome.desktop.interface icon-theme"
-	# Tare's dock, top bar and task switcher, which are packages, Tiling Assistant and True USB Write Progress: the only five extensions that are on,
+	# Tare's dock, top bar, task switcher and window tiling, which are packages, and True USB Write Progress: the only five extensions that are on,
 	# each that has settings with its schema compiled, and none left where the setup used to download them to. And the folder icons, which
 	# Tare Theme's package makes from Adwaita's.
 	check 'the extensions that are on' \
-		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tare-task-switcher@tare-os', 'tiling-assistant@leleat-on-github', 'true-usb-progress@ktauchathuranga.github.io']\" ]" \
+		"[ \"\$($as_user org.gnome.shell enabled-extensions)\" = \"['tare-dock@tare-os', 'tare-topbar@tare-os', 'tare-task-switcher@tare-os', 'tare-tiling@tare-os', 'true-usb-progress@ktauchathuranga.github.io']\" ]" \
 		"$as_user org.gnome.shell enabled-extensions"
 	check "the extensions' settings schemas" \
-		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-task-switcher@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
+		'[ -s /usr/share/gnome-shell/extensions/tare-dock@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-topbar@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-task-switcher@tare-os/schemas/gschemas.compiled ] && [ -s /usr/share/gnome-shell/extensions/tare-tiling@tare-os/schemas/gschemas.compiled ] && [ ! -e /usr/local/share/gnome-shell/extensions ]' \
 		'ls -l /usr/share/gnome-shell/extensions/*/schemas /usr/local/share/gnome-shell 2>&1'
-	# Tiling Assistant and True USB Write Progress are the first account's own, whole: GNOME updates them only there.
-	check "the first account's own extensions" \
-		"cd ~$user/.local/share/gnome-shell/extensions && [ -s tiling-assistant@leleat-on-github/schemas/gschemas.compiled ] && [ -s true-usb-progress@ktauchathuranga.github.io/extension.js ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
+	# True USB Write Progress is the first account's own, whole: GNOME updates it only there.
+	check "the first account's own extension" \
+		"cd ~$user/.local/share/gnome-shell/extensions && [ -s true-usb-progress@ktauchathuranga.github.io/extension.js ] && [ -z \"\$(find ~$user/.local ! -user $user)\" ] && diff -r . /etc/skel/.local/share/gnome-shell/extensions" \
 		"ls -lR ~$user/.local/share/gnome-shell/extensions 2>&1 | head -n 20"
 	check "the first account's picture" \
 		"[ ! -L ~$user/.face ] && [ ! -L /etc/skel/.face ] && cmp -s ~$user/.face /usr/share/tare/tare-face.svg && [ \"\$(stat -c %U ~$user/.face)\" = $user ]" \

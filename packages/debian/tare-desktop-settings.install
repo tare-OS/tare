@@ -12,5 +12,4 @@ settings/tare-boot.cfg etc/default/grub.d
 settings/tare-coredump-off.conf etc/systemd/coredump.conf.d
 settings/mimeapps.list usr/share/tare
 settings/gtk.css etc/skel/.config/gtk-4.0
-extensions/tiling-assistant@leleat-on-github etc/skel/.local/share/gnome-shell/extensions
 extensions/true-usb-progress@ktauchathuranga.github.io etc/skel/.local/share/gnome-shell/extensions

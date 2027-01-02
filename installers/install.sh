@@ -270,8 +270,8 @@ install_ahead() {
 # ---------- Step 1: system packages ----------
 # git with GitHub's own command-line tool, make, the tools for JSON, searching and shell scripts, Starship, the
 # prompt that the shell's settings in tare-desktop-settings start, Extension Manager, which opens the settings of
-# Tare's dock, top bar and task switcher, Boxes, GNOME's app for virtual machines, and Amberol, which plays the audio files you
-# open: tare-desktop-settings has it as the app for the kinds that Firefox asks for too. The dock, the top bar, the task switcher and Tare
+# Tare's dock, top bar, task switcher and window tiling, Boxes, GNOME's app for virtual machines, and Amberol, which plays the audio files you
+# open: tare-desktop-settings has it as the app for the kinds that Firefox asks for too. The dock, the top bar, the task switcher, the window tiling and Tare
 # Theme are packages of Tare's own, which debian-late.sh installs.
 # systemd-coredump keeps what a program that crashes had in memory, for whoever looks for the fault. It is installed
 # and off: tare-desktop-settings has /etc/systemd/coredump.conf.d/tare-coredump-off.conf, and who deletes that file
@@ -396,8 +396,8 @@ step_settings() {
 	write_window_buttons
 	# It names each part that it could not make. DPKG_ROOT is where it works: empty on a real system.
 	DPKG_ROOT=$root "$script" --strict || fail 'The settings of this computer could not all be made'
-	write_extensions || fail 'Tiling Assistant and True USB Write Progress could not be put in every account'
-	ok "Window buttons, Tiling Assistant and True USB Write Progress for the accounts that are there, and the desktop's settings from tare-desktop-settings"
+	write_usb_progress || fail 'True USB Write Progress could not be put in every account'
+	ok "Window buttons and True USB Write Progress for the accounts that are there, and the desktop's settings from tare-desktop-settings"
 }
 
 # Minimize, maximize and close, set close together in GTK 4 apps. gtk.css is a file of each account, which GTK 4
@@ -424,29 +424,27 @@ write_window_buttons() {
 	done <"$root/etc/passwd"
 }
 
-# Tiling Assistant and True USB Write Progress, extensions that GNOME updates by itself only where they are in an account's
-# home. The package has them where a new account's home is copied from, and from there each goes into the home of each
-# person's account that is there already and does not have it, whatever version it has. As gtk.css they are put there
-# once, here, and nobody gets one that was taken away for new accounts. They are copied as the account and not as root,
-# so the files are the account's own, and a link in its home leads root nowhere. A copy that stops halfway is taken
-# away again: GNOME would take it for the extension, and the next run for one that is there.
-write_extensions() {
-	local folder=.local/share/gnome-shell/extensions extension uid gid home as bad=0
+# True USB Write Progress, an extension that GNOME updates by itself only where it is in an account's home. The package
+# has it where a new account's home is copied from, and from there it goes into the home of each person's account that is
+# there already and does not have it, whatever version it has. As gtk.css it is put there once, here, and nobody gets it
+# where it was taken away for new accounts. It is copied as the account and not as root, so the files are the account's
+# own, and a link in its home leads root nowhere. A copy that stops halfway is taken away again: GNOME would take it for
+# the extension, and the next run for one that is there.
+write_usb_progress() {
+	local folder=.local/share/gnome-shell/extensions uid gid home as bad=0
+	local extension=$folder/true-usb-progress@ktauchathuranga.github.io
 	while IFS=: read -r _ _ uid gid _ home _; do
 		[[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 60000 ]] || continue
 		home=$root$home
 		[[ $home == /?* && -d $home ]] || continue
 		as=()
 		((EUID != 0)) || as=(setpriv --reuid "$uid" --regid "$gid" --clear-groups)
-		for extension in tiling-assistant@leleat-on-github true-usb-progress@ktauchathuranga.github.io; do
-			extension=$folder/$extension
-			[[ -d $root/etc/skel/$extension && ! -e $home/$extension && ! -L $home/$extension ]] || continue
-			if ! "${as[@]}" mkdir -p -- "$home/$folder" ||
-				! "${as[@]}" cp -R -- "$root/etc/skel/$extension" "$home/$extension"; then
-				"${as[@]}" rm -rf -- "${home:?}/$extension"
-				bad=1
-			fi
-		done
+		[[ -d $root/etc/skel/$extension && ! -e $home/$extension && ! -L $home/$extension ]] || continue
+		if ! "${as[@]}" mkdir -p -- "$home/$folder" ||
+			! "${as[@]}" cp -R -- "$root/etc/skel/$extension" "$home/$extension"; then
+			"${as[@]}" rm -rf -- "${home:?}/$extension"
+			bad=1
+		fi
 	done <"$root/etc/passwd"
 	return "$bad"
 }

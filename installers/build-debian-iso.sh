@@ -14,7 +14,7 @@
 # The desktop setup's own small downloads (keys and the files of the Flatpak remotes) are on the image as well, in
 # /tare/downloads, for the install to take in place of the network. So are Tare's own packages, in
 # /tare/packages, each as NAME.deb: the new system's name, its logos, boot screen and wallpaper, its apt source, the
-# desktop's settings, the dock, the top bar, the task switcher, the theme, Tare Store and Git Accounts, which debian-late.sh installs.
+# desktop's settings, the dock, the top bar, the task switcher, the window tiling, the theme, Tare Store and Git Accounts, which debian-late.sh installs.
 #
 # Usage: installers/build-debian-iso.sh OUTPUT_ISO
 #   OUTPUT_ISO  the image to write; a report of what takes its room goes beside it, in OUTPUT.sizes.txt, and to
@@ -50,9 +50,9 @@ readonly netinst_url=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
 # it; the key itself is debian-cd-key.asc, beside this script.
 readonly cd_key_fingerprint=DF9B9C49EAA9298432589D76DA87E80D6294BE9B
 readonly title='Install Tare'
-# Tare's two extensions of GNOME Shell, each with its package: the image is not built for a GNOME Shell that one of
+# Tare's own extensions of GNOME Shell, each with its package: the image is not built for a GNOME Shell that one of
 # them does not list.
-readonly extensions=(tare-dock@tare-os tare-topbar@tare-os tare-task-switcher@tare-os)
+readonly extensions=(tare-dock@tare-os tare-topbar@tare-os tare-task-switcher@tare-os tare-tiling@tare-os)
 # The package pool's packages besides the ones the installer's own lists give (the base system, the standard
 # utilities, the desktop and GNOME, English). The kernel and the boot loader, with initramfs-tools, which the
 # installer uses; what the installer adds for the hardware, the disks and the partitioning it finds; and what the
@@ -108,7 +108,7 @@ readonly always_in_pool=(grub-efi-amd64 grub-efi-amd64-bin grub-efi-amd64-signed
 	intel-microcode amd64-microcode lvm2 cryptsetup cryptsetup-initramfs mdadm btrfs-progs xfsprogs qemu-guest-agent
 	spice-vdagent open-vm-tools gnome gnome-core)
 # Tare's own packages that go on the image, the ones debian-late.sh installs.
-readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
+readonly tare_packages=(tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint)
 
 fail() {
 	printf 'build-debian-iso: %s\n' "$1" >&2
@@ -849,7 +849,7 @@ describe_pool() {
 	awk '/^Package:/ {name = $2} /^Version:/ {print name, $2}' "$index/binary-amd64/Packages" >"$disc/tare/pool"
 }
 describe_pool
-# Tare's dock, top bar and task switcher each list the GNOME Shells they are for, and GNOME switches off one that does not list its
+# Tare's dock, top bar, task switcher and window tiling each list the GNOME Shells they are for, and GNOME switches off one that does not list its
 # own: the image is not built with a GNOME Shell that one of them does not know.
 shell_version=$(awk '$1 == "gnome-shell" {print $2}' "$disc/tare/pool")
 [[ ${shell_version#*:} =~ ^([0-9]+) ]] || fail "The package pool has no GNOME Shell."
@@ -862,16 +862,15 @@ for extension in "${extensions[@]}"; do
 	grep -Fqx "$shell_version" <<<"$listed" ||
 		fail "$extension is not for GNOME Shell $shell_version, which Debian testing has: it lists $(xargs <<<"$listed"). The image is not built without it."
 done
-# Tiling Assistant and True USB Write Progress are other projects', and GNOME updates them in each account: the image is built
-# all the same, and GNOME leaves one off until its project has a version for that GNOME Shell.
-for extension in tiling-assistant@leleat-on-github true-usb-progress@ktauchathuranga.github.io; do
-	listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/tare-desktop-settings.deb" |
-		tar -xO "./etc/skel/.local/share/gnome-shell/extensions/$extension/metadata.json" | jq -r '."shell-version"[]') ||
-		fail "tare-desktop-settings.deb has no metadata.json for $extension."
-	grep -Fqx "$shell_version" <<<"$listed" ||
-		printf 'build-debian-iso: %s is not for GNOME Shell %s, which Debian testing has: it lists %s. It stays off until GNOME finds an update of it.\n' \
-			"$extension" "$shell_version" "$(xargs <<<"$listed")" >&2
-done
+# True USB Write Progress is another project's, and GNOME updates it in each account: the image is built all the same, and
+# GNOME leaves it off until its project has a version for that GNOME Shell.
+extension=true-usb-progress@ktauchathuranga.github.io
+listed=$(dpkg-deb --fsys-tarfile "$disc/tare/packages/tare-desktop-settings.deb" |
+	tar -xO "./etc/skel/.local/share/gnome-shell/extensions/$extension/metadata.json" | jq -r '."shell-version"[]') ||
+	fail "tare-desktop-settings.deb has no metadata.json for $extension."
+grep -Fqx "$shell_version" <<<"$listed" ||
+	printf 'build-debian-iso: %s is not for GNOME Shell %s, which Debian testing has: it lists %s. It stays off until GNOME finds an update of it.\n' \
+		"$extension" "$shell_version" "$(xargs <<<"$listed")" >&2
 
 # md5sum.txt gets the new sums of the files it lists, those of the pool, its index and the downloads, and loses
 # the stable release's packages and folder; then the image is written with Debian's own boot setup (BIOS, UEFI

@@ -77,7 +77,7 @@ jobs:
     with:
       version: 0.1.0~check
 
-  # A release takes the latest dock, top bar, task switcher, Tiling Assistant, theme, store, Git Accounts and actionlint: its pull request,
+  # A release takes the latest dock, top bar, task switcher, window tiling, True USB Write Progress, theme, store, Git Accounts and actionlint: its pull request,
   # which comes from a branch dev/v, does not pass while packages/sources.conf pins an older release of one. make pins writes them, and the push of that
   # starts this again. The token is for GitHub to answer a runner, whose address many share, and can only read.
   pins:

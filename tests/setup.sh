@@ -3,16 +3,15 @@
 # file and runs its tests; test_dir, pass and the tags are its own.
 : "${test_dir:?run these with: bash test}"
 
-# Where an account has its own extensions, in its home, and the two that Tare puts there.
+# Where an account has its own extensions, in its home, and the one that Tare puts there.
 readonly home_extensions=.local/share/gnome-shell/extensions
-readonly tiling_home=$home_extensions/tiling-assistant@leleat-on-github
 readonly usb_home=$home_extensions/true-usb-progress@ktauchathuranga.github.io
 
 # A new Debian system in the folder $1/fs, and stand-ins for the commands the setup runs in $1/bin. apt has the
 # packages it is asked for; $1/state lists what is installed, one "package version" a line, and $1/log every command.
 # $1/install.sh is the setup.
 # Of the package tare-desktop-settings, which is installed before the setup runs, the system has what the setup
-# uses: gtk.css, and stand-ins for Tiling Assistant and True USB Write Progress, for new accounts, and a stand-in for its
+# uses: gtk.css, and a stand-in for True USB Write Progress, for new accounts, and a stand-in for its
 # script. The stand-ins for GNOME's,
 # GTK's and GRUB's commands are for that script's own test (tests/packages.sh): the setup runs none of them.
 setup_system() {
@@ -26,12 +25,10 @@ setup_system() {
 	echo '# Debian' >"$root/fs/etc/bash.bashrc"
 	echo 'LANG=pt_PT.UTF-8' >"$root/fs/etc/default/locale"
 	cp packages/settings/gtk.css "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
-	mkdir -p "$root/fs/etc/skel/$tiling_home/schemas" "$root/fs/home/rui/$tiling_home"
-	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
-	echo 'the schemas' >"$root/fs/etc/skel/$tiling_home/schemas/gschemas.compiled"
-	mkdir "$root/fs/etc/skel/$usb_home"
+	mkdir -p "$root/fs/etc/skel/$usb_home/locale" "$root/fs/home/rui/$usb_home"
 	echo '{"version": 97}' >"$root/fs/etc/skel/$usb_home/metadata.json"
-	echo '{"version": 95}' >"$root/fs/home/rui/$tiling_home/metadata.json"
+	echo 'a translation' >"$root/fs/etc/skel/$usb_home/locale/pt.mo"
+	echo '{"version": 95}' >"$root/fs/home/rui/$usb_home/metadata.json"
 	ln -s "$root/bin/mock" "$root/fs/usr/libexec/tare/desktop-settings"
 	# The file of tare-desktop-settings that keeps crash dumps off.
 	mkdir -p "$root/fs/etc/systemd/coredump.conf.d"
@@ -236,8 +233,8 @@ https://download.docker.com/linux/debian/gpg
 https://packages.mozilla.org/apt/repo-signing-key.gpg
 EOF
 	# Every file but those in /usr/share, which are the packages'. No extension and no icon is among them: Tare's dock,
-	# top bar, task switcher and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and
-	# gtk.css and the two extensions for new accounts the package's.
+	# top bar, task switcher, window tiling and theme are packages of their own (tests/packages.sh). Of those in /etc, bash.bashrc, locale and passwd were the system's, and
+	# gtk.css and the extension for new accounts the package's.
 	diff -u - <(cd "$root/fs" && find . -path ./usr/share -prune -o -type f -size +0 -print | LC_ALL=C sort) <<'EOF'
 ./etc/apt/keyrings/docker.gpg
 ./etc/apt/keyrings/github-cli.gpg
@@ -254,16 +251,13 @@ EOF
 ./etc/default/locale
 ./etc/passwd
 ./etc/skel/.config/gtk-4.0/gtk.css
-./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
-./etc/skel/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
+./etc/skel/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/locale/pt.mo
 ./etc/skel/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/metadata.json
 ./etc/systemd/coredump.conf.d/tare-coredump-off.conf
 ./home/ana/.config/gtk-4.0/gtk.css
-./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
-./home/ana/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/schemas/gschemas.compiled
+./home/ana/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/locale/pt.mo
 ./home/ana/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/metadata.json
 ./home/rui/.config/gtk-4.0/gtk.css
-./home/rui/.local/share/gnome-shell/extensions/tiling-assistant@leleat-on-github/metadata.json
 ./home/rui/.local/share/gnome-shell/extensions/true-usb-progress@ktauchathuranga.github.io/metadata.json
 EOF
 
@@ -319,11 +313,9 @@ firefox firefox-l10n-pt-pt libvirt-daemon-driver-storage-logical- libvirt-daemon
 	cmp "$root/fs/home/ana/.config/gtk-4.0/gtk.css" "$root/fs/etc/skel/.config/gtk-4.0/gtk.css"
 	grep -Fq 'windowcontrols > button' "$root/fs/home/ana/.config/gtk-4.0/gtk.css"
 	[[ $(<"$root/fs/home/rui/.config/gtk-4.0/gtk.css") == '/* mine */' ]]
-	# So do Tiling Assistant and True USB Write Progress, whole. Who has one of them keeps it, whatever its version, and gets
-	# the other.
+	# So does True USB Write Progress, whole. Who has it keeps it, whatever its version.
 	diff -r "$root/fs/etc/skel/$home_extensions" "$root/fs/home/ana/$home_extensions"
-	diff -r "$root/fs/etc/skel/$usb_home" "$root/fs/home/rui/$usb_home"
-	[[ $(<"$root/fs/home/rui/$tiling_home/metadata.json") == '{"version": 95}' ]]
+	[[ $(<"$root/fs/home/rui/$usb_home/metadata.json") == '{"version": 95}' && ! -e $root/fs/home/rui/$usb_home/locale ]]
 	[[ ! -e $root/fs/var/lib/daemon/.config && ! -e $root/fs/var/lib/daemon/.local && ! -e $root/fs/home/gone && ! -e $root/home ]]
 	# Then the package's script, strict, once, told where the system is.
 	[[ $(grep -c '^desktop-settings ' "$root/log") == 1 ]]
@@ -361,16 +353,15 @@ firefox firefox-l10n-pt-pt libvirt-daemon-driver-storage-logical- libvirt-daemon
 	[[ ! -e $root/fs/home/ana/.config/gtk-4.0/gtk.css && ! -e $root/fs/etc/skel/.config/gtk-4.0/gtk.css ]]
 	[[ ! -e $root/fs/home/ana/.local && ! -e $root/fs/etc/skel/.local ]]
 	# A copy that stops halfway, here at a file that cannot be read, leaves nothing that GNOME would take for the
-	# extension, and the step says so. The other extension is put there all the same.
-	mkdir -p "$root/fs/etc/skel/$tiling_home" "$root/fs/etc/skel/$usb_home"
+	# extension, and the step says so.
+	mkdir -p "$root/fs/etc/skel/$usb_home"
 	echo '{"version": 97}' >"$root/fs/etc/skel/$usb_home/metadata.json"
-	echo '{"version": 94}' >"$root/fs/etc/skel/$tiling_home/metadata.json"
 	if ((EUID != 0)); then
-		echo 'no one reads this' >"$root/fs/etc/skel/$tiling_home/prefs.js"
-		chmod 000 "$root/fs/etc/skel/$tiling_home/prefs.js"
+		echo 'no one reads this' >"$root/fs/etc/skel/$usb_home/prefs.js"
+		chmod 000 "$root/fs/etc/skel/$usb_home/prefs.js"
 		if output=$("${run[@]}" 2>&1); then return 1; fi
 		[[ $(tail -n 1 <<<"$output") == ' [FAILED] Not finished: Desktop settings' ]]
-		[[ ! -e $root/fs/home/ana/$tiling_home && -s $root/fs/home/ana/$usb_home/metadata.json ]]
+		[[ ! -e $root/fs/home/ana/$usb_home ]]
 	fi
 	pass 'the setup: its steps, and every package, download and file it adds'
 }
