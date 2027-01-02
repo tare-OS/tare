@@ -3193,7 +3193,7 @@ test_packages_version() {
 
 test_packages_pins() {
 	local root="$test_dir/packages-pins" api=https://api.github.com/repos conf token='' before
-	local new_dock new_topbar new_tiling new_usb new_theme other
+	local new_dock new_topbar new_tiling new_usb new_theme other reset
 	local info="https://extensions.gnome.org/extension-info/?uuid=" zip="https://extensions.gnome.org/api/v1/extensions/$usb/versions/97/?format=zip"
 	mkdir -p "$root/bin" "$root/web"
 	cat >"$root/bin/curl" <<'EOF'
@@ -3208,6 +3208,12 @@ https://extensions.gnome.org/*'?format=zip') file=usb.zip ;;
 *)
 	file=${address%/releases/latest}
 	file=${file##*/}.json
+	# GitHub's refusal, where the test has one: its headers alone, and curl's exit status for an HTTP error.
+	if [ -e "$MOCK/refusal" ]; then
+		while [ "$1" != -D ]; do shift; done
+		cp "$MOCK/refusal" "$2"
+		exit 22
+	fi
 	;;
 esac
 while [ "$1" != -o ]; do shift; done
@@ -3322,6 +3328,27 @@ EOF
 	release tare-dock v9.1.1 tare-dock@tare-os.zip "$new_dock"
 	mv "$root/web/tare-theme.json" "$root/kept.json"
 	stops 'Unable to read the latest release of tare-theme.'
+	# GitHub's limit for an address or a token: the message says so, until when, and what raises it. The time is the last
+	# answer's, since curl tries again.
+	refusal() {
+		printf 'HTTP/2 %s \r\nx-ratelimit-remaining: %s\r\nx-ratelimit-reset: %s\r\n\r\n' "$@" >"$root/refusal"
+	}
+	refusal 403 0 1700000000 403 0 1800000000
+	reset=$(date -d @1800000000 +%H:%M)
+	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
+	token='secret-of-the-test'
+	stops "GitHub takes no more requests with this GH_TOKEN until $reset."
+	token=''
+	refusal 429 0 1800000000
+	stops "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
+	# Another refusal, another error with the limit reached, and a time that is none are not that.
+	refusal 403 12 1800000000
+	stops 'Unable to read the latest release of tare-dock.'
+	refusal 404 0 1800000000
+	stops 'Unable to read the latest release of tare-dock.'
+	refusal 403 0 soon
+	stops 'Unable to read the latest release of tare-dock.'
+	rm "$root/refusal"
 	# An answer that is not GitHub's.
 	echo 'not JSON' >"$root/web/tare-theme.json"
 	stops 'Unable to read the latest release of tare-theme.'

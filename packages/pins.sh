@@ -51,13 +51,29 @@ cp -- "$conf" "$work/sources.conf"
 # curl's output, it would have the part that came before a connection dropped too.
 latest() {
 	local arguments=(-fsS --proto '=https' --retry 3 --retry-all-errors -H 'Accept: application/vnd.github+json'
-		-o "$work/answer")
+		-o "$work/answer" -D "$work/headers")
+	rm -f -- "$work/headers"
 	if [[ -n $token ]]; then
 		printf 'Authorization: Bearer %s\n' "$token" |
 			curl "${arguments[@]}" -H @- "https://api.github.com/repos/$1/releases/latest"
 	else
 		curl "${arguments[@]}" "https://api.github.com/repos/$1/releases/latest"
 	fi && cat -- "$work/answer"
+}
+
+# unanswered NAME: stops, where GitHub did not answer for NAME. Its limit has its own message: the last answer's headers
+# say that no request is left, and when there are more.
+unanswered() {
+	local reset=''
+	[[ ! -f $work/headers ]] || reset=$(tr -d '\r' <"$work/headers" | awk '
+		/^HTTP\// {status = $2; left = reset = ""}
+		tolower($1) == "x-ratelimit-remaining:" {left = $2}
+		tolower($1) == "x-ratelimit-reset:" {reset = $2}
+		END {if ((status == 403 || status == 429) && left == "0") print reset}')
+	[[ $reset =~ ^[0-9]{1,12}$ ]] || fail "Unable to read the latest release of $1."
+	reset=$(date -d "@$reset" +%H:%M)
+	[[ -z $token ]] || fail "GitHub takes no more requests with this GH_TOKEN until $reset."
+	fail "GitHub takes no more requests from this address without a token until $reset. With one it takes more: GH_TOKEN=\$(gh auth token) make pins"
 }
 
 # pin KEY OWNER/NAME ARCHIVE: the latest release of that project, for the two lines of sources.conf that start with KEY.
@@ -67,7 +83,7 @@ behind=()
 pin() {
 	local key=$1 name=${2##*/} release tag version archive digest pinned_version=$1_version pinned_sha=$1_sha256
 	[[ -n ${!pinned_version:-} && -n ${!pinned_sha:-} ]] || fail "packages/sources.conf does not pin $name."
-	release=$(latest "$2") || fail "Unable to read the latest release of $name."
+	release=$(latest "$2") || unanswered "$name"
 	tag=$(jq -er '.tag_name' <<<"$release" 2>/dev/null) || fail "Unable to read the latest release of $name."
 	[[ $tag =~ ^v[0-9]+(\.[0-9]+)*$ ]] ||
 		fail "The latest release of $name has the tag '$tag', which is not a version such as v1.2.0."
