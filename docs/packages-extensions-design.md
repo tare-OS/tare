@@ -2,7 +2,7 @@
 
 Status: approved by the owner on 2026-12-25.
 
-This follows [the design of Tare's own packages](packages-design.md) and changes nothing it decided. It is for `v0.1.0`. One decision has changed since: [Tiling Assistant and Coverflow Alt-Tab](tiling-assistant-design.md), which are other projects', are installed too.
+This follows [the design of Tare's own packages](packages-design.md) and changes nothing it decided. It is for `v0.1.0`. One decision has changed since: [Tiling Assistant](tiling-assistant-design.md), which is another project's, is installed too. Tare Task Switcher, `tare-task-switcher@tare-os`, is packaged in the same way since `v0.4.0`.
 
 ## Why
 

@@ -29,16 +29,17 @@ The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU e
 
 ## Tare's packages
 
-Twelve Debian packages hold what makes an installed system Tare's. Eight are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. Three of those eight are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`. The eighth is [actionlint](#actionlint), which is another project's. The other four are compiled: [the icon service](icon-service.md), from Tare Theme's release, [`tare-sources`](#tare-sources), from its folder in `packages`, and [Tare Store](#tare-store) and [Git Accounts](#git-accounts), each a release of its own project too.
+Thirteen Debian packages hold what makes an installed system Tare's. Nine are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. Four of those nine are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`. The ninth is [actionlint](#actionlint), which is another project's. The other four are compiled: [the icon service](icon-service.md), from Tare Theme's release, [`tare-sources`](#tare-sources), from its folder in `packages`, and [Tare Store](#tare-store) and [Git Accounts](#git-accounts), each a release of its own project too.
 
 | Package | What it holds |
 |---|---|
 | `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Built with a placeholder for the address, or with no key, the source is turned off and the package has no key |
 | `tare-release` | The system's name: `/usr/lib/os-release`, the text at the console's login, dpkg's vendor and GRUB's name, and the picture of new accounts. With UEFI it moves GRUB to the folder `tare` of the EFI partition, once, when it is first installed |
 | `tare-branding` | Tare's logos in the place of Debian's, the icon `tare-logo`, the mark as text for fastfetch, the wallpaper, and the boot screen: a Plymouth theme, `tare`, which is made on the computer, with a hook that puts its font in the initramfs |
-| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), [Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress](#tiling-assistant-coverflow-alt-tab-and-true-usb-write-progress) for new accounts, and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the four below, `tare-git-accounts` and `actionlint`, so that an upgrade brings them to a computer that does not have them yet |
+| `tare-desktop-settings` | GNOME's defaults, also at the login screen, Bash's history and prompt, GRUB's hidden menu, [the theme service](theme-service.md), [Tiling Assistant and True USB Write Progress](#tiling-assistant-and-true-usb-write-progress) for new accounts, and [the desktop setup](desktop-setup.md), `/usr/share/tare/install.sh`. Its script makes the settings that depend on what is installed: the dock, the icons, the accent rules for GTK 3 apps and LibreOffice's launcher. It recommends the five below, `tare-git-accounts` and `actionlint`, so that an upgrade brings them to a computer that does not have them yet |
 | `gnome-shell-extension-tare-dock` | [Tare Dock](https://github.com/tare-OS/tare-dock), in `/usr/share/gnome-shell/extensions`, with its settings schema compiled |
 | `gnome-shell-extension-tare-topbar` | [Tare Topbar](https://github.com/tare-OS/tare-topbar), in the same way |
+| `gnome-shell-extension-tare-task-switcher` | [Tare Task Switcher](https://github.com/tare-OS/tare-task-switcher), in the same way |
 | `tare-theme` | [Tare Theme](https://github.com/tare-OS/tare-theme), Tare's icons and pointer. It makes the folder icons from the Adwaita that is installed, in each accent's colour, and again whenever Adwaita changes |
 | `tare-icons` | [The icon service](icon-service.md) of Tare Theme, which gives the icons of installed apps that the theme does not draw its colours |
 | `tare-sources` | [The command that manages the computer's apt sources](#tare-sources), `tare-sources`, its polkit actions, and the sources that Tare predefines, with their makers' keys |
@@ -46,41 +47,43 @@ Twelve Debian packages hold what makes an installed system Tare's. Eight are bui
 | `tare-git-accounts` | [Git Accounts](https://github.com/tare-OS/tare-git-accounts), the app that signs you in to GitHub and sets git and `gh` up to use the account, with its icon in the top bar. It depends on `git` and `gh` |
 | `actionlint` | [actionlint](https://github.com/rhysd/actionlint), which checks the workflow files of GitHub Actions. Debian does not have it |
 
-`make packages` builds them in `dist/packages`. On a release branch, such as `dev/v0.4.0`, their version is `0.4.0~dev`, which apt sorts after the last release and before 0.4.0: a system installed from such a build keeps its packages until 0.4.0 is out. On any other branch it is `0~dev`, older than every release, so the first update of such a system brings the last release's packages. `make packages TARE_VERSION=0.1.0` gives them another version. Two builds of one branch have the same version, so apt does not update from one to the other. [`packages/build.sh`](../packages/build.sh) builds the first seven and actionlint, [`packages/icons.sh`](../packages/icons.sh) the icon service, [`packages/tare-sources.sh`](../packages/tare-sources.sh) `tare-sources`, [`packages/store.sh`](../packages/store.sh) the store, and [`packages/git-accounts.sh`](../packages/git-accounts.sh) Git Accounts.
+`make packages` builds them in `dist/packages`. On a release branch, such as `dev/v0.4.0`, their version is `0.4.0~dev`, which apt sorts after the last release and before 0.4.0: a system installed from such a build keeps its packages until 0.4.0 is out. On any other branch it is `0~dev`, older than every release, so the first update of such a system brings the last release's packages. `make packages TARE_VERSION=0.1.0` gives them another version. Two builds of one branch have the same version, so apt does not update from one to the other. [`packages/build.sh`](../packages/build.sh) builds the first eight and actionlint, [`packages/icons.sh`](../packages/icons.sh) the icon service, [`packages/tare-sources.sh`](../packages/tare-sources.sh) `tare-sources`, [`packages/store.sh`](../packages/store.sh) the store, and [`packages/git-accounts.sh`](../packages/git-accounts.sh) Git Accounts.
 
 The repository's address and the name of its suite are written in one file, [`packages/repository.conf`](../packages/repository.conf). Debian's codename is written nowhere: a computer has it [from Debian](installer.md#always-testing).
 
-### The dock, the top bar and the theme
+### The dock, the top bar, the task switcher and the theme
 
-[`packages/sources.conf`](../packages/sources.conf) names the release each of the three is made from: its version, and the SHA-256 of its archive. A build downloads the three archives from their projects' releases on GitHub, over HTTPS, and stops at one with another checksum. `make packages` keeps them in `dist/cache/sources`, each under a name with its version, so it downloads each only once. `TARE_SOURCES=DIR` names another folder for `packages/build.sh`.
+[`packages/sources.conf`](../packages/sources.conf) names the release each of the four is made from: its version, and the SHA-256 of its archive. A build downloads the four archives from their projects' releases on GitHub, over HTTPS, and stops at one with another checksum. `make packages` keeps them in `dist/cache/sources`, each under a name with its version, so it downloads each only once. `TARE_SOURCES=DIR` names another folder for `packages/build.sh`.
 
-The build also checks that each zip is the extension and the version it is taken for, and compiles its settings schema, with the defaults that come beside it. Each package depends on the oldest GNOME Shell its extension lists, and on no newest one: GNOME switches an extension off by itself where it does not list the running version. So the image's build stops while Debian testing has a GNOME Shell that the dock or the top bar does not list.
+The build also checks that each zip is the extension and the version it is taken for, and compiles its settings schema, with the defaults that come beside it. Each package depends on the oldest GNOME Shell its extension lists, and on no newest one: GNOME switches an extension off by itself where it does not list the running version. So the image's build stops while Debian testing has a GNOME Shell that the dock, the top bar or the task switcher does not list.
 
-To move to a newer dock, top bar or theme:
+To move to a newer dock, top bar, task switcher or theme:
 
 1. Release it in its own repository.
-2. Run `make pins`. It writes, for each of the three, for Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, for the store, for Git Accounts and for actionlint, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
+2. Run `make pins`. It writes, for each of the four, for Tiling Assistant and True USB Write Progress, for the store, for Git Accounts and for actionlint, the version of its latest release and that archive's checksum in `packages/sources.conf`, and says what it changed. It needs a network.
 3. Run `make test` and `make packages`, and try it with `make iso` and `make install-test`.
 
-The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive but [those of Coverflow Alt-Tab and True USB Write Progress](#tiling-assistant-coverflow-alt-tab-and-true-usb-write-progress): the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
+The checksum is the one GitHub gives for the release's archive, so [`packages/pins.sh`](../packages/pins.sh) downloads no archive but [that of True USB Write Progress](#tiling-assistant-and-true-usb-write-progress): the build does, and checks it. A prerelease is never taken. The script stops, and changes nothing, when the pinned version has another checksum at GitHub than the pinned one.
 
-Every release of Tare takes the latest three, the latest Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, the latest store, the latest Git Accounts and the latest actionlint. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, theme or store released after the last push is not seen until the next one.
+Every release of Tare takes the latest four, the latest Tiling Assistant and True USB Write Progress, the latest store, the latest Git Accounts and the latest actionlint. On a pull request from a release branch, the Check workflow runs `packages/pins.sh check`, which fails while one of the pins is an older release. It runs when the branch is pushed: a dock, top bar, task switcher, Tiling Assistant, True USB Write Progress, theme or store released after the last push is not seen until the next one.
 
 Each package has its project's `LICENSE` in its folder of `/usr/share/doc`, compressed where it is long, with its `NOTICE` where it has one, and [`packages/debian/copyright`](../packages/debian/copyright) has a part for each project and for the work of others in it. A release that brings in another project's work needs its part there too.
 
 The tests make small stand-ins for the archives, so they download nothing.
 
-### Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress
+### Tiling Assistant and True USB Write Progress
 
-[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant), [Coverflow Alt-Tab](https://github.com/dsheeler/CoverflowAltTab) and [True USB Write Progress](https://github.com/ktauchathuranga/true-usb-progress) are other projects' extensions. `packages/sources.conf` pins their releases with the others, and `packages/build.sh` downloads and checks their zips as it does the dock's. They have no package: `tare-desktop-settings` holds them in `/etc/skel/.local/share/gnome-shell/extensions`, so each new account gets a copy, and `install.sh` gives one to the accounts that are there. GNOME updates them there from extensions.gnome.org, so a pin is only the version an account starts with. [Their design](tiling-assistant-design.md) says why.
+[Tiling Assistant](https://github.com/ubuntu/Tiling-Assistant) and [True USB Write Progress](https://github.com/ktauchathuranga/true-usb-progress) are other projects' extensions. `packages/sources.conf` pins their releases with the others, and `packages/build.sh` downloads and checks their zips as it does the dock's. They have no package: `tare-desktop-settings` holds them in `/etc/skel/.local/share/gnome-shell/extensions`, so each new account gets a copy, and `install.sh` gives one to the accounts that are there. GNOME updates them there from extensions.gnome.org, so a pin is only the version an account starts with. [Their design](tiling-assistant-design.md) says why.
 
-Coverflow Alt-Tab and True USB Write Progress are taken from extensions.gnome.org, which gives no checksum. So `make pins` downloads a newer version of either once, over HTTPS, and pins the SHA-256 of what it got. `make pins` and the check take their latest version for the GNOME Shell that `shell_version` in `packages/sources.conf` names, since a version can be for one GNOME alone. When Debian testing has a new GNOME, the image's build says which extension is not for it. Once both have a version for that GNOME, set `shell_version` to it and run `make pins`.
+A third, Coverflow Alt-Tab, was among them until Tare 0.4.0, when Tare Task Switcher took its place. dpkg keeps the files of `/etc` that a package no longer has, so [`tare-desktop-settings.conffiles`](../packages/debian/tare-desktop-settings.conffiles) lists those of Coverflow Alt-Tab for it to remove: without that, a new account on an updated computer would still get them.
+
+True USB Write Progress is taken from extensions.gnome.org, which gives no checksum. So `make pins` downloads a newer version of it once, over HTTPS, and pins the SHA-256 of what it got. `make pins` and the check take its latest version for the GNOME Shell that `shell_version` in `packages/sources.conf` names, since a version can be for one GNOME alone. When Debian testing has a new GNOME, the image's build says which extension is not for it. Once True USB Write Progress has a version for that GNOME, set `shell_version` to it and run `make pins`.
 
 ### Tare Store
 
 `tare-store` is made from the source archive of a [Tare Store](https://github.com/tare-OS/tare-store) release, `tare-store-VERSION.tar.xz`, which `packages/sources.conf` pins as it pins the others, and which `make pins` moves with them. [`packages/store.sh`](../packages/store.sh) builds it, with the Debian packaging that is in the archive, `build-aux/debian`. Tare has no packaging of its own for it: what the package holds, depends on and replaces is the store's to say.
 
-The store is a program in C, so its package differs from the eight that are only packed:
+The store is a program in C, so its package differs from the nine that are only packed:
 
 - **It is built on Debian testing alone.** It is linked to the libraries of the system that builds it, and only testing has them in the versions it needs. `make setup` installs what the build needs: it unpacks the pinned source and has apt read the packaging's own list (`packages/store.sh unpack DIR`, then `apt-get build-dep DIR`), so no list of them is kept here. A build without one of them stops and names it.
 - **It is for one architecture.** Its file is `tare-store_VERSION_amd64.deb`.
@@ -162,7 +165,7 @@ The exit status is 0 when it is done, 1 when it failed and 2 when the command li
 
 ### On the image
 
-The image has the twelve in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
+The image has the thirteen in `/tare/packages`, each under its name alone, such as `tare-release.deb`. An install from the network fetches them under those names from beside the answers.
 
 Their tests install them in a folder made for the test, never in your system: `bash test test_packages_release`, and the other tests named `test_packages_`.
 
@@ -173,7 +176,7 @@ Their tests install them in a folder made for the test, never in your system: `b
 - `tare-amd64.iso` and its checksum, `tare-amd64.iso.sha256`.
 - `tare-amd64.sizes.txt`, a report of what takes the image's room: its parts, and its 30 largest packages, each with the packages on the image that depend on it or recommend it.
 
-It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar, the theme and the store's source.
+It downloads Debian's stable netinst image, testing's packages (about 1.5 GB, with apt's own checks against Debian's signed index), and the desktop setup's own downloads, which are small. The packages' build, which comes first, downloads the dock, the top bar, the task switcher, the theme and the store's source.
 
 The netinst image and the packages are kept in `dist/cache` for the next build. A build uses what still matches Debian's signed checksums and downloads the rest, so the image is the same as one built without the cache.
 
@@ -246,13 +249,13 @@ The test asks the new system whether it is Tare's:
 
 - Its name, the logos, GRUB's menu and the boot screen.
 - The wallpaper in both styles and the lock screen's picture. GNOME's image library has to read each file.
-- Tare's twelve packages, all set up, with none half installed.
+- Tare's thirteen packages, all set up, with none half installed.
 - Boxes, where the image has it: installed, and without [the two storage drivers](desktop-setup.md#boxes) that the setup leaves out. An image that was built while Debian testing did not have Boxes is not asked.
 - Music, where the image has Amberol: FLAC, Ogg and MP3 files [open in it](desktop-setup.md#amberol). An image that was built without Amberol is not asked.
 - Fingerprint sign-in, where the image has it: `fprintd` and `libpam-fprintd` are installed, and `sudo` still asks for the password. An image that was built without it is not asked.
 - Crash dumps: `systemd-coredump` is installed, with [the file that keeps them off](desktop-setup.md#crash-dumps).
 - The desktop setup's log: the last of its five steps ran, and it ended well.
-- The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress: the five extensions that are switched on, each that has settings with its schema compiled, the last three as the first account's own files, and the folder icons that Tare Theme's package makes.
+- The dock, the top bar, the task switcher, Tiling Assistant and True USB Write Progress: the five extensions that are switched on, each that has settings with its schema compiled, the last two as the first account's own files, and the folder icons that Tare Theme's package makes.
 - The desktop's settings as the first account gets them: the dock, the icons, the accent rules for GTK 3 apps, LibreOffice's launcher, the theme service and the icon service.
 - The computer's apt sources: `tare-sources list` names Debian's. They name [`testing`](installer.md#always-testing) and not its codename, and apt has the setting that accepts a new one. The system's own codename is the one in Debian's name file.
 - [The computer's firmware](installer.md#the-computers-firmware): the test has the installer find one small firmware package, as it does for a computer that needs it, and the new system has to have it at the pool's version, not at the version of the installer's own file. A virtual machine needs no firmware, so without this nothing would try that path. The test takes the package with the fewest files that both the installer's `/firmware` folder and the pool have, at two versions where it can, and never the microcode, which the installer installs by another way. An image with no firmware in its pool is not asked.
@@ -288,7 +291,7 @@ Releases use [gh-release-flow](https://github.com/mordilloSan/gh-release-flow). 
    make start-dev
    ```
 
-2. Take the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, theme and store, and commit `packages/sources.conf` if it changed:
+2. Take the latest dock, top bar, task switcher, Tiling Assistant, True USB Write Progress, theme and store, and commit `packages/sources.conf` if it changed:
 
    ```bash
    make pins
@@ -314,16 +317,16 @@ The first release needs [some things set up](#before-the-first-release).
 
 ### What merging does
 
-Merging creates the tag, publishes [the image](#the-image) at `download.tareos.dev`, and publishes seventeen files in the release:
+Merging creates the tag, publishes [the image](#the-image) at `download.tareos.dev`, and publishes eighteen files in the release:
 
 - `tare-amd64.iso.sha256`, the image's checksum.
-- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's twelve packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb`, `tare-theme.deb`, `tare-icons.deb`, `tare-sources.deb`, `tare-store.deb`, `tare-git-accounts.deb` and `actionlint.deb`.
+- For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's thirteen packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb`, `gnome-shell-extension-tare-task-switcher.deb`, `tare-theme.deb`, `tare-icons.deb`, `tare-sources.deb`, `tare-store.deb`, `tare-git-accounts.deb` and `actionlint.deb`.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
 A release is published only when:
 
-- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, theme and store, and that the store, the icon service and `tare-sources` compiled.
+- The pull request's Check workflow passed, which also means that `packages/sources.conf` pinned the latest dock, top bar, task switcher, Tiling Assistant, True USB Write Progress, theme and store, and that the store, the icon service and `tare-sources` compiled.
 - The three compiled again after the merge. For that, the signing key of [each predefined source](#tare-sources) has to download again from its maker.
 - `packages/repository.sh check` passed: the packages name a real address, their signing key has at least 90 days left, and the index at that address is signed by it.
 - The image was built and showed its menu and installer.
@@ -353,7 +356,7 @@ Before the first release that sends it, set this up once. Without it every relea
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's twelve packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's thirteen packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 

@@ -39,17 +39,16 @@ Description: Tare's logos, boot screen and wallpaper
 Package: tare-desktop-settings
 Architecture: all
 Depends: dconf-cli, libglib2.0-bin, gnome-themes-extra, ${misc:Depends}
-Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, tare-theme, tare-icons, tare-git-accounts, actionlint
+Recommends: gnome-shell-extension-tare-dock, gnome-shell-extension-tare-topbar, gnome-shell-extension-tare-task-switcher, tare-theme, tare-icons, tare-git-accounts, actionlint
 Description: Tare's settings for the GNOME desktop
  Tare is a GNOME desktop built on Debian testing. This package has the settings
  it gives every user, whose own win: those of GNOME, its extensions and its
  login screen, the shell and its prompt, and the menu of GRUB, the boot loader,
- which is hidden. It has three extensions of GNOME Shell, Tiling Assistant,
- Coverflow Alt-Tab and True USB Write Progress, and each new account gets its
- own copy of them, which GNOME keeps up to date. With the package, GTK 3 apps
- and Tare's icons follow GNOME's style and accent colour, and the app
- catalogue's icons are made PNG, which GTK can draw. Tare's setup script comes
- with it, to run again by hand.
+ which is hidden. It has two extensions of GNOME Shell, Tiling Assistant and
+ True USB Write Progress, and each new account gets its own copy of them, which
+ GNOME keeps up to date. With the package, GTK 3 apps and Tare's icons follow
+ GNOME's style and accent colour, and the app catalogue's icons are made PNG,
+ which GTK can draw. Tare's setup script comes with it, to run again by hand.
 
 Package: gnome-shell-extension-tare-dock
 Architecture: all
@@ -70,6 +69,16 @@ Description: Tare Topbar, the top bar of Tare's desktop
  top bar that hides when it is in the way, the tray icons of apps, and the
  battery levels of Bluetooth devices. It is the release of
  https://github.com/tare-OS/tare-topbar that the package's version names.
+
+Package: gnome-shell-extension-tare-task-switcher
+Architecture: all
+Depends: gnome-shell (>= ${tare:TaskSwitcherShell}~), ${misc:Depends}
+Description: Tare Task Switcher, the window switcher of Tare's desktop
+ Tare is a GNOME desktop built on Debian testing. This package has Tare Task
+ Switcher, an extension of GNOME Shell, for every user of the computer: Alt+Tab
+ goes through the open windows as large pictures, one behind the other. It is
+ the release of https://github.com/tare-OS/tare-task-switcher that the
+ package's version names.
 
 Package: tare-theme
 Architecture: all

@@ -1,6 +1,6 @@
 # Tiling Assistant in each account: design
 
-Status: approved by the owner on 2026-12-29.
+Status: approved by the owner on 2026-12-29. On 2027-01-02 the owner had [Coverflow Alt-Tab](#coverflow-alt-tab) replaced by Tare Task Switcher, a fork of it that Tare packages as it does [the dock and the top bar](packages-extensions-design.md).
 
 It is for `v0.2.0`. It changes one decision of [the dock, the top bar and the theme as packages](packages-extensions-design.md), that no extension by anyone else is installed: Tiling Assistant now is.
 

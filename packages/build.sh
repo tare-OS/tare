@@ -69,7 +69,7 @@ if [[ -e $source/keyring/tare-archive-keyring.asc ]]; then
 	[[ $(grep -c '^pub:' <<<"$keys") == 1 ]] || fail "$key has more than one key: only Tare's is for the package."
 fi
 
-# The dock, the top bar, Tiling Assistant, Coverflow Alt-Tab, True USB Write Progress, the theme and actionlint: each the release that sources.conf pins, by
+# The dock, the top bar, the task switcher, Tiling Assistant, True USB Write Progress, the theme and actionlint: each the release that sources.conf pins, by
 # the SHA-256 of its archive. take NAME FILE ADDRESS SHA256 gives the archive's path. It is kept in TARE_SOURCES under FILE, which has its
 # version, and downloaded only where it is not there. One that is there with another checksum stops the build, and
 # stays as it is.
@@ -131,15 +131,13 @@ tare_extension() {
 }
 tare_extension tare-dock "$dock_version" "$dock_sha256"
 tare_extension tare-topbar "$topbar_version" "$topbar_sha256"
-# Tiling Assistant, Coverflow Alt-Tab and True USB Write Progress, which are other projects' and go in
+tare_extension tare-task-switcher "$task_switcher_version" "$task_switcher_sha256"
+# Tiling Assistant and True USB Write Progress, which are other projects' and go in
 # tare-desktop-settings, for the homes of new accounts. debian/copyright names their licences: only the last has a
 # licence file in its zip.
 tiling='tiling-assistant@leleat-on-github'
 extension tiling-assistant "$tiling" "$tiling_version" "$tiling_sha256" \
 	"https://github.com/ubuntu/Tiling-Assistant/releases/download/v$tiling_version/$tiling.shell-extension.zip"
-coverflow='CoverflowAltTab@palatis.blogspot.com'
-extension coverflow-alt-tab "$coverflow" "$coverflow_version" "$coverflow_sha256" \
-	"https://extensions.gnome.org/api/v1/extensions/$coverflow/versions/$coverflow_version/?format=zip"
 usb='true-usb-progress@ktauchathuranga.github.io'
 extension true-usb-progress "$usb" "$usb_version" "$usb_sha256" \
 	"https://extensions.gnome.org/api/v1/extensions/$usb/versions/$usb_version/?format=zip"

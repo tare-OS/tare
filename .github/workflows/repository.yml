@@ -60,7 +60,7 @@ jobs:
           if [[ -z "$TAG" ]]; then
             packages/build.sh 0~index "$RUNNER_TEMP/trusted"
           else
-            for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint; do
+            for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint; do
               curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors \
                 -o "$RUNNER_TEMP/packages/$name.deb" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name.deb"
             done
