@@ -2738,6 +2738,21 @@ test_packages_nvidia_driver() {
 		./usr/share/doc/tare-nvidia-driver/copyright ./usr/share/lintian/overrides/tare-nvidia-driver) \
 		<(package_files tare-nvidia-driver)
 	diff -u <(printf "Template: $t/%s\n" title code import-failed) <(dpkg-deb --info "$deb" templates | grep '^Template: ')
+	# Its entry in Tare Store, which comes with NVIDIA's source: for this package, with the cards it is for and the value
+	# that has the store ask for the key. Its icon is where the store looks for one of that origin.
+	local catalog=packages/tare-sources/data/sources/nvidia.catalog line
+	for line in '<components version="1.0" origin="tare">' "<pkgname>$t</pkgname>" '<component type="driver">' \
+		'<summary>For GeForce GTX 16, RTX 20 and newer cards</summary>' \
+		'<value key="GnomeSoftware::requires-dkms-key">True</value>' '<modalias>pci:v000010DEd00001E*bc03*</modalias>'; do
+		[[ $(grep -Fc "$line" "$catalog/xml/$t.xml") == 1 ]]
+	done
+	name=$(sed -n 's#^ *<icon type="cached" width="128" height="128">\(.*\)</icon>$#\1#p' "$catalog/xml/$t.xml")
+	# A PNG gives its width and height in its bytes 17 to 24.
+	[[ $(od -An -tx1 -N8 "$catalog/icons/tare/128x128/$name" | tr -d ' \n') == 89504e470d0a1a0a ]]
+	[[ $(od -An -tu1 -j16 -N8 "$catalog/icons/tare/128x128/$name" | tr -s ' ') == ' 0 0 0 128 0 0 0 128' ]]
+	if command -v appstreamcli >/dev/null; then
+		appstreamcli validate --no-net "$catalog/xml/$t.xml" >/dev/null
+	fi
 	dpkg_tools "$tools"
 	nvidia_stand_ins "$tools"
 	mkdir -p "$fs/var/lib/dpkg" "$fs/run" "$root/debs"
@@ -3049,6 +3064,8 @@ test_packages_sources() {
 		./usr/share/tare/sources/claude-desktop.catalog/xml/downloads.claude.ai.xml \
 		./usr/share/tare/sources/mozilla.catalog/icons/packages.mozilla.org/128x128/firefox.png \
 		./usr/share/tare/sources/mozilla.catalog/xml/packages.mozilla.org.xml \
+		./usr/share/tare/sources/nvidia.catalog/icons/tare/128x128/dev.tareos.NvidiaDriver.png \
+		./usr/share/tare/sources/nvidia.catalog/xml/tare-nvidia-driver.xml \
 		./usr/share/tare/sources/vscode.catalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png \
 		./usr/share/tare/sources/vscode.catalog/xml/packages.microsoft.com.xml | LC_ALL=C sort) \
 		<(package_files tare-sources)

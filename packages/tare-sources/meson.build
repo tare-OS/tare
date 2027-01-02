@@ -74,6 +74,8 @@ definition_files = [
   'mozilla.catalog/xml/packages.mozilla.org.xml',
   'mozilla.pref',
   'mozilla.sources',
+  'nvidia.catalog/icons/tare/128x128/dev.tareos.NvidiaDriver.png',
+  'nvidia.catalog/xml/tare-nvidia-driver.xml',
   'nvidia.pref',
   'nvidia.sources',
   'vscode.catalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png',

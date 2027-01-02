@@ -18,6 +18,8 @@
 #define STATE "/var/lib/tare-sources/"
 #define OFF STATE "off/"
 #define CATALOG "/usr/share/swcatalog/"
+#define NVIDIA_XML "xml/tare-nvidia-driver.xml"
+#define NVIDIA_ICON "icons/tare/128x128/dev.tareos.NvidiaDriver.png"
 #define DEFINITIONS "/usr/share/tare/sources/"
 #define CLAUDE_DEFAULT "/etc/default/claude-desktop"
 
@@ -413,6 +415,8 @@ test_legacy (Fixture *fixture, gconstpointer data G_GNUC_UNUSED)
 	assert_defined (fixture, PREFERENCES "mozilla.pref", "mozilla.pref");
 	assert_defined (fixture, PREFERENCES "nvidia.pref", "nvidia.pref");
 	assert_defined (fixture, CATALOG "xml/packages.mozilla.org.xml", "mozilla.catalog/xml/packages.mozilla.org.xml");
+	assert_defined (fixture, CATALOG NVIDIA_XML, "nvidia.catalog/" NVIDIA_XML);
+	assert_defined (fixture, CATALOG NVIDIA_ICON, "nvidia.catalog/" NVIDIA_ICON);
 	assert_text (fixture, CLAUDE_DEFAULT, CLAUDE_LINE);
 	/* Its database is locked while dpkg runs. */
 	g_assert_false (exists (fixture, "/debconf.called"));

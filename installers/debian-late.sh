@@ -763,14 +763,6 @@ if [ -f /etc/skel-face.debian ] && [ -f /etc/skel/.face ]; then
 	done </etc/passwd
 fi
 
-# The package tare-sources brings Tare's sources that are there up to date as it is set up: each gets its name and has
-# its key inside it, with no key file left. In the system image that was before this run wrote VS Code's and Claude's
-# sources again, above, so it is done here.
-if [ -n "$from_image" ] && command -v tare-sources >/dev/null; then
-	tare-sources refresh ||
-		echo "tare-sources: not all of Tare's package sources could be brought up to date" >&2
-fi
-
 # The setup, install.sh, as root: the programs of the desktop, for every user, and at its end the settings that
 # depend on them, so nothing is left for a login or the first start to do. It is the file the installer brought,
 # and no copy of it is left here: the package tare-desktop-settings has one, /usr/share/tare/install.sh, to be run
@@ -779,6 +771,15 @@ mkdir -p /var/log/tare
 code=0
 HOME=/root bash /tmp/tare-install.sh >/var/log/tare/system.log 2>&1 </dev/null || code=$?
 rm -f /tmp/tare-install.sh
+
+# The package tare-sources brings Tare's sources that are there up to date as it is set up: each gets its name and has
+# its key inside it, with no key file left, and its apps their catalogue. That was before the setup added its own
+# sources, and in the system image before this run wrote VS Code's and Claude's again, so it is done here, after all
+# of them. NVIDIA's driver is in the store from here on.
+if command -v tare-sources >/dev/null; then
+	tare-sources refresh ||
+		echo "tare-sources: not all of Tare's package sources could be brought up to date" >&2
+fi
 
 # The package tare-release gives GRUB's folder on the EFI partition Tare's name when it is first installed. In the
 # system image that was on another computer, before the installer put GRUB on this one, so it is done here.

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A graphics card: the icon of NVIDIA's driver in Tare Store. Tare's own drawing, with no mark of NVIDIA's, whose
+     logo is its trademark. The catalogue has it as a PNG, made from this file, in this folder:
+     rsvg-convert -w 128 -h 128 graphics-card.svg -o sources/nvidia.catalog/icons/tare/128x128/dev.tareos.NvidiaDriver.png -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9a9996"/>
+      <stop offset="0.5" stop-color="#deddda"/>
+      <stop offset="1" stop-color="#9a9996"/>
+    </linearGradient>
+    <linearGradient id="shroud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#77767b"/>
+      <stop offset="1" stop-color="#5e5c64"/>
+    </linearGradient>
+    <path id="blade" d="M-3.500-4C-5-10-2-15.500 3.500-18C7-17.500 10.500-16 13-13.500C7.500-13 3.500-9 4-3.500Z"/>
+    <g id="fan">
+      <circle r="21" fill="#3d3846"/>
+      <circle r="19" fill="#241f31"/>
+      <g fill="#9a9996">
+        <use xlink:href="#blade"/>
+        <use xlink:href="#blade" transform="rotate(51.430)"/>
+        <use xlink:href="#blade" transform="rotate(102.860)"/>
+        <use xlink:href="#blade" transform="rotate(154.290)"/>
+        <use xlink:href="#blade" transform="rotate(205.710)"/>
+        <use xlink:href="#blade" transform="rotate(257.140)"/>
+        <use xlink:href="#blade" transform="rotate(308.570)"/>
+      </g>
+      <circle r="6" fill="#deddda"/>
+      <circle r="6" cy="-1" fill="#f6f5f4"/>
+    </g>
+  </defs>
+  <!-- The contacts that go into the computer's slot, on the board's lower edge. -->
+  <path d="M34 88h46v12a2 2 0 0 1-2 2H36a2 2 0 0 1-2-2z" fill="#1a5fb4"/>
+  <path d="M38 92h3v10h-3zM44 92h3v10h-3zM50 92h3v10h-3zM56 92h3v10h-3zM62 92h3v10h-3zM68 92h3v10h-3zM74 92h3v10h-3z" fill="#f8e45c"/>
+  <!-- The board, and the cooler over it. -->
+  <rect x="16" y="32" width="106" height="62" rx="6" fill="#1a5fb4"/>
+  <rect x="16" y="30" width="106" height="60" rx="8" fill="#3d3846"/>
+  <rect x="16" y="28" width="106" height="58" rx="8" fill="url(#shroud)"/>
+  <use xlink:href="#fan" transform="translate(45 57)"/>
+  <use xlink:href="#fan" transform="translate(93 57)"/>
+  <!-- The bracket that holds it in the case. -->
+  <path d="M6 22a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v82a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V28H8a2 2 0 0 1-2-2z" fill="#77767b"/>
+  <path d="M6 20a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v82a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V26H8a2 2 0 0 1-2-2z" fill="url(#metal)"/>
+</svg>

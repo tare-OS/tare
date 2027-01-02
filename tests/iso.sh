@@ -1326,6 +1326,13 @@ EOF
 		debconf-set-selections dconf; do
 		ln -s mock "$root/bin/$command"
 	done
+	# tare-sources is one of its own, so that this computer's is never run.
+	# It logs its call with those of the two sources that are there by then: a pattern that nothing matches stays.
+	# shellcheck disable=SC2016
+	printf '%s\n' '#!/bin/sh' 'cd "${0%/bin/*}/fs/etc/apt/sources.list.d" || exit 1' \
+		'echo "tare-sources $* with" claude-desktop.sources* vscode.sources* >>"$MOCK_LOG"' \
+		'exit "${MOCK_REFRESH_FAIL:-0}"' >"$root/bin/tare-sources"
+	chmod +x "$root/bin/tare-sources"
 	# Its system paths move into the test folder. install.sh is a stand-in that records that it ran, the folder of
 	# downloads it was given, and the file and the shell it was run as, and ends with the code MOCK_FAIL. It also
 	# records that it was told to leave apt's lists alone, and that the other sources were still hidden from apt.
@@ -1773,12 +1780,6 @@ EOF
 	printf '%s\n' '#!/bin/sh' 'echo "grub-name $*" >>"$MOCK_LOG"' 'exit "${MOCK_GRUB_FAIL:-0}"' \
 		>"$root/fs/usr/libexec/tare/grub-name"
 	chmod +x "$root/fs/usr/libexec/tare/grub-name"
-	# It logs its call with those of the two sources that are there by then: a pattern that nothing matches stays.
-	# shellcheck disable=SC2016
-	printf '%s\n' '#!/bin/sh' 'cd "${0%/bin/*}/fs/etc/apt/sources.list.d" || exit 1' \
-		'echo "tare-sources $* with" claude-desktop.sources* vscode.sources* >>"$MOCK_LOG"' \
-		'exit "${MOCK_REFRESH_FAIL:-0}"' >"$root/bin/tare-sources"
-	chmod +x "$root/bin/tare-sources"
 	echo 'Dir::Etc::SourceParts "/dev/null";' >"$install_conf"
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" sh "$root/late.sh" packages >/dev/null
@@ -1792,9 +1793,9 @@ EOF
 	grep -Fqx install.sh "$root/log"
 	grep -Fqx 'TARE_NO_UPDATE=1' "$root/log"
 	grep -q '^update-locale .*LC_TIME=pt_PT.UTF-8' "$root/log"
-	# This run wrote VS Code's and Claude's sources again, and tare-sources then brings them up to date, before the
-	# setup. Where it cannot, one line says so, and the setup's exit code stays the script's.
-	[[ $(grep '^tare-sources\|^install.sh$' "$root/log") == $'tare-sources refresh with claude-desktop.sources vscode.sources\ninstall.sh' ]]
+	# This run wrote VS Code's and Claude's sources again, and the setup its own. tare-sources then brings them all up
+	# to date. Where it cannot, one line says so, and the setup's exit code stays the script's.
+	[[ $(grep '^tare-sources\|^install.sh$' "$root/log") == $'install.sh\ntare-sources refresh with claude-desktop.sources vscode.sources' ]]
 	for setup_code in 0 7; do
 		: >"$install_conf"
 		late_script
@@ -1871,17 +1872,19 @@ EOF
 		done
 	done
 	# Without that file, also with UEFI and EFI/debian there and no key, none of it happens: the packages are
-	# installed, and their own scripts move GRUB's folder, make the key and bring the sources up to date.
+	# installed, and their own scripts move GRUB's folder and make the key. The sources are brought up to date here
+	# too: the setup adds NVIDIA's after the package was set up, and the store lists the driver only from then on.
 	late_script
 	PATH="$root/bin:$PATH" MOCK_LOG="$root/log" MOCK_INSTALLED="${tare_package_names[*]}" sh "$root/late.sh"
 	grep -q '^apt-get install -y -q .*/tare-release\.deb ' "$root/log"
-	if grep '^grub-name\|^TARE_NO_UPDATE\|^make-ssl-cert\|^tare-sources' "$root/log"; then return 1; fi
+	if grep '^grub-name\|^TARE_NO_UPDATE\|^make-ssl-cert' "$root/log"; then return 1; fi
 	# All that it runs there, in order, but for its questions about which of GNOME's packages are installed: what only a
 	# system from the image needs would show here, whatever it is.
 	diff -u <(printf '%s\n' 'apt-cache depends gnome-core' 'dpkg --print-architecture' 'debconf-set-selections ' \
 		'code code/add-microsoft-repo boolean false' 'dpkg --print-architecture' \
 		"apt-get install -y -q $(printf "$packages/%s.deb " "${tare_package_names[@]}" | sed 's/ $//')" \
-		install.sh "setup: bash $root/fs/tmp/tare-install.sh") <(sed '/^dpkg-query /{/tare-/!d}' "$root/log")
+		install.sh "setup: bash $root/fs/tmp/tare-install.sh" \
+		'tare-sources refresh with claude-desktop.sources vscode.sources') <(sed '/^dpkg-query /{/tare-/!d}' "$root/log")
 	rm -r "$root/fs/sys" "$root/fs/boot" "$root/fs/usr/libexec" "$root/fs/usr/sbin" "$root/fs/etc/ssl" "${install_conf%/*}"
 	# With no network, and the real apt in place of the stand-in, as far as downloading. Its settings are a folder
 	# of the test's: an empty system, and as its sources the disc, a folder with what the image's list names for
@@ -3935,8 +3938,8 @@ EOF
 	grep -Fqx "== the first account's picture" "$out/bios-checks.log"
 	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 70 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
-	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
-	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
+	# The catalogues of VS Code, Claude, Firefox and NVIDIA's driver are among the system's own, each with its icon.
+	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ -s /usr/share/swcatalog/xml/tare-nvidia-driver.xml ] && [ -s /usr/share/swcatalog/icons/tare/128x128/dev.tareos.NvidiaDriver.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
 	# Debian's sources are in apt's current format, with Debian's key, and there is no sources.list. They name testing,
 	# where Tare's own source names tare, and apt has the setting that lets testing have a new codename. The system's own codename is the one Debian's file has.
 	# shellcheck disable=SC2016

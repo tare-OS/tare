@@ -99,6 +99,8 @@ The catalogue is in `/usr/share/swcatalog`, among the system's own, and not in `
 
 Firefox has a catalogue of the same kind (`packages.mozilla.org.xml`, with its icon), which `debian-late.sh` writes after the setup has added Mozilla's repository. That repository has none either: without it, the store shows Firefox only while it is installed, and not again once it is removed.
 
+After the setup, `debian-late.sh` runs `tare-sources refresh`, which brings every source of Tare's on the computer up to date with the package `tare-sources`. NVIDIA's source gets the catalogue that lists [NVIDIA's driver](development.md#the-drivers-entry-in-tare-store) that way.
+
 ### Claude
 
 Anthropic's desktop app for Claude is offered in the same way: it is in Tare Store and not installed. Install it from there, or with `sudo apt install claude-desktop`.

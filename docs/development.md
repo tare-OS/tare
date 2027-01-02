@@ -115,14 +115,14 @@ The program has the libraries it is made with in it, and `packages/debian/copyri
 
 ### NVIDIA's driver
 
-`tare-nvidia-driver` is how NVIDIA's driver is installed on Tare: `sudo apt install tare-nvidia-driver`. It has no driver in it. It depends on `nvidia-open`, from [NVIDIA's repository](desktop-setup.md#cuda-and-nvidias-driver), on `linux-headers-amd64`, which the driver needs to be built and does not ask for itself, and on `openssl`, which DKMS makes its key with and does not ask for either. It is for amd64 alone, as that repository is.
+`tare-nvidia-driver` is how NVIDIA's driver is installed on Tare: from [its page in Tare Store](#the-drivers-entry-in-tare-store), or with `sudo apt install tare-nvidia-driver`. It has no driver in it. It depends on `nvidia-open`, from [NVIDIA's repository](desktop-setup.md#cuda-and-nvidias-driver), on `linux-headers-amd64`, which the driver needs to be built and does not ask for itself, and on `openssl`, which DKMS makes its key with and does not ask for either. It is for amd64 alone, as that repository is.
 
 Each time it is installed or updated, it writes `/run/reboot-required`, with its name in `/run/reboot-required.pkgs`. The driver starts only after a restart, and that file is what apt's PackageKit tells Tare Store from.
 
 With Secure Boot on, the kernel loads the driver only when the firmware knows the key it is signed with. DKMS builds the driver on the computer and signs it with a key it makes there, `/var/lib/dkms/mok.pub`, and tells the firmware nothing. The firmware takes a key only from someone at the computer: `mokutil` hands it over with a code, and the next start shows a blue screen of the boot loader, which enrols the key once the same code is typed there. On Tare three things hand it over:
 
 - **The installer**, on a computer with a graphics card of NVIDIA's, so that the restart at the end of the install is the one that enrols the key: [The key of NVIDIA's driver](installer.md#the-key-of-nvidias-driver).
-- **Tare Store**, from the driver's page, once it lists the driver ([TODO.md](../TODO.md#nvidias-driver-from-tare-store)). That is the store's own code. It looks at `/var/lib/dkms/mok.pub` with `mokutil`, which is why the key is at that path and no other.
+- **Tare Store**, with **Enable** on the driver's page. That is [the store's own code](https://github.com/tare-OS/tare-store). It looks at `/var/lib/dkms/mok.pub` with `mokutil`, which is why the key is at that path and no other.
 - **The package**, when it is set up again: `sudo dpkg-reconfigure tare-nvidia-driver`.
 
 Each makes a code of four digits, 1 to 9, as Fedora's Software does: the blue screen reads every keyboard as an American one, and those keys are where they are on all of them. Each also tells that screen to wait for someone (`mokutil --timeout -1`). Left alone, it goes after ten seconds and the request goes with it, and so it does when **Continue boot**, its first line, is chosen.
@@ -137,6 +137,15 @@ The package's part is [`packages/nvidia/dkms-key`](../packages/nvidia/dkms-key):
 - **Removing it** leaves the driver installed.
 
 `bash test test_packages_nvidia_driver` tries the package with stand-ins for `mokutil`, `dkms` and debconf, and `bash test test_debian_install` the installer's step with stand-ins for the installer. [`make install-test FIRMWARE=secureboot NVIDIA=1`](#secure-boot) tries the installer's step for real, in a virtual machine, to the key enrolled in the new system. Not tried: the package installed by apt or by Tare Store on a computer with Secure Boot, and the driver itself, which needs an NVIDIA card.
+
+#### The driver's entry in Tare Store
+
+The store lists no app without a catalogue, and neither NVIDIA's repository nor Tare's has one. So `tare-sources` brings one, [`nvidia.catalog`](../packages/tare-sources/data/sources/nvidia.catalog), with NVIDIA's source. It is in `/usr/share/swcatalog` from the moment the source is, and `tare-sources remove nvidia` takes both away. What is its own:
+
+- **Its origin is `tare`**, since the package comes from Tare's repository and not from NVIDIA's. It is no address, as the other catalogues have: [`packages/repository.conf`](../packages/repository.conf) is the one place with that, and the store takes the source it shows from the package.
+- **The value `GnomeSoftware::requires-dkms-key`** is what has the store look at the driver's key and offer **Enable**.
+- **The cards it is for** are in the summary, for people, and as `modalias`, for programs: NVIDIA's chips from number 1E00 on, which is where the GTX 16 and RTX 20 series begin. Tare Store does not read those yet, and shows the driver on every computer.
+- **The icon is Tare's own drawing**, a graphics card: NVIDIA's logo is its trademark. The PNG is made from [`graphics-card.svg`](../packages/tare-sources/data/graphics-card.svg), which has the command in it.
 
 ### Git Accounts
 

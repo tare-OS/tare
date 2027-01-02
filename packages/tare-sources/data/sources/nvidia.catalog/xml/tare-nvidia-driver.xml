@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="tare">
+  <component type="driver">
+    <id>dev.tareos.NvidiaDriver</id>
+    <pkgname>tare-nvidia-driver</pkgname>
+    <name>NVIDIA Graphics Driver</name>
+    <summary>For GeForce GTX 16, RTX 20 and newer cards</summary>
+    <description>
+      <p>NVIDIA's own driver for its graphics cards, from NVIDIA's repository. It takes the place of the open driver that the computer starts with, once the computer is restarted.</p>
+      <p>It does not work with older cards, such as the GeForce GTX 900 and 10 series. Do not install it for one of those: it turns off the open driver that they use.</p>
+    </description>
+    <developer id="com.nvidia"><name>NVIDIA</name></developer>
+    <project_license>LicenseRef-proprietary</project_license>
+    <url type="homepage">https://www.nvidia.com/en-us/drivers/unix/</url>
+    <icon type="cached" width="128" height="128">dev.tareos.NvidiaDriver.png</icon>
+    <keywords>
+      <keyword>geforce</keyword>
+      <keyword>gpu</keyword>
+      <keyword>video card</keyword>
+    </keywords>
+    <!-- The cards: NVIDIA numbers its chips in order, and those of the GTX 16 and RTX 20 series are the first from 1E00. -->
+    <provides>
+      <modalias>pci:v000010DEd00001E*bc03*</modalias>
+      <modalias>pci:v000010DEd00001F*bc03*</modalias>
+      <modalias>pci:v000010DEd00002*bc03*</modalias>
+      <modalias>pci:v000010DEd00003*bc03*</modalias>
+    </provides>
+    <custom>
+      <value key="GnomeSoftware::requires-dkms-key">True</value>
+    </custom>
+  </component>
+</components>

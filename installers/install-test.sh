@@ -999,12 +999,12 @@ installed_checks() {
 	check 'always testing' \
 		'[ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/debian.sources | tr "\n" " ")" = "testing testing-updates testing-security " ] && [ "$(sed -n "s/^Suites: //p" /etc/apt/sources.list.d/tare.sources)" = tare ] && apt-config dump | grep -Fqx '\''Acquire::AllowReleaseInfoChange::Codename "true";'\'' && grep -q ^VERSION_CODENAME= /etc/os-release && [ "$(grep ^VERSION_CODENAME= /etc/os-release)" = "$(grep ^VERSION_CODENAME= /usr/lib/os-release.debian)" ]' \
 		'grep ^Suites: /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/tare.sources; apt-config dump | grep ReleaseInfoChange; grep ^VERSION_CODENAME= /etc/os-release /usr/lib/os-release.debian'
-	# The catalogues that list VS Code, Claude and Firefox in Tare Store (debian-late.sh), each with its icon, among the
-	# system's own catalogues: AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of
-	# the three apps is shown with them.
+	# The catalogues that list VS Code, Claude and Firefox in Tare Store (debian-late.sh), and NVIDIA's driver
+	# (tare-sources, once the setup has added NVIDIA's source), each with its icon, among the system's own catalogues:
+	# AppStream empties the icons of /var/lib/swcatalog. What AppStream itself finds of the four is shown with them.
 	check "the apps' catalogues" \
-		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
-		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop; appstreamcli get com.anthropic.Claude.desktop'
+		"[ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ -s /usr/share/swcatalog/xml/tare-nvidia-driver.xml ] && [ -s /usr/share/swcatalog/icons/tare/128x128/dev.tareos.NvidiaDriver.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" \
+		'find /usr/share/swcatalog /var/lib/swcatalog/xml -type f; appstreamcli get firefox.desktop; appstreamcli get com.microsoft.VSCode.desktop; appstreamcli get com.anthropic.Claude.desktop; appstreamcli get dev.tareos.NvidiaDriver'
 	# The desktop's settings that tare-desktop-settings makes from what is installed, as GNOME gives them to the
 	# first account: the dock with its five apps, Tare's icons, the rules that give GTK 3 apps the accent
 	# colour, LibreOffice's launcher with Tare's icon, and the service that keeps GTK 3 apps in GNOME's style.
