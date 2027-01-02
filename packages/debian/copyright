@@ -125,10 +125,10 @@ License: Expat
 Comment:
  It has the noise function of https://github.com/ashima/webgl-noise.
 
-Files: extensions/tare-task-switcher@tare-os/ui/icons/hicolor/scalable/actions/code-symbolic.svg
-       extensions/tare-task-switcher@tare-os/ui/icons/hicolor/scalable/actions/contribute-symbolic.svg
-       extensions/tare-task-switcher@tare-os/ui/icons/hicolor/scalable/actions/support-symbolic.svg
-       extensions/tare-task-switcher@tare-os/ui/icons/hicolor/scalable/actions/translate-symbolic.svg
+Files: extensions/tare-task-switcher@tare-os/*ui/icons/hicolor/scalable/actions/code-symbolic.svg
+       extensions/tare-task-switcher@tare-os/*ui/icons/hicolor/scalable/actions/contribute-symbolic.svg
+       extensions/tare-task-switcher@tare-os/*ui/icons/hicolor/scalable/actions/support-symbolic.svg
+       extensions/tare-task-switcher@tare-os/*ui/icons/hicolor/scalable/actions/translate-symbolic.svg
 Copyright: 2021 Romain Vigier
 License: CC-BY-SA-4.0
 
