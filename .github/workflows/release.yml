@@ -94,7 +94,8 @@ jobs:
             libglib2.0-bin unzip jq apt-utils gnupg gpgv curl
           version=${RELEASE_TAG#v}
           packages/build.sh "${version/-/'~'}" dist/packages
-          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint; do
+          # The fourteen that every install has, and tare-nvidia-driver, which is installed where someone asks for it.
+          for name in tare-archive-keyring tare-release tare-branding tare-desktop-settings gnome-shell-extension-tare-dock gnome-shell-extension-tare-topbar gnome-shell-extension-tare-task-switcher gnome-shell-extension-tare-tiling tare-theme tare-icons tare-sources tare-store tare-git-accounts actionlint tare-nvidia-driver; do
             cp dist/packages/"$name"_*.deb "dist/$name.deb"
           done
       # Before anything is published: the packages name a real address, their key has 90 days left, and the index at
@@ -172,7 +173,8 @@ jobs:
             dist/debian-hooks.sh dist/debian-late.sh dist/tare-archive-keyring.deb dist/tare-release.deb
             dist/tare-branding.deb dist/tare-desktop-settings.deb dist/gnome-shell-extension-tare-dock.deb
             dist/gnome-shell-extension-tare-topbar.deb dist/gnome-shell-extension-tare-task-switcher.deb dist/gnome-shell-extension-tare-tiling.deb dist/tare-theme.deb dist/tare-icons.deb
-            dist/tare-sources.deb dist/tare-store.deb dist/tare-git-accounts.deb dist/actionlint.deb)
+            dist/tare-sources.deb dist/tare-store.deb dist/tare-git-accounts.deb dist/actionlint.deb
+            dist/tare-nvidia-driver.deb)
           # The image is not one of the release's files: the notes begin with where it is. After that comes the
           # release PR body, which holds the grouped changelog written by gh-release-flow open-pr. Without one, GitHub
           # writes the rest.

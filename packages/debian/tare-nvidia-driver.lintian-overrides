@@ -1,0 +1,7 @@
+# Nothing is asked before the package is unpacked: the code is made and shown when the package is set up again
+# (dpkg-reconfigure), when DKMS has its key.
+tare-nvidia-driver: no-debconf-config
+
+# dkms-key is the part of the postinst that shows the code, in a file of its own so that it is tested alone. It keeps
+# nothing in debconf: the code is put in the note's text to be shown, and taken out of it again.
+tare-nvidia-driver: debconf-is-not-a-registry [usr/libexec/tare/dkms-key:*]

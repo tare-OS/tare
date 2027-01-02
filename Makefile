@@ -8,7 +8,7 @@ THIS_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 # third and GRUB's scripts the fourth.
 SHELL_FILES := $(wildcard installers/*.sh tests/*.sh packages/*.sh $(addprefix packages/debian/*.,preinst postinst prerm postrm)) \
 	$(addprefix packages/tare-sources/,make-definitions.sh debian/postinst debian/postrm) \
-	packages/release/grub-name packages/branding/boot-theme \
+	packages/release/grub-name packages/nvidia/dkms-key packages/branding/boot-theme \
 	packages/settings/desktop-settings packages/settings/png-catalog-icons packages/settings/gtk3-theme-auto \
 	packages/settings/bashrc packages/settings/grub/grub-mkconfig_lib test
 
@@ -153,10 +153,12 @@ boot-test: ## Start the built image in QEMU, with UEFI and a BIOS, or with FIRMW
 # new system with GRUB under Tare's name; FILES=tree for this tree's answers, scripts and packages in place of the image's;
 # SAVE=late (or connect, network, packages) to save the machine before that step,
 # and FROM=late to go on from it. TEST_LANGUAGE=pt installs in Portuguese: not LANGUAGE, which most desktops have in
-# the environment, where make would read it as its own.
+# the environment, where make would read it as its own. NVIDIA=1 tells the installer that the computer has a graphics
+# card of NVIDIA's: with FIRMWARE=secureboot it then asks the firmware to take the driver's key, and the test types
+# the code at the new system's first start.
 install-test: ## Install the built image in QEMU with nobody at it, and start the new system; files in dist/install-test
 	@TARE_TEST_FILES=$(FILES) TARE_TEST_SAVE=$(SAVE) TARE_TEST_FROM=$(FROM) \
-		TARE_TEST_LANGUAGE=$(TEST_LANGUAGE) \
+		TARE_TEST_LANGUAGE=$(TEST_LANGUAGE) TARE_TEST_NVIDIA=$(NVIDIA) \
 		installers/install-test.sh dist/tare-amd64.iso dist/install-test $(FIRMWARE)
 	@echo ' $(ok) dist/install-test: the install, and the system it makes'
 

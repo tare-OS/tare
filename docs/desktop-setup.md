@@ -204,12 +204,13 @@ Debian testing has no CUDA toolkit and only an old NVIDIA driver, in a section T
 
 ```sh
 sudo apt install cuda-toolkit                        # CUDA: the compiler and the libraries
-sudo apt install nvidia-driver linux-headers-amd64   # the driver, built for the running kernel
+sudo apt install tare-nvidia-driver                  # the driver, built for the running kernel
 sudo apt install nvidia-container-toolkit            # NVIDIA cards in containers
 ```
 
-- **The driver needs the kernel's headers**, which it does not ask for itself. Without `linux-headers-amd64` it installs and its module is never built.
-- **With Secure Boot on**, the module that is built here is signed with a key of this computer, which the firmware has to be told about once. `sudo mokutil --import /var/lib/dkms/mok.pub` asks for a password, and the next start asks for it again to enrol the key.
+- **`tare-nvidia-driver` is Tare's own package.** It installs NVIDIA's `nvidia-open`, for the GTX 16 and RTX 20 series and newer, and the kernel's headers, which the driver needs and does not ask for itself: without `linux-headers-amd64` it installs and its module is never built.
+- **A restart is needed** before the driver starts: until then the kernel has the screen on another driver.
+- **With Secure Boot on**, the module that is built here is signed with a key of this computer, which the firmware has to be told about once, by someone at the computer. On a computer with an NVIDIA card, [the installer has asked for that already](installer.md#the-key-of-nvidias-driver), and the first start after the install took the key. Where it did not, the package says so when it is installed, and `sudo dpkg-reconfigure tare-nvidia-driver` asks, in a terminal. Tare Store is to ask from the driver's page, which it does not list yet ([TODO.md](../TODO.md#nvidias-driver-from-tare-store)). Either shows a code of four digits. The next start then stops at a blue screen, **Perform MOK management**, in English, and waits. Choose **Enroll MOK**, **Continue** and **Yes** there, type the code and press Enter, and choose **Reboot**. Until then the driver does not start and the screen is slow and plain. **Continue boot**, the first line of that screen, leaves the key out, and the same command or the store asks again.
 - **The repository is the one for Debian's stable release**, the newest NVIDIA has: it has none for testing. Its packages install on testing today, and may stop doing so when testing's libraries move ahead of stable's. After Debian's next release, an update of Tare moves the source to the new one, once NVIDIA has it. Nobody has tried the driver on Tare with an NVIDIA card.
 - **Debian's `dkms` stays** the one apt installs, though NVIDIA's repository has a newer one (`/etc/apt/preferences.d/nvidia.pref`). `firmware-nvidia-gsp`, where Debian's is installed, is updated to NVIDIA's: the driver asks for its own version of it.
 

@@ -1,0 +1,33 @@
+#!/bin/sh
+# tare-nvidia-driver, set up. The driver and the kernel's headers are what the package depends on, so by now DKMS
+# has built the driver's module and signed it. Two things are left for here.
+# A restart: the driver never starts without one, as the kernel has the screen on another driver until then. The
+# file that says so is what apt's PackageKit tells Tare Store from, which then shows its "Restart".
+# And the firmware, which has to know DKMS's key where Secure Boot is on. Installing or updating asks for nothing:
+# Tare's installer and Tare Store do the asking, and dkms-key says here, in one line, when it is still to be done.
+# "dpkg-reconfigure tare-nvidia-driver" is how to be asked in a terminal: dkms-key then hands the key over, and
+# shows the code that the next start asks for.
+# Files are under DPKG_ROOT, which is empty on a real system.
+set -e
+
+readonly root="${DPKG_ROOT:-}"
+readonly again='sudo dpkg-reconfigure tare-nvidia-driver'
+
+# debconf starts this script again, as its own child, the first time this is read.
+# shellcheck disable=SC1091 # debconf's library, which is not in this tree
+. "$root/usr/share/debconf/confmodule"
+
+# Whatever happens in dkms-key, the package is set up: the driver is installed either way, and a package that is
+# not set up would stop the updates of the others.
+if [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" = 1 ]; then
+	"$root/usr/libexec/tare/dkms-key" enrol ||
+		echo "tare-nvidia-driver: dkms-key failed, so DKMS's key is not enrolled. To try again: $again" >&2
+elif [ "$1" = configure ]; then
+	: >"$root/run/reboot-required"
+	grep -qsx tare-nvidia-driver "$root/run/reboot-required.pkgs" ||
+		echo tare-nvidia-driver >>"$root/run/reboot-required.pkgs"
+	"$root/usr/libexec/tare/dkms-key" check ||
+		echo "tare-nvidia-driver: dkms-key failed, so it is not known whether DKMS's key is enrolled. To see: $again" >&2
+fi
+
+#DEBHELPER#

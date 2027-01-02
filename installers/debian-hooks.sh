@@ -30,6 +30,9 @@
 #             current format, where debian-late.sh wrote them
 #   initramfs after that (a finish-install.d part): the initramfs is built, once, with all that the install put
 #             in it
+#   key       after that (a finish-install.d part), on a computer with a graphics card of NVIDIA's and Secure Boot
+#             on: the key that NVIDIA's driver would be signed with is made and the firmware is asked to take it at
+#             the next start, with a code, which the installer shows. The driver is not installed
 # No set -u: the installer's own libraries, read below, test variables that are not set.
 set -e
 here=/tare
@@ -58,6 +61,14 @@ initramfs_held=/tmp/tare.initramfs
 # which installs the microcode and a virtual machine's tools, and 10update-initramfs, which builds it for an
 # encrypted disk's keyboard and a virtual machine's screen, and with the switch off builds nothing.
 initramfs_part=12initramfs
+# Ours that runs "key" is the last of ours: what it shows is then the last to read before the installer's own last
+# screen. It is before the installer's part that keeps its log in the new system.
+key_part=13driver-key
+# The computer's PCI devices, each a folder with its maker and its kind.
+pci=/sys/bus/pci/devices
+# The code that the firmware was asked to take the key with, in the installer's memory alone: for "key" run again
+# from the installer's menu, which has the code to show and no way to read it back. The install test reads it here.
+key_code=/tmp/tare.driver-key
 disc=/cdrom
 mounts=/proc/mounts
 # The installer notes here which disc it is, only where apt in the new system mounts that disc itself: a CD or DVD, and
@@ -128,6 +139,8 @@ load_texts() {
 		"Description: Removing the installer's sources.list..." '' \
 		"Template: finish-install/progress/${initramfs_part#[0-9][0-9]}" 'Type: text' \
 		'Description: Building the files the system starts with...' '' \
+		"Template: finish-install/progress/${key_part#[0-9][0-9]}" 'Type: text' \
+		'Description: Looking at the graphics card...' '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...' >"$templates" || return 1
 	# shellcheck disable=SC1091 # the installer's own library
 	. /usr/share/debconf/confmodule
@@ -231,6 +244,8 @@ early() {
 	chmod 755 "$finish_parts/$sources_part"
 	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh initramfs" >"$finish_parts/$initramfs_part"
 	chmod 755 "$finish_parts/$initramfs_part"
+	printf '%s\n' '#!/bin/sh' "exec sh $here/debian-hooks.sh key" >"$finish_parts/$key_part"
+	chmod 755 "$finish_parts/$key_part"
 	# The network step goes on whatever happens in "connect", which comes before every run of it. "connect" starts
 	# reading the system image ahead, where there is one and that was not done yet, and then asks our question. It asks
 	# nothing before the step's other uses ("netcfg write_loopback"), which have arguments.
@@ -715,13 +730,172 @@ initramfs() {
 	fi
 }
 
+# Whether the computer has a graphics card of NVIDIA's: a PCI device of that maker (10de) and of the kind that
+# drives a screen (03). Or the installer's answers say that it has, tare/nvidia-card, which is how the install
+# test tries "key": a virtual machine has no such card.
+nvidia_card() {
+	for device in "$pci"/*; do
+		[ "$(cat "$device/vendor" 2>/dev/null)" = 0x10de ] || continue
+		case $(cat "$device/class" 2>/dev/null) in
+		0x03*) return 0 ;;
+		esac
+	done
+	[ "$(debconf-get tare/nvidia-card 2>/dev/null)" = true ]
+}
+
+# A command in the new system, with none of the installer's answers to read and no way to answer it, and in English:
+# what mokutil says is read.
+in_system() {
+	chroot /target env LC_ALL=C "$@" </dev/null 3>&-
+}
+
+# Whether there is a key for the firmware to be asked to take, and the code to ask with, in $code. Where the
+# firmware was asked already, by a run before this one, $again is set and the code is that run's. Each other end
+# is a line in the installer's log. The key is DKMS's, which builds NVIDIA's driver on the computer and signs it: made
+# here the way DKMS makes it, and where DKMS and Tare Store look for it, so that DKMS makes no other.
+find_key() {
+	code=
+	again=
+	case $(in_system mokutil --sb-state 2>&1) in
+	*'SecureBoot enabled'*) ;;
+	*)
+		log "Secure Boot is not on: NVIDIA's driver needs no key enrolled on this computer"
+		return 1
+		;;
+	esac
+	if [ ! -s /target/var/lib/dkms/mok.key ] || [ ! -s /target/var/lib/dkms/mok.pub ]; then
+		mkdir -p /target/var/lib/dkms || true
+		in_system openssl req -new -x509 -nodes -days 36500 -subj '/CN=DKMS module signing key' -newkey rsa:2048 \
+			-keyout /var/lib/dkms/mok.key -addext 'extendedKeyUsage=codeSigning' -outform DER \
+			-out /var/lib/dkms/mok.pub >/dev/null 2>&1 || true
+		if [ ! -s /target/var/lib/dkms/mok.key ] || [ ! -s /target/var/lib/dkms/mok.pub ]; then
+			log "The key of NVIDIA's driver could not be made, with openssl in the new system: the firmware is not asked to take it"
+			return 1
+		fi
+	fi
+	# mokutil ends well for each of these, so its words are what tells them apart.
+	state=$(in_system mokutil --test-key /var/lib/dkms/mok.pub 2>&1) || true
+	case $state in
+	*' is not enrolled') ;;
+	*' is already in the enrollment request')
+		code=$(cat "$key_code" 2>/dev/null) || code=
+		if [ -n "$code" ]; then
+			again=1
+			return 0
+		fi
+		log "The firmware was asked to take the key of NVIDIA's driver before, with a code that is not known here: nothing is shown"
+		return 1
+		;;
+	*' is already enrolled' | *' is already in db')
+		log "The firmware knows the key of NVIDIA's driver already: nothing to ask"
+		return 1
+		;;
+	*)
+		log "mokutil does not say whether the firmware knows the key of NVIDIA's driver, so it is not asked: $state"
+		return 1
+		;;
+	esac
+	# Four digits, each 1 to 9, as Fedora's Software makes them: the screen that asks for the code reads every
+	# keyboard as an American one, and those keys are where they are on all of them. The installer's own shell
+	# may have no head that counts characters; the new system's has.
+	code=$(chroot /target sh -c 'tr -dc 1-9 </dev/urandom | head -c 4' 3>&-) || code=
+	case $code in
+	[1-9][1-9][1-9][1-9]) ;;
+	*)
+		code=
+		log "No code could be made: the firmware is not asked to take the key of NVIDIA's driver"
+		return 1
+		;;
+	esac
+}
+
+# NVIDIA's driver is built on the computer by DKMS, and signed with a key made there. With Secure Boot on, the kernel
+# loads it only once the firmware knows that key, and the firmware takes a key only from someone at the computer:
+# mokutil hands it over with a code, and at the next start shim, the first boot loader, shows a blue screen that
+# takes the key once the same code is typed there. Whoever installs the driver later has to restart for that
+# screen. Here the restart comes anyway, so on a computer with a card of NVIDIA's the key is made and handed over
+# now, and the driver, once installed, starts at its first restart. The driver itself is not installed.
+# The code is shown by the installer, with what to choose on that screen, and is lined up to be shown before the
+# firmware is asked: where it would not be, as with answers given beforehand that mark it as seen, nobody would
+# have it, so the firmware is not asked. shim's screen goes after ten seconds, and the request with it: it is told
+# to wait for someone. Whatever happens, the install goes on, and the installer's log has one line that says what.
+driver_key() {
+	if ! nvidia_card; then
+		log "No graphics card of NVIDIA's: the firmware is not asked to take a driver's key"
+		return 0
+	fi
+	if [ -z "${DEBIAN_HAS_FRONTEND:-}" ]; then
+		log "No installer to show a code: the firmware is not asked to take the key of NVIDIA's driver"
+		return 0
+	fi
+	# shellcheck disable=SC1091 # the installer's own libraries
+	. /usr/share/debconf/confmodule
+	# shellcheck disable=SC1091
+	. /usr/lib/chroot-setup.sh
+	if ! chroot_setup; then
+		log "Unable to prepare the new system: the firmware is not asked to take the key of NVIDIA's driver"
+		return 0
+	fi
+	if ! find_key; then
+		chroot_cleanup
+		return 0
+	fi
+	# shellcheck disable=SC2016 # the installer fills CODE in
+	if ! printf '%s\n' 'Template: tare/driver-key' 'Type: note' 'Description: Write down this code: ${CODE}' \
+		" This computer has a graphics card of NVIDIA's, and Secure Boot is on. NVIDIA's driver, should you install it, starts here only once the computer's firmware knows the key that the driver is signed with. The firmware asks at the next start, and takes the key with this code." \
+		' .' \
+		' Before Tare starts for the first time, a blue screen comes up, "Perform MOK management", in English, and waits. Choose "Enroll MOK", "Continue" and "Yes" there, type the code and press Enter, and choose "Reboot".' \
+		' .' \
+		' "Continue boot", the first line of that screen, leaves the key out: Tare starts as ever, and the driver asks again once it is installed.' \
+		>"$templates.key" || ! db_x_loadtemplatefile "$templates.key" tare || ! db_subst tare/driver-key CODE "$code"; then
+		chroot_cleanup
+		log "The installer did not take the text that shows the code: the firmware is not asked to take the key of NVIDIA's driver"
+		return 0
+	fi
+	# Shown once, it is shown again only when marked as not seen.
+	[ -z "$again" ] || db_fset tare/driver-key seen false || true
+	if ! db_input critical tare/driver-key; then
+		db_subst tare/driver-key CODE '' || true
+		chroot_cleanup
+		log "The installer does not show the code, as where the answers given beforehand say it was seen: the firmware is not asked to take the key of NVIDIA's driver"
+		return 0
+	fi
+	if [ -n "$again" ]; then
+		log "The firmware has the key of NVIDIA's driver to take at the next start already: the code is shown again"
+	elif reason=$(printf '%s\n%s\n' "$code" "$code" |
+		chroot /target env LC_ALL=C mokutil --import /var/lib/dkms/mok.pub 2>&1 3>&-); then
+		(umask 077 && printf '%s\n' "$code" >"$key_code") || true
+		gone=
+		in_system mokutil --timeout -1 >/dev/null 2>&1 ||
+			gone=', on a screen that goes after ten seconds, as mokutil did not take the wait'
+		log "The firmware was asked to take the key of NVIDIA's driver at the next start$gone: the code is shown"
+	else
+		# shellcheck disable=SC2119 # the installer's own function, with no arguments
+		db_clear || true
+		db_subst tare/driver-key CODE '' || true
+		chroot_cleanup
+		log "mokutil did not take the key of NVIDIA's driver: $(printf '%s\n' "$reason" | tail -n 1)"
+		return 0
+	fi
+	chroot_cleanup
+	# shellcheck disable=SC2119 # the installer's own function, with no arguments
+	db_go || true
+	# The installer keeps what it is given, and its answers go to the new system's log.
+	db_subst tare/driver-key CODE '' || true
+}
+
+# In a shell of its own: the install goes on whatever happens there.
+key() {
+	(driver_key) || log "The step for the key of NVIDIA's driver ended with an error: the install goes on"
+}
+
 case ${1:-} in
-early | network | copied | packages | late | sources | initramfs) "$1" ;;
+early | network | copied | packages | late | sources | initramfs | key) "$1" ;;
 connect | keyboard)
 	"$@"
 	;;
 *)
-	echo "usage: $0 early|keyboard|connect|network|copied|packages|late|sources|initramfs" >&2
+	echo "usage: $0 early|keyboard|connect|network|copied|packages|late|sources|initramfs|key" >&2
 	exit 2
 	;;
 esac

@@ -31,6 +31,8 @@ The two virtual machine tests are quick only with `/dev/kvm`. Without it, QEMU e
 
 Fourteen Debian packages hold what makes an installed system Tare's. Ten are built from one source, [`packages`](../packages), with debhelper. The first four always have the same version, Tare's. Five of those ten are each a release of a project of its own, and have that release's version before Tare's, as in `1.1.3+tare0.1.0`. The tenth is [actionlint](#actionlint), which is another project's. The other four are compiled: [the icon service](icon-service.md), from Tare Theme's release, [`tare-sources`](#tare-sources), from its folder in `packages`, and [Tare Store](#tare-store) and [Git Accounts](#git-accounts), each a release of its own project too.
 
+A fifteenth package, [`tare-nvidia-driver`](#nvidias-driver), is built from that one source as well. It is in Tare's repository and on no computer until someone installs it.
+
 | Package | What it holds |
 |---|---|
 | `tare-archive-keyring` | The apt source of Tare's own repository, `/etc/apt/sources.list.d/tare.sources`, and its key. Built with a placeholder for the address, or with no key, the source is turned off and the package has no key |
@@ -47,8 +49,9 @@ Fourteen Debian packages hold what makes an installed system Tare's. Ten are bui
 | `tare-store` | [Tare Store](https://github.com/tare-OS/tare-store), the app store, for Debian packages, Flatpak apps and firmware. It takes the place of Debian's GNOME Software, whose five packages it replaces and whose names it provides |
 | `tare-git-accounts` | [Git Accounts](https://github.com/tare-OS/tare-git-accounts), the app that signs you in to GitHub and sets git and `gh` up to use the account, with its icon in the top bar. It depends on `git` and `gh` |
 | `actionlint` | [actionlint](https://github.com/rhysd/actionlint), which checks the workflow files of GitHub Actions. Debian does not have it |
+| `tare-nvidia-driver` | Nothing but a script: it depends on NVIDIA's driver and the kernel's headers, and has the firmware enrol the driver's key where [Secure Boot is on](#nvidias-driver). Not installed by the installer |
 
-`make packages` builds them in `dist/packages`. On a release branch, such as `dev/v0.4.0`, their version is `0.4.0~dev`, which apt sorts after the last release and before 0.4.0: a system installed from such a build keeps its packages until 0.4.0 is out. On any other branch it is `0~dev`, older than every release, so the first update of such a system brings the last release's packages. `make packages TARE_VERSION=0.1.0` gives them another version. Two builds of one branch have the same version, so apt does not update from one to the other. [`packages/build.sh`](../packages/build.sh) builds the first nine and actionlint, [`packages/icons.sh`](../packages/icons.sh) the icon service, [`packages/tare-sources.sh`](../packages/tare-sources.sh) `tare-sources`, [`packages/store.sh`](../packages/store.sh) the store, and [`packages/git-accounts.sh`](../packages/git-accounts.sh) Git Accounts.
+`make packages` builds them in `dist/packages`. On a release branch, such as `dev/v0.4.0`, their version is `0.4.0~dev`, which apt sorts after the last release and before 0.4.0: a system installed from such a build keeps its packages until 0.4.0 is out. On any other branch it is `0~dev`, older than every release, so the first update of such a system brings the last release's packages. `make packages TARE_VERSION=0.1.0` gives them another version. Two builds of one branch have the same version, so apt does not update from one to the other. [`packages/build.sh`](../packages/build.sh) builds the first nine, actionlint and `tare-nvidia-driver`, [`packages/icons.sh`](../packages/icons.sh) the icon service, [`packages/tare-sources.sh`](../packages/tare-sources.sh) `tare-sources`, [`packages/store.sh`](../packages/store.sh) the store, and [`packages/git-accounts.sh`](../packages/git-accounts.sh) Git Accounts.
 
 The repository's address and the name of its suite are written in one file, [`packages/repository.conf`](../packages/repository.conf). Debian's codename is written nowhere: a computer has it [from Debian](installer.md#always-testing).
 
@@ -109,6 +112,31 @@ Its version is actionlint's and then Tare's, after a `~`: `1.7.12~tare0.3.0`. Th
 The program has the libraries it is made with in it, and `packages/debian/copyright` names their licences. A release that brings in another library needs it there too: `go version -m /usr/bin/actionlint` lists them.
 
 `make check` does not use this package. It has a copy of its own, which `tests/install-lint-tools.sh` pins.
+
+### NVIDIA's driver
+
+`tare-nvidia-driver` is how NVIDIA's driver is installed on Tare: `sudo apt install tare-nvidia-driver`. It has no driver in it. It depends on `nvidia-open`, from [NVIDIA's repository](desktop-setup.md#cuda-and-nvidias-driver), on `linux-headers-amd64`, which the driver needs to be built and does not ask for itself, and on `openssl`, which DKMS makes its key with and does not ask for either. It is for amd64 alone, as that repository is.
+
+Each time it is installed or updated, it writes `/run/reboot-required`, with its name in `/run/reboot-required.pkgs`. The driver starts only after a restart, and that file is what apt's PackageKit tells Tare Store from.
+
+With Secure Boot on, the kernel loads the driver only when the firmware knows the key it is signed with. DKMS builds the driver on the computer and signs it with a key it makes there, `/var/lib/dkms/mok.pub`, and tells the firmware nothing. The firmware takes a key only from someone at the computer: `mokutil` hands it over with a code, and the next start shows a blue screen of the boot loader, which enrols the key once the same code is typed there. On Tare three things hand it over:
+
+- **The installer**, on a computer with a graphics card of NVIDIA's, so that the restart at the end of the install is the one that enrols the key: [The key of NVIDIA's driver](installer.md#the-key-of-nvidias-driver).
+- **Tare Store**, from the driver's page, once it lists the driver ([TODO.md](../TODO.md#nvidias-driver-from-tare-store)). That is the store's own code. It looks at `/var/lib/dkms/mok.pub` with `mokutil`, which is why the key is at that path and no other.
+- **The package**, when it is set up again: `sudo dpkg-reconfigure tare-nvidia-driver`.
+
+Each makes a code of four digits, 1 to 9, as Fedora's Software does: the blue screen reads every keyboard as an American one, and those keys are where they are on all of them. Each also tells that screen to wait for someone (`mokutil --timeout -1`). Left alone, it goes after ten seconds and the request goes with it, and so it does when **Continue boot**, its first line, is chosen.
+
+The package's part is [`packages/nvidia/dkms-key`](../packages/nvidia/dkms-key):
+
+- **Installing or updating asks nothing.** Where Secure Boot is on and the firmware does not know the key, one line says so, with the two ways to have it asked for. apt shows that line in a terminal. In Tare Store nobody sees it: the driver's page is where the store says it.
+- **The key is made where it is missing**, with `dkms generate_mok`. DKMS makes it as it builds its first module, and builds none where the kernel's headers are another kernel's. A key that the installer made is the one DKMS signs with: it makes one only where there is none.
+- **`dpkg-reconfigure` shows the code** as a note of debconf's, with what to choose on the blue screen, and debconf does not keep it. Where debconf shows nothing, as without a terminal, the firmware is not asked: nobody would have the code.
+- **A key that waits for the next start already** is left waiting. One line says that its code is the one that was shown, and that **Continue boot** drops the request, after which the command asks anew.
+- **The package is set up whatever happens to the key.** Without Secure Boot it looks no further.
+- **Removing it** leaves the driver installed.
+
+`bash test test_packages_nvidia_driver` tries the package with stand-ins for `mokutil`, `dkms` and debconf, and `bash test test_debian_install` the installer's step with stand-ins for the installer. [`make install-test FIRMWARE=secureboot NVIDIA=1`](#secure-boot) tries the installer's step for real, in a virtual machine, to the key enrolled in the new system. Not tried: the package installed by apt or by Tare Store on a computer with Secure Boot, and the driver itself, which needs an NVIDIA card.
 
 ### Git Accounts
 
@@ -215,6 +243,7 @@ Its files go to `dist/install-test`: the disk, the installer's log, the desktop 
 | `FILES=tree` | Uses this tree's `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's packages built from this tree, instead of the image's. On an image with [the system on it](installer.md#the-system-as-one-file) the packages stay the image's, which that system has installed already |
 | `SAVE=STEP` | Stops just before a step of `debian-hooks.sh`, saves the machine and ends. The steps are `connect`, `network`, `packages` and `late` |
 | `FROM=STEP` | Starts from the machine saved before that step, in seconds, and goes on to the end |
+| `NVIDIA=1` | Tells the installer that the computer has a graphics card of NVIDIA's, which a virtual machine has not. With `FIRMWARE=secureboot` the test then [enrols the key of NVIDIA's driver](#secure-boot) as someone at the computer would. The script's own name for it is `TARE_TEST_NVIDIA` |
 | `TEST_LANGUAGE=pt` | Installs in Portuguese instead of English, and checks the new system's locale and the language's packages. The script's own name for it is `TARE_TEST_LANGUAGE`; make's is not `LANGUAGE`, which most desktops have in the environment |
 | `TARE_TEST_NIC=1` | Gives the machine a network card, and checks that neither the setup's log nor the installer's shows apt downloading from the network. The installer's own last refresh of apt's lists is not counted. It has no card otherwise, as the image needs none |
 
@@ -261,6 +290,7 @@ The test asks the new system whether it is Tare's:
 - The computer's apt sources: `tare-sources list` names Debian's. They name [`testing`](installer.md#always-testing) and not its codename, Tare's own names `tare`, and apt has the setting that accepts a new codename. The system's own codename is the one in Debian's name file.
 - [The computer's firmware](installer.md#the-computers-firmware): the test has the installer find one small firmware package, as it does for a computer that needs it, and the new system has to have it at the pool's version, not at the version of the installer's own file. A virtual machine needs no firmware, so without this nothing would try that path. The test takes the package with the fewest files that both the installer's `/firmware` folder and the pool have, at two versions where it can, and never the microcode, which the installer installs by another way. An image with no firmware in its pool is not asked.
 - The country's formats: dates in the way of Portugal on a system in English. With `TEST_LANGUAGE=pt` the language's own locale has them, and the test does not ask.
+- [The key of NVIDIA's driver](installer.md#the-key-of-nvidias-driver): the installer's log has to say, once, that the computer has no card of NVIDIA's and that the firmware is not asked. With `NVIDIA=1` and without Secure Boot, it has to say that no key is needed.
 
 A script of Tare's packages ends without an error when a part of it fails, and says one line. So the test also looks for those lines in the installer's log and in apt's.
 
@@ -275,6 +305,14 @@ The test asks everything, and then names all that is wrong, each with what it fo
 The new system has to say that Secure Boot is on. The test then restarts it, sets up GRUB's package again, as an update of it does, and restarts it once more. Each time the system has to reach its login screen with Secure Boot on, started from Tare's entry, with no folder of Debian's on the EFI partition.
 
 This shows that Debian's signed boot loader works from Tare's folder. `secureboot-grub.log` has what the test ran and found, and two more pictures show the screens after the restarts.
+
+`make install-test FIRMWARE=secureboot NVIDIA=1` also tries [the key of NVIDIA's driver](installer.md#the-key-of-nvidias-driver), with an answer that tells the installer of a card the machine does not have:
+
+- The installer's log has to say that the firmware was asked to take the key and that the code is shown. The test goes on from that screen with the Enter key, and takes the code from the installer's memory, where `debian-hooks.sh` keeps it: the installer shows it on its screen alone.
+- The new system's first start has to stop at the boot loader's blue screen. The test knows it by its colour, keeps its picture (`secureboot-driver-key.ppm`), chooses **Enroll MOK**, **Continue** and **Yes**, types the code and chooses **Reboot**. After each key it waits for the screen to change.
+- The new system has to say that the firmware knows the key (`mokutil --test-key`), and its kernel that it loaded it, which is what has it take a module signed with that key. The key's private half has to be root's alone, and neither the installer's log nor its answers, which it leaves in the new system, may have the code.
+
+The rest of the run is as without `NVIDIA=1`. No module is built or loaded: that needs the driver, and a card.
 
 QEMU starts the installer's kernel itself, and not through Debian's signed loader. For the installer alone, the firmware is told to start it as it is. The new system starts from its disk, where every part is checked.
 
@@ -318,10 +356,11 @@ The first release needs [some things set up](#before-the-first-release).
 
 ### What merging does
 
-Merging creates the tag, publishes [the image](#the-image) at `download.tareos.dev`, and publishes eighteen files in the release:
+Merging creates the tag, publishes [the image](#the-image) at `download.tareos.dev`, and publishes twenty files in the release:
 
 - `tare-amd64.iso.sha256`, the image's checksum.
 - For an install from the network: `debian-preseed.cfg`, `debian-hooks.sh`, `debian-late.sh` and `install.sh`, and Tare's fourteen packages: `tare-archive-keyring.deb`, `tare-release.deb`, `tare-branding.deb`, `tare-desktop-settings.deb`, `gnome-shell-extension-tare-dock.deb`, `gnome-shell-extension-tare-topbar.deb`, `gnome-shell-extension-tare-task-switcher.deb`, `gnome-shell-extension-tare-tiling.deb`, `tare-theme.deb`, `tare-icons.deb`, `tare-sources.deb`, `tare-store.deb`, `tare-git-accounts.deb` and `actionlint.deb`.
+- `tare-nvidia-driver.deb`, [NVIDIA's driver](#nvidias-driver), for the repository. No install takes it.
 
 The packages are built once, with the tag's version: `v0.1.0` gives `0.1.0`, and `v0.1.0-rc.1` gives `0.1.0~rc.1`. The image has the same ones. After a `-`, a tag can have only digits, small letters and dots.
 
@@ -357,7 +396,7 @@ Before the first release that sends it, set this up once. Without it every relea
 
 Installed systems update Tare's packages from an apt repository on GitHub Pages, `https://apt.tareos.dev`. It has the packages of the newest release alone, and an index signed with Tare's key.
 
-After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's fourteen packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
+After a release is published, the Release workflow starts the **Repository** workflow, [`repository.yml`](../.github/workflows/repository.yml), on `main`, and waits for it. It cannot call it: the Release run is the merged pull request's, and the signing key is for runs on `main` alone. The Repository run downloads the release's fifteen packages, writes and signs the index, checks it with the key in `tare-archive-keyring`, and publishes it. A tag with a `-` is a prerelease: its files are published, and the repository stays as it is.
 
 When only this part fails, the release is out and the repository still has the one before. Run the failed job again, or run **Repository** by hand from the Actions tab, on `main`, with the newest release's tag. With no tag it publishes an index with no packages, which takes the packages out of the repository until it is run with a tag.
 

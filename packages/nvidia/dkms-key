@@ -1,0 +1,127 @@
+#!/bin/sh
+# Tare: have the firmware trust the key that DKMS signs kernel modules with. With Secure Boot on, the kernel loads
+# a module only when it is signed with a key the firmware knows. DKMS builds NVIDIA's driver on the computer and signs
+# it with a key it makes there, /var/lib/dkms/mok.pub, and never tells the firmware. A key is enrolled in two steps:
+# mokutil takes it with a password, and the next start shows a screen of shim's, the first boot loader, which takes
+# the key for good once the same password is typed there.
+#
+# Usage: dkms-key check | enrol
+# The package tare-nvidia-driver runs "check" when it is installed or updated, and "enrol" when someone runs
+# "dpkg-reconfigure tare-nvidia-driver". Tare's installer asks for the key on a computer with an NVIDIA card
+# (installers/debian-hooks.sh), and Tare Store from the driver's page, so "check" asks for nothing: it says what is
+# left to do, on a line that apt shows in a terminal. In this order, for both:
+#   1. Without Secure Boot there is nothing to do.
+#   2. With no key of DKMS's, DKMS is asked to make it (dkms generate_mok): it makes one only as it builds a module,
+#      which it does not where the kernel's headers are another kernel's. Tare Store looks for the key at that path.
+#   3. Where the firmware knows the key, or has it waiting for the next start, there is nothing to do either.
+# And then:
+#   check  says, in one line, how to have the key asked for.
+#   enrol  makes a code of four digits, each 1 to 9, as Fedora's Software does: shim's screen reads every keyboard
+#          as an American one, and those keys are where they are on all of them. mokutil is given the key with the
+#          code, and told that shim's screen is to wait for someone, which otherwise goes after ten seconds and takes
+#          the request with it. The file that says a restart is needed is written, and debconf shows the code, with
+#          what to choose on that screen. It is run from a script that debconf already serves.
+# This ends with 0 unless debconf fails: the driver is installed whatever becomes of the key.
+# The key's file is DKMS's default: a mok_certificate of /etc/dkms/framework.conf is not read.
+# The files are under DPKG_ROOT, which is empty on a real system; the commands are those of PATH.
+set -e
+
+readonly root="${DPKG_ROOT:-}"
+readonly key="$root/var/lib/dkms/mok.pub"
+readonly t=tare-nvidia-driver
+readonly again='sudo dpkg-reconfigure tare-nvidia-driver'
+# mokutil's answers are read, so they have to be in English.
+LC_ALL=C
+export LC_ALL
+
+say() {
+	echo "dkms-key: $1" >&2
+}
+# restart: the file that says a restart is needed, with the package that needs it, once.
+restart() {
+	: >"$root/run/reboot-required"
+	grep -qsx "$t" "$root/run/reboot-required.pkgs" || echo "$t" >>"$root/run/reboot-required.pkgs"
+}
+
+case ${1-}:$# in
+check:1 | enrol:1) ;;
+*)
+	echo 'Usage: dkms-key check | enrol' >&2
+	exit 64
+	;;
+esac
+
+# debconf's answers come on this script's input, which no other command may read.
+case $(mokutil --sb-state 2>/dev/null </dev/null || :) in
+*'SecureBoot enabled'*) ;;
+*) exit 0 ;;
+esac
+if [ ! -s "$key" ] && command -v dkms >/dev/null; then
+	dkms generate_mok >/dev/null 2>&1 </dev/null || :
+fi
+if [ ! -s "$key" ]; then
+	say "DKMS has made no key, $key, so there is nothing to enrol and the driver does not start."
+	exit 0
+fi
+# mokutil ends with 0 for each of these, so its words are what tells them apart.
+known=$(mokutil --test-key "$key" 2>/dev/null </dev/null || :)
+case $known in
+*' is not enrolled') ;;
+*' is already in the enrollment request')
+	restart
+	if [ "$1" = enrol ]; then
+		say "The key waits for the next start already, with the code that was shown when it was asked for. Without that code, choose \"Continue boot\" on the blue screen, and then: $again"
+	fi
+	exit 0
+	;;
+*' is already enrolled' | *' is already in db') exit 0 ;;
+*)
+	say "mokutil does not say whether DKMS's key is enrolled, so nothing is asked: $known"
+	exit 0
+	;;
+esac
+
+if [ "$1" = check ]; then
+	say "Secure Boot is on, and NVIDIA's driver does not start until this computer's firmware knows its key. To have it asked for at the next start, open the driver's page in Tare Store and choose Enable, or run: $again"
+	exit 0
+fi
+
+code=$(tr -dc 1-9 </dev/urandom | head -c 4)
+case $code in
+[1-9][1-9][1-9][1-9]) ;;
+*)
+	say "No code could be made, so DKMS's key is not enrolled. To try again: $again"
+	exit 0
+	;;
+esac
+
+# shellcheck disable=SC1091 # debconf's library, which is not in this tree
+. "$root/usr/share/debconf/confmodule"
+db_settitle "$t/title"
+# The code is lined up to be shown before the firmware is asked: where debconf shows nothing, as without a terminal,
+# nobody would have the code, and shim's screen would wait at the next start for someone who cannot answer it.
+# A question that was shown once is not shown again unless it is marked as not seen.
+db_subst "$t/code" CODE "$code"
+db_fset "$t/code" seen false
+if ! db_input critical "$t/code"; then
+	db_subst "$t/code" CODE ''
+	say "The code cannot be shown here, so DKMS's key is not enrolled. In a terminal: $again"
+	exit 0
+fi
+# printf is the shell's own, so the code is in no command's arguments.
+if reason=$(printf '%s\n%s\n' "$code" "$code" | mokutil --import "$key" 2>&1); then
+	mokutil --timeout -1 >/dev/null 2>&1 </dev/null ||
+		say 'mokutil did not take the wait: the blue screen at the next start goes after ten seconds, unless a key is pressed.'
+	restart
+	db_go
+else
+	db_clear
+	reason=$(echo "$reason" | sed -n '$p')
+	say "mokutil did not take DKMS's key: $reason. To try again: $again"
+	db_subst "$t/import-failed" REASON "$reason"
+	db_fset "$t/import-failed" seen false
+	db_input critical "$t/import-failed" || :
+	db_go
+fi
+# debconf keeps what it is given, in a file that everyone can read.
+db_subst "$t/code" CODE ''

@@ -18,7 +18,7 @@ Tare's installer is Debian's, with most of its questions answered. This page say
 
 For a country with several languages, the formats come from its main one (Dutch for Belgium).
 
-The last screen has no answer. The installer says that the install is complete and waits for **Continue** before it restarts, so that the USB stick can come out first: a computer that starts from the stick before its disk would start the installer again.
+The last screen has no answer. The installer says that the install is complete and waits for **Continue** before it restarts, so that the USB stick can come out first: a computer that starts from the stick before its disk would start the installer again. On a computer with a graphics card of NVIDIA's and Secure Boot on, one screen comes before it, with [a code to write down](#the-key-of-nvidias-driver).
 
 ### The network
 
@@ -79,7 +79,7 @@ All fourteen are installed, or none. They are left out when one of the fourteen 
 
 The install then goes on, and the system starts, with Debian's name and look and without the desktop's settings, the dock, the top bar, the task switcher, the window tiling, Tare Theme, Tare Store and Git Accounts. It then has no app store at all: Debian's GNOME Software is not installed either. The install ends with an error, and the installer's log, which is `/var/log/installer/syslog` in the new system, has a line with `debian-late:` that says which one it was. The same happens when apt cannot install them.
 
-To add them later, download the fourteen `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest) into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`.
+To add them later, download the `.deb` files of the [latest release](https://github.com/tare-OS/tare/releases/latest), all but `tare-nvidia-driver.deb`, which is [NVIDIA's driver](desktop-setup.md#cuda-and-nvidias-driver), into a folder of their own, run `sudo apt install ./*.deb` there, and then `sudo bash /usr/share/tare/install.sh`.
 
 ### VS Code
 
@@ -156,6 +156,27 @@ In an install package by package, the step `packages` does this, and `pkgsel` th
 The build takes the names from the installer's list, `/firmware/Contents-firmware`. For a name that testing does not have, the build says so, and an install takes the installer's file of it. The system as one file has no firmware package, since firmware depends on the computer: the build stops when the pool lacks one of them.
 
 Afterwards the firmware is updated as any package, from Debian's mirror.
+
+## The key of NVIDIA's driver
+
+The install does not install [NVIDIA's driver](desktop-setup.md#cuda-and-nvidias-driver). On a computer that has a graphics card of NVIDIA's, with Secure Boot on, it does the one thing for it that needs a restart and someone at the computer, while both are there anyway.
+
+With Secure Boot on, the kernel loads a driver only when the firmware knows the key it is signed with. NVIDIA's driver is built on the computer, by DKMS, and signed with a key that is made there. The firmware takes such a key only from someone at the computer: it is handed over with a code, and at the next start a blue screen of the boot loader asks for the same code. Someone who installs the driver later would have to restart twice, once for that screen.
+
+So the installer's last stage, after the initramfs is built, runs the step `key` of [`debian-hooks.sh`](../installers/debian-hooks.sh):
+
+1. It looks for a PCI device of NVIDIA's that drives a screen. Without one it does nothing, and neither does it where Secure Boot is off or the computer has no UEFI.
+2. It makes the key in the new system, `/var/lib/dkms/mok.key` and `mok.pub`, with the command DKMS makes it with. DKMS makes a key only where there is none, so this is the one it signs the driver with later.
+3. It makes a code of four digits, each 1 to 9. The blue screen reads every keyboard as an American one, and those keys are where they are on all of them.
+4. It has `mokutil` hand the key to the firmware with the code, and tell the blue screen to wait for someone. Left alone, that screen goes after ten seconds, and the request with it.
+5. It shows the code, with what to choose on the blue screen, and goes on to the installer's last screen once **Continue** is chosen.
+
+After the restart, before Tare starts for the first time, the blue screen comes up: **Perform MOK management**, in English. Choose **Enroll MOK**, **Continue** and **Yes**, type the code and press Enter, and choose **Reboot**. **Continue boot**, its first line, leaves the key out: Tare starts as ever, and once the driver is installed, `sudo dpkg-reconfigure tare-nvidia-driver` asks again.
+
+- **The code is lined up to be shown before the firmware is asked.** Where the installer would not show it, as with answers given beforehand that mark `tare/driver-key` as seen, the firmware is not asked: the blue screen would wait for a code that nobody has. An install with nobody at it that does ask has a computer that waits at that screen at its first start.
+- **The installer does not keep the code.** It is in the installer's memory until the restart, for the step run again from the installer's menu, which shows it again. It is not in the installer's log, nor in the answers that the installer leaves in the new system.
+- **Nothing of this stops the install.** Whatever happens, the installer's log has one line with `tare` that says what: no card, no Secure Boot, the key asked for, or what went wrong.
+- **An answer can say that there is a card**: `d-i tare/nvidia-card boolean true`, for a computer that gets its card later. It is how [the install test](development.md#secure-boot) tries this step, in a virtual machine, which has no such card.
 
 ## What is on the image
 

@@ -324,8 +324,9 @@ test_packages_keyring() {
 	local source=etc/apt/sources.list.d/tare.sources
 	mkdir -p "$root/empty"
 	build_packages
-	# The fourteen, and nothing else: five with Tare's version, nine with their own before it. tare-sources, the icon
-	# service's, the store's and that of Git Accounts are for the architecture that built them, and actionlint for amd64.
+	# The fifteen, and nothing else: six with Tare's version, nine with their own before it. tare-sources, the icon
+	# service's, the store's and that of Git Accounts are for the architecture that built them, and actionlint and
+	# NVIDIA's driver for amd64.
 	diff -u <(printf '%s\n' "actionlint_$actionlint_stand_in~tare0.1.0~test_amd64.deb" \
 		"gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.0~test_all.deb" \
 		"gnome-shell-extension-tare-task-switcher_$switcher_stand_in+tare0.1.0~test_all.deb" \
@@ -333,7 +334,7 @@ test_packages_keyring() {
 		"gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.0~test_all.deb" tare-archive-keyring_0.1.0~test_all.deb \
 		tare-branding_0.1.0~test_all.deb tare-desktop-settings_0.1.0~test_all.deb \
 		"tare-git-accounts_$accounts_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
-		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
+		"tare-icons_$theme_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" tare-nvidia-driver_0.1.0~test_amd64.deb \
 		tare-release_0.1.0~test_all.deb "tare-sources_0.1.0~test_$(dpkg --print-architecture).deb" "tare-store_$store_stand_in+tare0.1.0~test_$(dpkg --print-architecture).deb" \
 		"tare-theme_$theme_stand_in+tare0.1.0~test_all.deb") \
 		<(LC_ALL=C ls "$test_dir/packages")
@@ -2644,6 +2645,247 @@ test_packages_actionlint() {
 	pass 'actionlint: the program as its release has it, below any version of Debian, and an archive without it refused'
 }
 
+# nvidia_stand_ins TOOLS: mokutil and dkms in TOOLS, and in $fs debconf's library as far as the package uses it. All
+# write what they are asked to TOOLS.state/log. There too: secure-boot has what mokutil says of Secure Boot, and no
+# such file stands for a computer without UEFI; key has whether the firmware knows DKMS's key, "not enrolled",
+# "already in the enrollment request" or "already enrolled"; frontend is "noninteractive" where debconf shows no
+# question; fail names what goes wrong. dkms makes the key's file, under DPKG_ROOT as the package's scripts read it.
+nvidia_stand_ins() {
+	mkdir -p "$1.state" "$fs/usr/share/debconf"
+	cat >"$1/mokutil" <<'EOF'
+#!/bin/sh
+state=${0%/*}.state
+case $1 in
+--sb-state)
+	echo "mokutil $*" >>"$state/log"
+	if [ ! -e "$state/secure-boot" ]; then
+		echo 'EFI variables are not supported on this system' >&2
+		exit 1
+	fi
+	cat "$state/secure-boot"
+	;;
+--test-key)
+	echo "mokutil $*" >>"$state/log"
+	[ -e "$2" ] || {
+		echo "Failed to open $2" >&2
+		exit 255
+	}
+	echo "$2 is $(cat "$state/key")"
+	;;
+--import)
+	read -r first
+	read -r second
+	echo "mokutil $*: $first $second" >>"$state/log"
+	if [ "$(cat "$state/fail")" = import ] || [ "$first" != "$second" ]; then
+		echo 'Failed to enroll new keys' >&2
+		exit 1
+	fi
+	echo 'already in the enrollment request' >"$state/key"
+	;;
+--timeout)
+	echo "mokutil $*" >>"$state/log"
+	[ "$(cat "$state/fail")" != timeout ]
+	;;
+*)
+	echo "mokutil: not a call the tests know: $*" >&2
+	exit 64
+	;;
+esac
+EOF
+	cat >"$1/dkms" <<'EOF'
+#!/bin/sh
+state=${0%/*}.state
+echo "dkms $*" >>"$state/log"
+[ "$*" = generate_mok ] && [ "$(cat "$state/fail")" != dkms ] || exit 1
+mkdir -p "$DPKG_ROOT/var/lib/dkms"
+echo "DKMS's key" >"$DPKG_ROOT/var/lib/dkms/mok.pub"
+EOF
+	chmod +x "$1/mokutil" "$1/dkms"
+	sed "s|@STATE@|$1.state|" >"$fs/usr/share/debconf/confmodule" <<'EOF'
+_state='@STATE@'
+db_settitle() { echo "debconf: title $1" >>"$_state/log"; }
+db_fset() { [ "$2 $3" = 'seen false' ]; }
+db_subst() { echo "debconf: subst $*" >>"$_state/log"; }
+db_input() {
+	[ "$(cat "$_state/frontend")" != noninteractive ] || return 30
+	echo "debconf: input $1 $2" >>"$_state/log"
+}
+db_clear() { echo 'debconf: clear' >>"$_state/log"; }
+db_go() {
+	[ "$(cat "$_state/fail")" != debconf ] || exit 3
+	echo 'debconf: go' >>"$_state/log"
+}
+EOF
+}
+
+# NVIDIA's driver as a package of Tare's: the driver and the kernel's headers by what it depends on, and a restart
+# asked for each time it is set up. Where Secure Boot is on, DKMS's key is made where it is missing, and one line says
+# when the firmware does not know it; set up again, as dpkg-reconfigure does, the package hands the key to the
+# firmware with a code of four digits, and shows the code. Whatever goes wrong there, the package is set up.
+test_packages_nvidia_driver() {
+	local root="$test_dir/packages-nvidia" fs tools state deb name key code tab=$'\t'
+	fs=$root/fs tools=$root/tools state=$root/tools.state key=$root/fs/var/lib/dkms/mok.pub
+	local -r t=tare-nvidia-driver again='sudo dpkg-reconfigure tare-nvidia-driver'
+	local -r looked="mokutil --sb-state${tab}mokutil --test-key $key"
+	local -r hint="dkms-key: Secure Boot is on, and NVIDIA's driver does not start until this computer's firmware knows its key. To have it asked for at the next start, open the driver's page in Tare Store and choose Enable, or run: $again"
+	build_packages
+	deb=$test_dir/packages/tare-nvidia-driver_0.1.0~test_amd64.deb
+	[[ $(dpkg-deb -f "$deb" Package Version Architecture | xargs) == 'Package: tare-nvidia-driver Version: 0.1.0~test Architecture: amd64' ]]
+	# The driver does not ask for the kernel's headers itself, and without them its module is never built. Nor does
+	# DKMS ask for openssl, which it makes its key with.
+	[[ $(dpkg-deb -f "$deb" Depends) == 'nvidia-open, linux-headers-amd64, mokutil, openssl, debconf (>= 0.5) | debconf-2.0' ]]
+	diff -u <(printf '%s\n' ./usr/libexec/tare/dkms-key ./usr/share/doc/tare-nvidia-driver/changelog.gz \
+		./usr/share/doc/tare-nvidia-driver/copyright ./usr/share/lintian/overrides/tare-nvidia-driver) \
+		<(package_files tare-nvidia-driver)
+	diff -u <(printf "Template: $t/%s\n" title code import-failed) <(dpkg-deb --info "$deb" templates | grep '^Template: ')
+	dpkg_tools "$tools"
+	nvidia_stand_ins "$tools"
+	mkdir -p "$fs/var/lib/dpkg" "$fs/run" "$root/debs"
+	for name in nvidia-open linux-headers-amd64 mokutil openssl debconf; do
+		stand_in_package "$root/debs" "$name" 1.5
+	done
+	dpkg_in -i "$root/debs"/*.deb
+
+	# start [WHAT]: a computer with Secure Boot on, where DKMS has built the driver and signed it with a key that the
+	# firmware does not know, and debconf with someone to show a question to; with WHAT to go wrong.
+	start() {
+		echo 'SecureBoot enabled' >"$state/secure-boot"
+		echo 'not enrolled' >"$state/key"
+		echo interactive >"$state/frontend"
+		echo "${1-}" >"$state/fail"
+		rm -rf "$fs/run/reboot-required" "$fs/run/reboot-required.pkgs"
+		mkdir -p "${key%/*}"
+		echo "DKMS's key" >"$key"
+		: >"$state/log"
+	}
+	# set_up: the package installed, or installed again as an update does, and set up whatever happened. A restart is
+	# asked for each time, for this package once: the driver starts with none.
+	set_up() {
+		dpkg_in -i "$deb"
+		[[ $(installed tare-nvidia-driver) == 'install ok installed 0.1.0~test' ]]
+		[[ -e $fs/run/reboot-required && $(<"$fs/run/reboot-required.pkgs") == tare-nvidia-driver ]]
+	}
+	# set_up_again: the package's script run as dpkg-reconfigure runs it, in $fs. What it says is in $fs.err.
+	set_up_again() {
+		env LC_ALL=C PATH="$tools" DPKG_ROOT="$fs" DEBCONF_RECONFIGURE=1 sh "$fs/var/lib/dpkg/info/$t.postinst" \
+			configure '0.1.0~test' >"$fs.log" 2>"$fs.err"
+	}
+	calls() {
+		paste -s "$state/log"
+	}
+	# not_handed_over: the firmware was handed no key.
+	not_handed_over() {
+		if grep -q 'mokutil --import\|mokutil --timeout' "$state/log"; then return 1; fi
+	}
+
+	# Installed: nothing is handed to the firmware and nothing is asked. One line says what is left to do, and how.
+	start
+	set_up
+	diff -u <(echo "$looked") <(calls)
+	diff -u <(echo "$hint") "$fs.err"
+	# An update says it again while it is so, and asks for the restart under the package's name once.
+	set_up
+	diff -u <(echo "$hint") "$fs.err"
+	# Nothing is said once the key waits for the next start, as after Tare Store or the installer asked for it, nor
+	# once the firmware knows it.
+	for name in 'already in the enrollment request' 'already enrolled' 'already in db'; do
+		start
+		echo "$name" >"$state/key"
+		set_up
+		diff -u <(echo "$looked") <(calls)
+		[[ ! -s $fs.err ]]
+	done
+
+	# Without Secure Boot, and without UEFI, the driver starts unsigned: nothing is looked at further, and no key is
+	# made. The restart is asked for all the same.
+	start
+	echo 'SecureBoot disabled' >"$state/secure-boot"
+	rm "$key"
+	set_up
+	diff -u <(echo 'mokutil --sb-state') <(calls)
+	start
+	rm "$state/secure-boot" "$key"
+	set_up
+	diff -u <(echo 'mokutil --sb-state') <(calls)
+	[[ ! -s $fs.err && ! -e $key ]]
+
+	# No key, as where DKMS built no module: DKMS is asked to make it, where Tare Store looks for it. Where it
+	# makes none, one line says so.
+	start
+	rm "$key"
+	set_up
+	diff -u <(echo "mokutil --sb-state${tab}dkms generate_mok${tab}mokutil --test-key $key") <(calls)
+	[[ -s $key ]]
+	diff -u <(echo "$hint") "$fs.err"
+	start dkms
+	rm "$key"
+	set_up
+	diff -u <(echo "mokutil --sb-state${tab}dkms generate_mok") <(calls)
+	diff -u <(echo "dkms-key: DKMS has made no key, $key, so there is nothing to enrol and the driver does not start.") "$fs.err"
+	# What mokutil says of the key and is not known: one line says it.
+	start
+	echo 'a stranger to it' >"$state/key"
+	set_up
+	diff -u <(echo "$looked") <(calls)
+	diff -u <(echo "dkms-key: mokutil does not say whether DKMS's key is enrolled, so nothing is asked: $key is a stranger to it") "$fs.err"
+	not_handed_over
+
+	# Set up again, as dpkg-reconfigure does: the key is handed to the firmware with a code of four digits, each 1 to
+	# 9, and shim's screen is told to wait. The code is shown, and debconf does not keep it. A restart is asked for.
+	start
+	set_up_again
+	code=$(sed -n 's/^mokutil --import .*: \([1-9]\{4\}\) \1$/\1/p' "$state/log")
+	[[ $code =~ ^[1-9]{4}$ ]]
+	diff -u <(echo "$looked${tab}debconf: title $t/title${tab}debconf: subst $t/code CODE $code${tab}$(
+	)debconf: input critical $t/code${tab}mokutil --import $key: $code $code${tab}mokutil --timeout -1${tab}$(
+	)debconf: go${tab}debconf: subst $t/code CODE ") <(calls)
+	[[ ! -s $fs.err && -e $fs/run/reboot-required && $(<"$fs/run/reboot-required.pkgs") == tare-nvidia-driver ]]
+	# Again before that restart, nothing is handed over: one line says that the key waits, and what to do without
+	# the code. Nor is anything, or said, once the firmware knows the key.
+	: >"$state/log"
+	set_up_again
+	diff -u <(echo "$looked") <(calls)
+	diff -u <(echo "dkms-key: The key waits for the next start already, with the code that was shown when it was asked for. Without that code, choose \"Continue boot\" on the blue screen, and then: $again") "$fs.err"
+	start
+	echo 'already enrolled' >"$state/key"
+	set_up_again
+	diff -u <(echo "$looked") <(calls)
+	[[ ! -s $fs.err && ! -e $fs/run/reboot-required ]]
+	# Where debconf shows nothing, nobody would have the code: the firmware is not asked, and one line says so.
+	start
+	echo noninteractive >"$state/frontend"
+	set_up_again
+	not_handed_over
+	[[ $(sed -n '$p' "$state/log") == "debconf: subst $t/code CODE " && ! -e $fs/run/reboot-required ]]
+	diff -u <(echo "dkms-key: The code cannot be shown here, so DKMS's key is not enrolled. In a terminal: $again") "$fs.err"
+	# shim's screen that cannot be told to wait goes after ten seconds: the code is shown all the same, and one line
+	# says so.
+	start timeout
+	set_up_again
+	[[ $(grep -c '^mokutil --import\|^debconf: go' "$state/log") == 2 && -e $fs/run/reboot-required ]]
+	diff -u <(echo 'dkms-key: mokutil did not take the wait: the blue screen at the next start goes after ten seconds, unless a key is pressed.') "$fs.err"
+	# mokutil refuses the key: the code is not shown, the person is told, with what mokutil said, and the script
+	# ends well.
+	start import
+	set_up_again
+	diff -u <(printf '%s\n' 'debconf: clear' "debconf: subst $t/import-failed REASON Failed to enroll new keys" \
+		"debconf: input critical $t/import-failed" 'debconf: go' "debconf: subst $t/code CODE ") \
+		<(sed -n '/^debconf: clear$/,$p' "$state/log")
+	[[ ! -e $fs/run/reboot-required ]]
+	if grep -q 'mokutil --timeout' "$state/log"; then return 1; fi
+	diff -u <(echo "dkms-key: mokutil did not take DKMS's key: Failed to enroll new keys. To try again: $again") "$fs.err"
+	# The script itself fails: the package's own ends well all the same, and says so.
+	start debconf
+	set_up_again
+	diff -u <(echo "tare-nvidia-driver: dkms-key failed, so DKMS's key is not enrolled. To try again: $again") "$fs.err"
+
+	# It goes as any package does, and the driver stays until it is removed itself.
+	dpkg_in -r tare-nvidia-driver
+	[[ ! -e $fs/usr/libexec/tare/dkms-key && $(installed nvidia-open) == 'install ok installed 1.5' ]]
+	unset -f start set_up set_up_again calls not_handed_over
+	pass "NVIDIA's driver: with the kernel's headers and a restart asked for, DKMS's key made, and handed to the firmware with a code when set up again"
+}
+
 # The icon service as a package: built by packages/icons.sh from the folder service of Tare Theme's release, with the
 # packaging in packages/tare-icons, under the theme's version and then Tare's; that its two units are on for every
 # user; and what stops the build, each with a line that says why. The service is a stand-in with nothing to compile.
@@ -3403,7 +3645,7 @@ test_packages_repository() {
 	TARE_SIGNING_KEY=$secret packages/repository.sh index "$debs" "$root/site" >>"$root/out" 2>&1
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/tare/InRelease" 2>/dev/null
 	gpgv --keyring "$root/key.gpg" "$root/site/dists/tare/Release.gpg" "$release" 2>/dev/null
-	# These fifteen files and no other.
+	# These sixteen files and no other.
 	diff -u <(printf '%s\n' dists/tare/InRelease dists/tare/Release dists/tare/Release.gpg "dists/tare/$packages" \
 		"dists/tare/$packages.gz" "pool/main/actionlint_$actionlint_stand_in~tare0.1.1_amd64.deb" \
 		"pool/main/gnome-shell-extension-tare-dock_$dock_stand_in+tare0.1.1_all.deb" \
@@ -3411,8 +3653,8 @@ test_packages_repository() {
 		"pool/main/gnome-shell-extension-tare-tiling_$tiling_stand_in+tare0.1.1_all.deb" \
 		"pool/main/gnome-shell-extension-tare-topbar_$topbar_stand_in+tare0.1.1_all.deb" \
 		pool/main/tare-archive-keyring_0.1.1_all.deb pool/main/tare-branding_0.1.1_all.deb \
-		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-release_0.1.1_all.deb \
-		"pool/main/tare-theme_$theme_stand_in+tare0.1.1_all.deb") \
+		pool/main/tare-desktop-settings_0.1.1_all.deb pool/main/tare-nvidia-driver_0.1.1_amd64.deb \
+		pool/main/tare-release_0.1.1_all.deb "pool/main/tare-theme_$theme_stand_in+tare0.1.1_all.deb") \
 		<(find "$root/site" -type f -printf '%P\n' | LC_ALL=C sort)
 	diff -u <(printf '%s\n' 'Architectures: amd64' 'Codename: tare' 'Components: main' 'Label: Tare' 'Origin: Tare' \
 		'Suite: tare') <(grep '^[A-Z][a-z-]*: ' "$release" | grep -v '^Date: ' | LC_ALL=C sort)
@@ -3428,7 +3670,8 @@ test_packages_repository() {
 	# ten, five of them with their own version before Tare's: the three that are compiled are not among these.
 	apt_in "$root/apt" update >/dev/null
 	apt_in "$root/apt" list --upgradable >"$root/upgradable"
-	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 4 ]]
+	# Five have Tare's version alone, NVIDIA's driver among them.
+	[[ $(grep -c '^tare-[a-z-]*/.* 0\.1\.1 ' "$root/upgradable") == 5 ]]
 	[[ $(grep -c '^\(gnome-shell-extension-tare-[a-z]*\|tare-theme\)/.* 9\.[123]\.0+tare0\.1\.1 ' "$root/upgradable") == 3 ]]
 	# The same packages, whatever order their folder has them in, give the same index but for its date.
 	for file in $(cd "$debs" && ls -r); do
@@ -3599,7 +3842,7 @@ test_packages_repository() {
 	# made in the HOME that the script was given.
 	mapfile -d '' -t leaks < <(find "$root/site" "$root/again" "$root/out" "$root/calls" "$root/traced" "$root/traced-too" \
 		-type f -print0)
-	((${#leaks[@]} == 34))
+	((${#leaks[@]} == 36))
 	if grep -lF 'PRIVATE KEY' "${leaks[@]}"; then return 1; fi
 	if grep -lFf "$root/secret-lines" "${leaks[@]}"; then return 1; fi
 	if grep -laF '(private-key' "${leaks[@]}"; then return 1; fi

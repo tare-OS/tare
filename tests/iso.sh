@@ -71,6 +71,48 @@ test_debian_hooks() {
 printf '%s %s\n' "${0##*/}" "$*" >>"$MOCK_LOG"
 case ${0##*/} in
 chroot)
+	# What "key" runs in the new system: mokutil, whose answer about the key is in the file key-state, openssl, and
+	# the shell that makes the code. None has the installer's descriptor 3, and only the one that is handed the key
+	# has an input, with the code twice.
+	if [[ " $* " == *' mokutil '* || " $* " == *' openssl '* || " $* " == *' sh -c '* ]]; then
+		if { : >&3; } 2>/dev/null; then
+			echo 'chroot: descriptor 3 is open' >>"$MOCK_LOG"
+		fi
+		[[ " $* " == *' mokutil --import '* || " $* " == *' sh -c '* || /dev/stdin -ef /dev/null ]] ||
+			echo 'chroot: has input' >>"$MOCK_LOG"
+	fi
+	case " $* " in
+	*' mokutil --sb-state '*)
+		echo "${MOCK_SECURE_BOOT-SecureBoot enabled}"
+		exit 0
+		;;
+	*' openssl req '*)
+		[[ -z ${MOCK_NO_OPENSSL:-} ]] || exit 1
+		echo key >"$1/var/lib/dkms/mok.key"
+		echo certificate >"$1/var/lib/dkms/mok.pub"
+		exit 0
+		;;
+	*' mokutil --test-key '*)
+		echo "/var/lib/dkms/mok.pub is $(<"${MOCK_LOG%/*}/key-state")"
+		exit 0
+		;;
+	*' mokutil --import '*)
+		read -r first
+		read -r second
+		echo "mokutil: given $first $second" >>"$MOCK_LOG"
+		if [[ -n ${MOCK_NO_IMPORT:-} ]]; then
+			printf '%s\n' 'input password: ' 'Failed to enroll new keys'
+			exit 1
+		fi
+		echo 'already in the enrollment request' >"${MOCK_LOG%/*}/key-state"
+		exit 0
+		;;
+	*' mokutil --timeout '*) exit "${MOCK_TIMEOUT_CODE:-0}" ;;
+	*' sh -c '*)
+		printf '%s' "${MOCK_DIGITS-4821}"
+		exit 0
+		;;
+	esac
 	if [[ ${*: -1} == packages ]]; then
 		[[ -n ${MOCK_LIST:-} ]] && echo "$MOCK_LIST"
 	else
@@ -96,6 +138,7 @@ chroot)
 debconf-get)
 	case $1 in
 	debian-installer/country) echo PT ;;
+	tare/nvidia-card) [[ -n ${MOCK_CARD:-} ]] && echo "$MOCK_CARD" ;;
 	mirror/http/hostname) echo deb.debian.org ;;
 	mirror/http/directory) echo /debian ;;
 	mirror/suite) echo testing ;;
@@ -135,7 +178,8 @@ EOF
 		'db_subst() { echo "db_subst $*" >>"$MOCK_LOG"; case $1 in tare/*) return "${MOCK_LOAD_CODE:-0}" ;; esac; }' \
 		'db_progress() { echo "db_progress $*" >>"$MOCK_LOG"; return "${MOCK_PROGRESS_CODE:-0}"; }' \
 		'db_set() { echo "db_set $*" >>"$MOCK_LOG"; }' 'db_fset() { echo "db_fset $*" >>"$MOCK_LOG"; }' \
-		'db_input() { echo "db_input $*" >>"$MOCK_LOG"; }' \
+		'db_input() { echo "db_input $*" >>"$MOCK_LOG"; return "${MOCK_INPUT_CODE:-0}"; }' \
+		'db_clear() { echo db_clear >>"$MOCK_LOG"; }' \
 		'db_go() { echo db_go >>"$MOCK_LOG"; return "${MOCK_GO_CODE:-0}"; }' \
 		'db_get() { RET=${MOCK_ANSWER:-}; }' \
 		"db_metaget() { RET=\$(sed -n \"\\#^Template: \$1\\\$#,/^\\\$/s/^\$2: //p\" '$root/questions') && [ -n \"\$RET\" ]; }" \
@@ -156,6 +200,7 @@ EOF
 			-e "s#^initramfs_held=/tmp/#initramfs_held=$root/#; s#^kept_conf=/tmp/#kept_conf=$root/#" \
 			-e "s#^finish_parts=/usr/lib/#finish_parts=$root/#; s#^netcfg_front=/sbin/#netcfg_front=$root/front-#" \
 			-e "s#^cards=/sys/class/net\$#cards=$root/cards#" \
+			-e "s#^pci=/sys/bus/pci/devices\$#pci=$root/pci#; s#^key_code=/tmp/#key_code=$root/#" \
 			-e "s#^meminfo=/proc/meminfo\$#meminfo=$root/meminfo#; s#^read_mark=/tmp/#read_mark=$root/#" \
 			-e "s#^mounts=/proc/mounts\$#mounts=$root/mounts#; s#^disc_id=/var/lib/#disc_id=$root/#" \
 			-e "s#^base_parts=/usr/lib/#base_parts=$root/#; s#^installer_firmware=/usr/lib/#installer_firmware=$root/installer-#" \
@@ -247,11 +292,13 @@ EOF
 	[[ $(<"$root/keyboard-configuration.config") == 'echo another' ]]
 	mv "$root/questions.away" "$root/questions"
 	cp "$root/keyboard.orig" "$root/keyboard-configuration.config"
-	# And two parts in its last stage. One after the part of its own that changes the new system's sources.list last
-	# (10apt-cdrom-setup); the other after the last of its own that put something in the initramfs (08hw-detect,
-	# the processor's microcode, and 10update-initramfs). Both before the one that unmounts the new system.
-	[[ $(ls "$root/finish-install.d") == $'11apt-sources\n12initramfs' ]]
-	[[ -x $root/finish-install.d/11apt-sources && -x $root/finish-install.d/12initramfs ]]
+	# And three parts in its last stage. One after the part of its own that changes the new system's sources.list last
+	# (10apt-cdrom-setup); one after the last of its own that put something in the initramfs (08hw-detect,
+	# the processor's microcode, and 10update-initramfs); and the one for the key of NVIDIA's driver, after those. All
+	# before the one that unmounts the new system.
+	[[ $(ls "$root/finish-install.d") == $'11apt-sources\n12initramfs\n13driver-key' ]]
+	[[ -x $root/finish-install.d/11apt-sources && -x $root/finish-install.d/12initramfs && -x $root/finish-install.d/13driver-key ]]
+	[[ $(<"$root/finish-install.d/13driver-key") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh key" ]]
 	[[ $(<"$root/finish-install.d/11apt-sources") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh sources" ]]
 	[[ $(<"$root/finish-install.d/12initramfs") == $'#!/bin/sh\n'"exec sh $root/image/debian-hooks.sh initramfs" ]]
 	# And a front for its network step, which asks our question and then runs the installer's own, with the
@@ -264,6 +311,7 @@ EOF
 		"Description: Preparing to install the desktop..." '' 'Template: finish-install/progress/apt-sources' 'Type: text' \
 		"Description: Removing the installer's sources.list..." '' 'Template: finish-install/progress/initramfs' \
 		'Type: text' 'Description: Building the files the system starts with...' '' \
+		'Template: finish-install/progress/driver-key' 'Type: text' 'Description: Looking at the graphics card...' '' \
 		'Template: tare/progress/setup' 'Type: text' 'Description: ${TEXT}...') "$root/tare.templates"
 	# An installer that does not take them, or none to talk to, leaves the hook in place, and says so in its log.
 	: >"$root/log"
@@ -612,9 +660,9 @@ EOF
 	grep -q '^chroot .* sh /tmp/debian-late.sh$' "$root/log"
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
 	# The bar. So far the installer's last stage was not one we know, without the part that runs this in it, and
-	# its bar was left alone. Where that part is one of its six, the second, the bar is ours while the setup runs:
+	# its bar was left alone. Where that part is one of its seven, the second, the bar is ours while the setup runs:
 	# from nothing to 100, at 5 and then where each step starts (the fifth of 16, the sixth), under the installer's
-	# own title. Then the installer has its bar again, of six steps with one done.
+	# own title. Then the installer has its bar again, of seven steps with one done.
 	touch "$root/finish-install.d/"{01first,07preseed,94save-logs,95umount}
 	: >"$root/log"
 	rm "$root/target/var/log/tare/system.log"
@@ -623,7 +671,7 @@ EOF
 	diff -u <(printf '%s\n' 'db_progress START 0 100 finish-install/progress/title' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 28' \
 		'db_progress INFO tare/progress/setup' 'db_progress SET 34' \
-		'db_progress INFO tare/progress/setup' 'db_progress START 0 6 finish-install/progress/title' \
+		'db_progress INFO tare/progress/setup' 'db_progress START 0 7 finish-install/progress/title' \
 		'db_progress SET 1') <(grep '^db_progress' "$root/log")
 	[[ $(tail -n 1 "$root/log") == chroot_cleanup ]]
 	# An installer that does not start our bar keeps its own, and nothing is given back.
@@ -1017,6 +1065,159 @@ EOF
 	unset -f fill_firmware
 	rm -r "$firmware" "$part" "$held"
 	rm -r "$root/target/etc"
+	# Key: on a computer with a graphics card of NVIDIA's and Secure Boot on, the key that DKMS would sign NVIDIA's
+	# driver with is made in the new system, the way DKMS makes it, and the firmware is asked to take it at the next
+	# start, with a code of four digits that the installer shows. The code is lined up to be shown before the firmware
+	# is asked, and the installer keeps it no longer than it shows it. shim's screen is told to wait. Nothing that is
+	# run in the new system has the installer's answers to read, or its descriptor to answer on.
+	local dkms="$root/target/var/lib/dkms" asked shown
+	local -r in_system="chroot $root/target env LC_ALL=C"
+	# card [MAKER KIND]...: the computer's PCI devices.
+	card() {
+		rm -rf "$root/pci"
+		mkdir -p "$root/pci"
+		while (($#)); do
+			mkdir "$root/pci/0000:0$#:00.0"
+			echo "$1" >"$root/pci/0000:0$#:00.0/vendor"
+			echo "$2" >"$root/pci/0000:0$#:00.0/class"
+			shift 2
+		done
+	}
+	# key [VARIABLE=VALUE]...: the step, on a computer whose firmware does not know the key, with those set. It ends
+	# well whatever happens, and nothing it runs in the new system can read the installer's answers or answer it.
+	key() {
+		: >"$root/log"
+		# shellcheck disable=SC2086
+		"${run[@]}" "$@" $shell "$root/image/debian-hooks.sh" key <"$root/questions" 3>"$root/answered"
+		if grep -q '^chroot: ' "$root/log"; then return 1; fi
+		[[ ! -s $root/answered ]]
+	}
+	local shell=$1
+	asked=$(printf '%s\n' "$in_system mokutil --test-key /var/lib/dkms/mok.pub" \
+		"chroot $root/target sh -c tr -dc 1-9 </dev/urandom | head -c 4" \
+		"db_x_loadtemplatefile $root/tare.templates.key tare" 'db_subst tare/driver-key CODE 4821' \
+		'db_input critical tare/driver-key' "$in_system mokutil --import /var/lib/dkms/mok.pub" \
+		'mokutil: given 4821 4821' "$in_system mokutil --timeout -1")
+	shown=$(printf '%s\n' chroot_cleanup db_go 'db_subst tare/driver-key CODE ')
+	card 0x8086 0x030000 0x10de 0x030000
+	echo 'not enrolled' >"$root/key-state"
+	rm -rf "$dkms" "$root/tare.driver-key"
+	key
+	diff -u <(printf '%s\n' chroot_setup "$in_system mokutil --sb-state" \
+		"$in_system openssl req -new -x509 -nodes -days 36500 -subj /CN=DKMS module signing key -newkey rsa:2048 -keyout /var/lib/dkms/mok.key -addext extendedKeyUsage=codeSigning -outform DER -out /var/lib/dkms/mok.pub" \
+		"$asked" "logger -t tare The firmware was asked to take the key of NVIDIA's driver at the next start: the code is shown" \
+		"$shown") "$root/log"
+	[[ $(<"$dkms/mok.key") == key && $(<"$dkms/mok.pub") == certificate ]]
+	# What the installer shows has the code as its title, and says what to choose on shim's screen.
+	# shellcheck disable=SC2016 # the installer fills CODE in
+	diff -u <(printf '%s\n' 'Template: tare/driver-key' 'Type: note' 'Description: Write down this code: ${CODE}') \
+		<(head -n 3 "$root/tare.templates.key")
+	grep -Fq 'Choose "Enroll MOK", "Continue" and "Yes" there, type the code and press Enter, and choose "Reboot".' "$root/tare.templates.key"
+	grep -Fq '"Continue boot", the first line of that screen, leaves the key out' "$root/tare.templates.key"
+	if grep -v '^Template: \|^Type: \|^Description: \|^ ' "$root/tare.templates.key"; then return 1; fi
+	# The code stays in the installer's memory, for its owner alone: run again from the installer's menu, the step
+	# finds the firmware asked already, and shows that code again, which it marks as not seen for that.
+	[[ $(<"$root/tare.driver-key") == 4821 && $(stat -c %a "$root/tare.driver-key") == 600 ]]
+	key MOCK_DIGITS=9999
+	diff -u <(printf '%s\n' chroot_setup "$in_system mokutil --sb-state" "$in_system mokutil --test-key /var/lib/dkms/mok.pub" \
+		"db_x_loadtemplatefile $root/tare.templates.key tare" 'db_subst tare/driver-key CODE 4821' \
+		'db_fset tare/driver-key seen false' 'db_input critical tare/driver-key' \
+		"logger -t tare The firmware has the key of NVIDIA's driver to take at the next start already: the code is shown again" \
+		"$shown") "$root/log"
+	# Without that code, nothing is shown, and the log says so. Nor where the firmware knows the key.
+	rm "$root/tare.driver-key"
+	key
+	diff -u <(printf '%s\n' chroot_setup "$in_system mokutil --sb-state" "$in_system mokutil --test-key /var/lib/dkms/mok.pub" \
+		"logger -t tare The firmware was asked to take the key of NVIDIA's driver before, with a code that is not known here: nothing is shown" \
+		chroot_cleanup) "$root/log"
+	for kind in 'already enrolled' 'already in db'; do
+		echo "$kind" >"$root/key-state"
+		key
+		[[ $(grep -c '' "$root/log") == 5 ]]
+		grep -Fqx "logger -t tare The firmware knows the key of NVIDIA's driver already: nothing to ask" "$root/log"
+	done
+	echo 'a stranger to it' >"$root/key-state"
+	key
+	[[ $(grep -c '' "$root/log") == 5 ]]
+	grep -Fqx "logger -t tare mokutil does not say whether the firmware knows the key of NVIDIA's driver, so it is not asked: /var/lib/dkms/mok.pub is a stranger to it" "$root/log"
+	# A key that is there already is the one handed over: DKMS, or an install before this one, made it. A card for
+	# a laptop's second screen driver (0302) counts, and so does the answer that says there is a card, which is how
+	# the install test runs this in a virtual machine.
+	echo 'not enrolled' >"$root/key-state"
+	card 0x10de 0x030200
+	key
+	diff -u <(printf '%s\n' chroot_setup "$in_system mokutil --sb-state" "$asked" \
+		"logger -t tare The firmware was asked to take the key of NVIDIA's driver at the next start: the code is shown" \
+		"$shown") "$root/log"
+	echo 'not enrolled' >"$root/key-state"
+	rm "$root/tare.driver-key"
+	card
+	key MOCK_CARD=true
+	diff -u <(printf '%s\n' 'debconf-get tare/nvidia-card' chroot_setup "$in_system mokutil --sb-state" "$asked" \
+		"logger -t tare The firmware was asked to take the key of NVIDIA's driver at the next start: the code is shown" \
+		"$shown") "$root/log"
+	# No card of NVIDIA's: another maker's card, a sound device of NVIDIA's, an answer that says no, or no device
+	# at all. Nothing is looked at in the new system, and no key is made.
+	echo 'not enrolled' >"$root/key-state"
+	rm -r "$dkms" "$root/tare.driver-key" "$root/tare.templates.key"
+	card 0x8086 0x030000 0x10de 0x040300
+	for kind in '' false; do
+		key MOCK_CARD=$kind
+		diff -u <(printf '%s\n' 'debconf-get tare/nvidia-card' \
+			"logger -t tare No graphics card of NVIDIA's: the firmware is not asked to take a driver's key") "$root/log"
+	done
+	card
+	key
+	[[ $(sed -n '$p' "$root/log") == "logger -t tare No graphics card of NVIDIA's: the firmware is not asked to take a driver's key" ]]
+	[[ ! -e $dkms && ! -e $root/tare.templates.key ]]
+	# Without Secure Boot, and on a computer without UEFI, the driver needs no key: none is made.
+	card 0x10de 0x030000
+	for kind in 'SecureBoot disabled' 'EFI variables are not supported on this system'; do
+		key MOCK_SECURE_BOOT="$kind"
+		diff -u <(printf '%s\n' chroot_setup "$in_system mokutil --sb-state" \
+			"logger -t tare Secure Boot is not on: NVIDIA's driver needs no key enrolled on this computer" chroot_cleanup) "$root/log"
+	done
+	[[ ! -e $dkms/mok.key ]]
+	# Each thing that goes wrong is one line in the installer's log, the firmware is not asked, and the install goes
+	# on. No key, where openssl makes none; no code; a new system that cannot be prepared.
+	key MOCK_NO_OPENSSL=1
+	[[ $(sed -n '$p' "$root/log") == chroot_cleanup && $(grep -c '^logger' "$root/log") == 1 ]]
+	grep -Fqx "logger -t tare The key of NVIDIA's driver could not be made, with openssl in the new system: the firmware is not asked to take it" "$root/log"
+	for kind in 12 12345 4021 abcd ''; do
+		key MOCK_DIGITS=$kind
+		[[ $(sed -n '$p' "$root/log") == chroot_cleanup && $(grep -c '^logger' "$root/log") == 1 ]]
+		grep -Fqx "logger -t tare No code could be made: the firmware is not asked to take the key of NVIDIA's driver" "$root/log"
+		if grep -q 'mokutil --import\|^db_' "$root/log"; then return 1; fi
+	done
+	key MOCK_CHROOT_CODE=1
+	diff -u <(printf '%s\n' chroot_setup \
+		"logger -t tare Unable to prepare the new system: the firmware is not asked to take the key of NVIDIA's driver") "$root/log"
+	# An installer that does not take the text, or does not show it, as where the answers given beforehand say that
+	# it was seen: nobody would have the code, so the firmware is not asked, and the installer does not keep the code.
+	key MOCK_LOAD_CODE=1
+	grep -Fqx "logger -t tare The installer did not take the text that shows the code: the firmware is not asked to take the key of NVIDIA's driver" "$root/log"
+	if grep -q 'mokutil --import\|^db_input\|^db_go' "$root/log"; then return 1; fi
+	[[ $(sed -n '$p' "$root/log") == logger* && $(grep -c '^logger' "$root/log") == 1 ]]
+	key MOCK_INPUT_CODE=30
+	grep -Fqx "logger -t tare The installer does not show the code, as where the answers given beforehand say it was seen: the firmware is not asked to take the key of NVIDIA's driver" "$root/log"
+	if grep -q 'mokutil --import\|^db_go' "$root/log"; then return 1; fi
+	[[ $(grep '^db_subst' "$root/log" | sed -n '$p') == 'db_subst tare/driver-key CODE ' && $(grep -c '^logger' "$root/log") == 1 ]]
+	# mokutil does not take the key: the code is not shown, and the log has what mokutil said.
+	key MOCK_NO_IMPORT=1
+	diff -u <(printf '%s\n' 'mokutil: given 4821 4821' db_clear 'db_subst tare/driver-key CODE ' chroot_cleanup \
+		"logger -t tare mokutil did not take the key of NVIDIA's driver: Failed to enroll new keys") \
+		<(sed -n '/^mokutil: given/,$p' "$root/log")
+	[[ ! -e $root/tare.driver-key ]]
+	# shim's screen that cannot be told to wait goes after ten seconds: the code is shown all the same.
+	key MOCK_TIMEOUT_CODE=1
+	diff -u <(printf '%s\n' "logger -t tare The firmware was asked to take the key of NVIDIA's driver at the next start, on a screen that goes after ten seconds, as mokutil did not take the wait: the code is shown" \
+		"$shown") <(sed -n '/^logger/,$p' "$root/log")
+	# With no installer to talk to, there is nobody to show a code to.
+	echo 'not enrolled' >"$root/key-state"
+	key DEBIAN_HAS_FRONTEND=
+	diff -u <(echo "logger -t tare No installer to show a code: the firmware is not asked to take the key of NVIDIA's driver") "$root/log"
+	unset -f card key
+	rm -r "$root/pci" "$root/target/var/lib" "$root/key-state" "$root/answered"
 }
 
 # The answers for the Debian installer, and the scripts they run in it and at its end.
@@ -1214,10 +1415,11 @@ EOF
 	[[ $(sed -n "s/^tare_packages='\(.*\)'\$/\1/p" installers/debian-hooks.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/build-debian-iso.sh) == "$name" ]]
 	[[ $(sed -n 's/^readonly tare_packages=(\(.*\))$/\1/p' installers/install-test.sh) == "$name" ]]
-	# So are they in the workflow that publishes them with a release, and in the one that indexes a release's.
-	grep -Fq "for name in $name; do" .github/workflows/release.yml
-	grep -Fq "for name in $name; do" .github/workflows/repository.yml
-	for name in "${tare_package_names[@]}"; do
+	# So are they in the workflow that publishes them with a release, and in the one that indexes a release's. Both
+	# have one package more, which no install has until someone asks for it: NVIDIA's driver.
+	grep -Fq "for name in $name tare-nvidia-driver; do" .github/workflows/release.yml
+	grep -Fq "for name in $name tare-nvidia-driver; do" .github/workflows/repository.yml
+	for name in "${tare_package_names[@]}" tare-nvidia-driver; do
 		grep -Eq "^ +(dist/[a-z.-]+ )*dist/$name\.deb( |\)|\$)" .github/workflows/release.yml
 	done
 	if grep -q '^apt-get .*update' "$root/log"; then
@@ -3293,7 +3495,10 @@ EOF
 # (none) or break off (part), and MOCK_SETUP a file that is the setup's log where the test looks for downloads in it.
 # MOCK_UNSAID is a step whose end the installer's log does not have, and MOCK_CLOCK a file that makes the computer's
 # clock a stand-in, 61 seconds later each time it is read. MOCK_LOCALE is what the new system's locale file has where
-# its formats are looked for, MOCK_ID its machine ID, MOCK_ID_MOUNT what mountpoint says of that file, MOCK_NAMED the name it says it has once it is asked whether it is
+# its formats are looked for, MOCK_KEY what the installer made of NVIDIA's driver's key: nothing, without a card, which
+# is what it says with none of this; off, with a card and no Secure Boot; or the code it asked the firmware with, which
+# it shows until Enter, and which shim's blue screen then waits for as the new system starts. MOCK_NO_SHIM is a start
+# without that screen, MOCK_UNKNOWN_KEY a firmware that does not know the key after it. MOCK_ID is its machine ID, MOCK_ID_MOUNT what mountpoint says of that file, MOCK_NAMED the name it says it has once it is asked whether it is
 # its own, and MOCK_LACKS the language's packages that it does not have. qemu-img keeps a disk's saved machines in a
 # file beside it, and xorriso reads and writes folders.
 # trial_stand_ins: what the tests of the install test, the ones named test_debian_trial, each have of their own in the
@@ -3319,6 +3524,19 @@ done
 line() {
 	printf '%s\r\n' "$1" >>"$serial"
 }
+# The installer's last step of ours, as its log has it. The code is on its screen until Enter.
+key() {
+	case ${MOCK_KEY:-} in
+	'') line "Dec 31 08:22:03 tare: No graphics card of NVIDIA's: the firmware is not asked to take a driver's key" ;;
+	off) line "Dec 31 08:22:03 tare: Secure Boot is not on: NVIDIA's driver needs no key enrolled on this computer" ;;
+	*)
+		line "Dec 31 08:22:03 tare: The firmware was asked to take the key of NVIDIA's driver at the next start: the code is shown"
+		until [[ -e $serial.enter ]]; do sleep 0.02; done
+		line "install-test: key code $MOCK_KEY"
+		line 'install-test: key ended 0'
+		;;
+	esac
+}
 # The installer's steps from the one given, to the end of the install, which ends the machine.
 steps() {
 	local step code go=''
@@ -3339,6 +3557,7 @@ steps() {
 		fi
 		[[ $step != late || -z ${MOCK_SAID:-} ]] || line "$MOCK_SAID"
 		[[ $step == "${MOCK_UNSAID:-}" ]] || line "install-test: $step ended $code"
+		[[ $step != late || $code != 0 ]] || key
 		# The installer shows an error and waits.
 		((code == 0)) || return 0
 		[[ $step != "${MOCK_CRASH:-}" ]] || break
@@ -3423,6 +3642,7 @@ if [[ -n $boot ]]; then
 					;;
 				*'LANG="?pt_PT'*) [[ -z ${MOCK_LANG:-} ]] || code=1 ;;
 				*'cat /etc/default/locale'*) said=${MOCK_LANG:-LANG=pt_PT.UTF-8} ;;
+				*'mokutil --test-key '*) [[ -z ${MOCK_UNKNOWN_KEY:-} ]] || code=1 ;;
 				*list-jobs*) said='gdm.service start running' ;;
 				*is-active*) code=${MOCK_ACTIVE:-0} ;;
 				*hostname*) said=${MOCK_HOST:-tare-test} ;;
@@ -3455,10 +3675,25 @@ else
 	line "Dec 21 18:51:30 main-menu[2278]: INFO: Menu item 'netcfg' selected"
 	steps early &
 fi
+# shim's screen, where the installer asked the firmware to take a key: blue, another picture after each key but the
+# code's, and gone once the keys were the right ones.
+shim='' keys=''
+[[ -z $boot || ${MOCK_KEY:-off} == off || -n ${MOCK_NO_SHIM:-} ]] || shim=1
 while read -r command first rest; do
 	echo "monitor $command${first:+ $first}${rest:+ $rest}" >>"$MOCK_LOG"
 	case $command in
-	screendump) printf 'P6\n2 2\n255\n%s' 'aaabbbcccddd' >"$first" ;;
+	screendump)
+		if [[ -n $shim ]]; then
+			printf 'P6\n2 2\n255\n\001\001\252%09d' "$(wc -w <<<"${keys//[1-9]/}")" >"$first"
+		else
+			printf 'P6\n2 2\n255\n%s' 'aaabbbcccddd' >"$first"
+		fi
+		;;
+	sendkey)
+		[[ -n $boot ]] || : >"$serial.enter"
+		keys+="$first "
+		[[ -z $shim || $keys != "down ret down ret down ret ${MOCK_KEY:0:1} ${MOCK_KEY:1:1} ${MOCK_KEY:2:1} ${MOCK_KEY:3:1} ret ret " ]] || shim=''
+		;;
 	savevm) echo "1 $first 0 B 2026-12-21 18:00:00 00:01:00.000 --" >>"$disk.saved" ;;
 	# The disc of files is in: the installer takes it and goes on, and the disc comes out.
 	change) line "install-test: going on with $loadvm" ;;
@@ -3696,9 +3931,9 @@ EOF
 		'== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 0)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Tare, with the ID debian' '(ended 0)' '' \
 		'== packages half installed') <(head -n 12 "$out/bios-checks.log")
-	[[ $(grep -c '^== ' "$out/bios-checks.log") == 35 && $(grep -c '^\$ ' "$out/bios-checks.log") == 69 ]]
+	[[ $(grep -c '^== ' "$out/bios-checks.log") == 36 && $(grep -c '^\$ ' "$out/bios-checks.log") == 70 ]]
 	grep -Fqx "== the first account's picture" "$out/bios-checks.log"
-	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 69 ]]
+	[[ $(grep -c '^(ended 0)$' "$out/bios-checks.log") == 70 ]]
 	grep -Fqx "== the country's formats" "$out/bios-checks.log"
 	# VS Code's, Claude's and Firefox's catalogues are among the system's own, each with its icon.
 	grep -Fqx "guest [ -s /usr/share/swcatalog/xml/packages.microsoft.com.xml ] && [ -s /usr/share/swcatalog/icons/packages.microsoft.com/128x128/com.microsoft.VSCode.png ] && [ -s /usr/share/swcatalog/xml/downloads.claude.ai.xml ] && [ -s /usr/share/swcatalog/icons/downloads.claude.ai/128x128/com.anthropic.Claude.png ] && [ -s /usr/share/swcatalog/xml/packages.mozilla.org.xml ] && [ -s /usr/share/swcatalog/icons/packages.mozilla.org/128x128/firefox.png ] && [ ! -e /var/lib/swcatalog/xml/packages.microsoft.com.xml ]" "$root/log"
@@ -3889,7 +4124,7 @@ test_debian_trial_uefi() {
 	# The file of the checks has the three of UEFI too, and says that the scripts and packages were the tree's.
 	grep -Fqx "# Its answers, scripts and packages were the tree's." "$out/uefi-checks.log"
 	# With a network card, two more: neither the setup's log nor the installer's has a download from the network.
-	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 40 ]]
+	[[ $(grep -c '^== ' "$out/uefi-checks.log") == 41 ]]
 	grep -Fqx "guest [ -s /var/log/tare/system.log ] && ! grep -Eq 'Get:[0-9]+ https?://' /var/log/tare/system.log" "$root/log"
 	grep -Fqx "== nothing from the network, in the setup's log" "$out/uefi-checks.log"
 	grep -Fqx "== nothing from the network, in the installer's log" "$out/uefi-checks.log"
@@ -3989,6 +4224,53 @@ test_debian_trial_secureboot() {
 	pass "Debian installer image, installed with Secure Boot: GRUB under Tare's name through two restarts, refusals"
 }
 
+test_debian_trial_driver_key() {
+	local root="$test_dir/debian-trial-driver-key" iso run out base built output
+	trial_stand_ins
+	# With a card of NVIDIA's, which an answer tells the installer of, and Secure Boot: the test goes on from the
+	# installer's screen with the code, and types that code on shim's, which is the first that the new system shows.
+	: >"$root/log"
+	output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=1 MOCK_KEY=4719 "${run[@]:7}" secureboot)
+	grep -Eqx "install-test: secureboot: the installer shows the code for the key of NVIDIA's driver, after 0:[0-5][0-9]" <<<"$output"
+	grep -Eqx "install-test: secureboot: shim's screen took the code for the key of NVIDIA's driver, after 0:[0-5][0-9]: the machine starts again" <<<"$output"
+	added
+	grep -Fqx 'd-i tare/nvidia-card boolean true' "$root/added/preseed.cfg"
+	# The keys: Enter in the installer, as often as it took, and then those that take the key, in their order.
+	diff -u <(printf 'monitor sendkey %s\n' down ret down ret down ret 4 7 1 9 ret ret) \
+		<(grep '^monitor sendkey' "$root/log" | sed -n '/down$/,$p')
+	[[ $(grep -m 1 '^monitor sendkey' "$root/log") == 'monitor sendkey ret' ]]
+	[[ -s $out/secureboot-driver-key.ppm ]]
+	grep -q "^guest LC_ALL=C mokutil --test-key /var/lib/dkms/mok.pub | grep -q ' is already enrolled\$'" "$root/log"
+	grep -q "^guest grep -q 'DKMS module signing key' /proc/keys" "$root/log"
+	# Neither the test's answers nor what it says has the code.
+	if grep -q 4719 "$root/added/preseed.cfg" <<<"$output" || [[ $output == *4719* ]]; then return 1; fi
+	# It fails where the installer did not ask the firmware, where shim's screen does not come up, and where the
+	# firmware does not know the key in the end.
+	if output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=1 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: the installer did not ask the firmware to take the key of NVIDIA's driver, or showed no code of four digits (the code it kept: none). What it says of the key: "*"tare: No graphics card of NVIDIA's"* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=1 MOCK_KEY=4719 MOCK_NO_SHIM=1 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"install-test: secureboot: shim's screen, which takes the key of NVIDIA's driver, did not come up in 3 seconds of the new system's first start."* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=1 MOCK_KEY=4719 MOCK_UNKNOWN_KEY=1 "${run[@]:7}" secureboot 2>&1) ||
+		[[ $output != *"Not as it should be: the key of NVIDIA's driver, which the firmware knows"* ]]; then
+		return 1
+	fi
+	# Without Secure Boot there is nothing to ask, which the installer has to have said; and there is a card or not.
+	"${run[@]:0:7}" TARE_TEST_NVIDIA=1 MOCK_KEY=off "${run[@]:7}" uefi >/dev/null
+	if output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=1 "${run[@]:7}" uefi 2>&1) ||
+		[[ $output != *'Not as it should be: no key asked of the firmware without Secure Boot'* ]]; then
+		return 1
+	fi
+	if output=$("${run[@]:0:7}" TARE_TEST_NVIDIA=yes "${run[@]:7}" 2>&1) ||
+		[[ $output != *'TARE_TEST_NVIDIA is 1, or empty.'* ]]; then
+		return 1
+	fi
+	pass "Debian installer image, installed with a card of NVIDIA's: the code read, typed on shim's screen and the key enrolled, refusals"
+}
+
 test_debian_trial_checks() {
 	local root="$test_dir/debian-trial-checks" iso run out base built output asked
 	trial_stand_ins
@@ -4007,7 +4289,7 @@ test_debian_trial_checks() {
 	diff -u <(printf '%s\n' '== its name' '$ . /etc/os-release && [ "$PRETTY_NAME" = Tare ] && [ "$ID" = tare ]' '(ended 1)' \
 		'$ . /etc/os-release; echo "$PRETTY_NAME, with the ID $ID"' 'Debian GNU/Linux forky/sid, with the ID debian' '(ended 0)') \
 		<(grep -A 5 '^== its name$' "$out/bios-checks.log")
-	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 35 ]]
+	[[ $(grep -c '^(ended 1)$' "$out/bios-checks.log") == 2 && $(grep -c '^== ' "$out/bios-checks.log") == 36 ]]
 	[[ $(tail -n 1 "$out/bios-checks.log") == "$(tail -n 1 <<<"$output")" ]]
 	if output=$("${run[@]:0:7}" MOCK_FROM=1 MOCK_SAID="Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no)." "${run[@]:7}" uefi 2>&1) ||
 		[[ $output != *"install-test: uefi: the system it installed is not Tare's all through. Not as it should be: the installer's log (found: Dec 22 20:01:02 tare: grub-name: GRUB keeps its folder EFI/debian and the firmware's entry for it: grub-install failed (no).); the firmware's boot entries (found: BootCurrent: 0002). Its screen is $out/uefi-first-boot.ppm."* ]]; then

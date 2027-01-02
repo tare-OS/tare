@@ -64,6 +64,14 @@
 # TARE_TEST_NIC=1       gives the machine a network card, as above. Neither the setup's log in the new system nor the
 #   installer's log may then have a download of apt's from the network. The installer's own last step refreshes apt's
 #   lists for the new system, whatever the image: its lines, under the tag finish-install, are not counted.
+# TARE_TEST_NVIDIA=1    tells the installer that the computer has a graphics card of NVIDIA's, which a virtual machine has
+#   not, by the answer that debian-hooks.sh reads for that (tare/nvidia-card). With secureboot, the installer then has to
+#   ask the firmware to take the key of NVIDIA's driver: its log has to say so, and the test goes on from what the
+#   installer shows, as someone who has read the code would. The new system's first start then stops at shim's blue
+#   screen, where the test chooses "Enroll MOK", "Continue" and "Yes", types the code and restarts (secureboot-driver-key.ppm
+#   is that screen as it came up); the new system has to say that the firmware knows the key, and its kernel that it
+#   loaded it. With another firmware, the installer's log has to say that no key is needed. Without this, its log has
+#   to say that there is no such card.
 # TARE_TEST_LANGUAGE=pt installs in Portuguese in place of English, and the new system has to have that locale and the
 #   language's packages, Firefox's and LibreOffice's among them. Empty is English.
 # TARE_TEST_FILES=tree  takes debian-preseed.cfg, debian-hooks.sh, debian-late.sh and install.sh from beside this
@@ -111,6 +119,8 @@ for command in qemu-system-x86_64 xorriso cpio gzip jq; do
 done
 language=${TARE_TEST_LANGUAGE:-}
 [[ -z $language || $language == pt ]] || fail 'TARE_TEST_LANGUAGE is pt, or empty for English.'
+nvidia=${TARE_TEST_NVIDIA:-}
+[[ -z $nvidia || $nvidia == 1 ]] || fail 'TARE_TEST_NVIDIA is 1, or empty.'
 files=${TARE_TEST_FILES:-image} save=${TARE_TEST_SAVE:-} from=${TARE_TEST_FROM:-}
 [[ $files == @(image|tree) ]] || fail 'TARE_TEST_FILES is image or tree.'
 for step in $save $from; do
@@ -161,6 +171,7 @@ checks_log=$out/$firmware-checks.log
 # Nothing of an earlier run with this firmware is left to be taken for this one's.
 rm -f "$log" "$out/$firmware-setup.log" "$out/$firmware-install".{ppm,png} "$out/$firmware-first-boot".{ppm,png} \
 	"$out/$firmware-grub.log" "$out/$firmware-grub-moved".{ppm,png} "$out/$firmware-grub-again".{ppm,png} \
+	"$out/$firmware-driver-key".{ppm,png} \
 	"$checks_log" "$out/$firmware-"{packages,manual,caps,verify,etc}.txt
 # The image as it is now, before anything is started from it: the file of the checks names it by this.
 image_sum=$(sha256sum "$iso") || fail "Unable to read $iso for its SHA-256."
@@ -320,12 +331,14 @@ tree_packages() {
 # A machine with no network card gets the answer of "Go on without a network": the installer's network step
 # then asks for the computer's name alone, and does not stop to say that it found no card.
 # The language is English, or the one TARE_TEST_LANGUAGE names. The last answer is to the installer's last screen,
-# which waits for the installation media to come out before the restart.
+# which waits for the installation media to come out before the restart. With TARE_TEST_NVIDIA, one more says that
+# the computer has a graphics card of NVIDIA's; what the installer then shows, the code, is not answered here.
 answers() {
 	local locale=en_US.UTF-8
 	[[ -z $language ]] || locale=pt_PT.UTF-8
 	cat
 	[[ -n ${TARE_TEST_NIC:-} ]] || printf '%s\n' '' 'd-i netcfg/enable boolean false'
+	[[ -z $nvidia ]] || printf '%s\n' '' 'd-i tare/nvidia-card boolean true'
 	printf '%s\n' '' '### install-test.sh: what the installer still asks, answered for a test with nobody at it' \
 		"d-i debian-installer/language string ${language:-en}" 'd-i debian-installer/country string PT' \
 		"d-i debian-installer/locale string $locale" 'd-i keyboard-configuration/xkb-keymap select pt' \
@@ -354,6 +367,8 @@ answers() {
 # system came from the image, which its file 00tare-install says until that step has run: it has its packages, so
 # nothing reads them from the disc, and with a folder over a part of it debian-hooks.sh could not unmount the disc, as
 # it does for apt to install the language's packages from it.
+# After the step key, it says the code that the firmware was asked to take the key of NVIDIA's driver with, from
+# where debian-hooks.sh keeps it in the installer's memory: the installer shows it on its screen alone.
 steps_script() {
 	cat <<'EOF'
 #!/bin/sh
@@ -420,6 +435,9 @@ if [ "$step" = late ] && [ -d /install-test/packages ] && [ ! -e /target/etc/apt
 fi
 [ "$code" != 0 ] || sh /install-test/debian-hooks.sh "$@" || code=$?
 [ -z "$placed" ] || umount /cdrom/tare/packages || true
+if [ "$step" = key ] && [ -s /tmp/tare.driver-key ]; then
+	say "key code $(cat /tmp/tare.driver-key)"
+fi
 say "$step ended $code"
 exit "$code"
 EOF
@@ -575,6 +593,9 @@ fi
 # The end of the step network is when the install's own time starts, in partitioned.
 limit=$(patient 2400) quiet=$(patient 300)
 began=$SECONDS changed=$SECONDS lines=0 size=0 picture='' turn=0 done_late='' saved='' partitioned=''
+# The step key: the installer's log says that the firmware was asked and that the code is shown, which waits for
+# someone to read it. The test goes on from it with the Enter key, as often as it takes, until the step has ended.
+key_shown='' key_ended='' key_code=''
 follow() {
 	local total line step code
 	[[ -e $log ]] || return 0
@@ -603,14 +624,20 @@ follow() {
 		"install-test: no firmware to find: "*)
 			stop install "the installer's disc has no /firmware/${line##* }, which its list of firmware names, after $(clock): the new system could not show where it takes a computer's firmware from. Its log is $log."
 			;;
+		"install-test: key code "*) key_code=${line##* } ;;
 		"install-test: "*" ended "*)
 			read -r _ step _ code <<<"$line"
 			[[ $step != late || $code != 0 ]] || done_late=1
+			[[ $step != key ]] || key_ended=1
 			[[ $step != network ]] || partitioned=$(date +%s)
 			[[ $code == 0 || $step == connect ]] ||
 				stop install "debian-hooks.sh $step failed with $code after $(clock): see $log."
 			;;
 		"install-test: "*) say "debian-hooks.sh ${line#install-test: }, after $(clock)" ;;
+		*"tare: The firmware was asked to take the key of NVIDIA's driver at the next start"*"the code is shown")
+			key_shown=1
+			say "the installer shows the code for the key of NVIDIA's driver, after $(clock)"
+			;;
 		*'secureboot: Secure boot disabled'*) [[ $firmware != secureboot ]] || no_secure_boot ;;
 		*"main-menu["*"Menu item '"*"' selected")
 			line=${line#*Menu item \'}
@@ -623,6 +650,7 @@ follow() {
 while running; do
 	follow
 	[[ -z $saved ]] || break
+	[[ -z $key_shown || -n $key_ended ]] || tell 'sendkey ret' || true
 	if ((turn++ % 5 == 0)); then
 		now=$(stat -c %s "$log" 2>/dev/null || echo 0)
 		! shoot "$work/frame.ppm" || now+=" $(cksum <"$work/frame.ppm")"
@@ -647,6 +675,12 @@ fi
 [[ -n $done_late ]] ||
 	fail "$firmware: the machine ended after $(clock) before the install did: $(tail -n 3 "$work/qemu.log") Its log is $log."
 say "installed, after $(clock)"
+# With a card of NVIDIA's and Secure Boot, the installer has asked the firmware to take the driver's key, and shown
+# the code: four digits, each 1 to 9, which the test has from the installer's memory.
+if [[ -n $nvidia && $firmware == secureboot && -z $from ]]; then
+	[[ -n $key_shown && $key_code =~ ^[1-9]{4}$ ]] ||
+		fail "$firmware: the installer did not ask the firmware to take the key of NVIDIA's driver, or showed no code of four digits (the code it kept: ${key_code:-none}). What it says of the key: $(grep -a "tare: .*\(NVIDIA\|firmware\)" "$log" | tail -n 1 || true) Its log is $log."
+fi
 
 # The new system, started from the disk, which stays as the install left it: what this start writes is thrown
 # away. QEMU's guest agent, which the installer puts in a system installed in QEMU, answers on the pipes once
@@ -1013,6 +1047,29 @@ installed_checks() {
 	# that debian-hooks.sh copied makes. In Portuguese the language's own locale has them, and nothing is set.
 	[[ -n $language ]] || check "the country's formats" "grep -Eqx 'LC_TIME=\"?pt_PT\.UTF-8\"?' /etc/default/locale" \
 		"grep -E '^(LANG|LC_TIME)=' /etc/default/locale"
+	# The key of NVIDIA's driver, which debian-hooks.sh key has the firmware asked for on a computer with a card of
+	# NVIDIA's and Secure Boot on: the log says which of the three this install was. Where the key was asked for and
+	# the test typed its code on shim's screen, the firmware knows it, and the kernel loaded it as it started, which is
+	# what has it take a module signed with that key.
+	if [[ -n $from ]]; then
+		:
+	elif [[ -z $nvidia ]]; then
+		in_log "no key asked of the firmware without a card of NVIDIA's" once "tare: No graphics card of NVIDIA's: the firmware is not asked"
+	elif [[ $firmware != secureboot ]]; then
+		in_log 'no key asked of the firmware without Secure Boot' once "tare: Secure Boot is not on: NVIDIA's driver needs no key"
+	else
+		check "the key of NVIDIA's driver, which the firmware knows" \
+			"LC_ALL=C mokutil --test-key /var/lib/dkms/mok.pub | grep -q ' is already enrolled\$'" \
+			'mokutil --test-key /var/lib/dkms/mok.pub; ls -l /var/lib/dkms'
+		check "the key of NVIDIA's driver, which the kernel loaded" \
+			"grep -q 'DKMS module signing key' /proc/keys" "grep -i 'asymmetri' /proc/keys; dmesg | grep -i 'X.509'"
+		check "the key of NVIDIA's driver, which is root's alone" \
+			"[ \"\$(stat -c '%a %U' /var/lib/dkms/mok.key)\" = '600 root' ]" 'stat -c "%a %U %n" /var/lib/dkms/mok.key /var/lib/dkms/mok.pub'
+		# The installer keeps its answers and its log in the new system: neither has the code.
+		check 'the code, which the installer does not keep' \
+			"! sed -n '/^Name: tare\\/driver-key\$/,/^\$/p' /var/log/installer/cdebconf/questions.dat | grep -q $key_code && ! grep -q 'tare: .*$key_code' /var/log/installer/syslog" \
+			"sed -n '/^Name: tare\\/driver-key\$/,/^\$/p' /var/log/installer/cdebconf/questions.dat; grep -c '' /var/log/installer/syslog"
+	fi
 	[[ -z $has_system ]] || system_checks
 	# With a network card there is a network, and the image still installs from itself alone. What apt takes from the
 	# disc has a Get: line too, with another address. The setup's own runs of apt are in its log alone.
@@ -1107,12 +1164,68 @@ grub_check() {
 	grub_start grub-again "after GRUB's package was set up again"
 }
 
+# shim's screen is blue all over, as nothing else on the way to the login screen is: the screen's point a quarter
+# of the way in from its top left corner, which no text of that screen covers, is.
+blue() {
+	local header width height row red green rest
+	shoot "$work/frame.ppm" || return 1
+	header=$(head -n 3 "$work/frame.ppm" | wc -c)
+	read -r _ width height _ < <(head -n 3 "$work/frame.ppm" | tr '\n' ' ')
+	row=$((height / 4))
+	read -r red green rest < <(od -An -tu1 -j $((header + (row * width + width / 4) * 3)) -N 3 "$work/frame.ppm")
+	((red < 60 && green < 60 && rest > 100))
+}
+# press KEY...: each key, through QEMU's monitor, and then the screen as that key left it: another picture than
+# before the key, and the same twice.
+press() {
+	local key before now last tries
+	for key; do
+		shoot "$work/frame.ppm" || return 1
+		before=$(cksum <"$work/frame.ppm")
+		tell "sendkey $key" || return 1
+		last=''
+		for ((tries = 0; tries < 50; tries++)); do
+			sleep 0.2
+			shoot "$work/frame.ppm" || return 1
+			now=$(cksum <"$work/frame.ppm")
+			[[ $now == "$before" || $now != "$last" ]] || break
+			last=$now
+		done
+		((tries < 50)) || return 1
+	done
+}
+# The new system's first start, where the installer asked the firmware to take the key of NVIDIA's driver: shim's
+# screen comes before GRUB, and waits. On it, as the installer's text says: "Enroll MOK", the second line of its
+# menu; "Continue", the second of the next; "Yes", the second of the next; the code, which the screen does not show
+# as it is typed, and Enter; and "Reboot", the first line of the menu that is left. The machine then starts again.
+enrol_key() {
+	local digit
+	until blue; do
+		running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
+		((SECONDS - began < limit)) ||
+			stop driver-key "shim's screen, which takes the key of NVIDIA's driver, did not come up in $limit seconds of the new system's first start."
+		sleep 1
+	done
+	drawn
+	keep driver-key || true
+	press down ret down ret down ret ||
+		stop driver-key "shim's screen did not go on after a key, on the way to where it asks for the code."
+	for digit in "${key_code:0:1}" "${key_code:1:1}" "${key_code:2:1}" "${key_code:3:1}"; do
+		tell "sendkey $digit" || true
+		sleep 0.3
+	done
+	press ret || stop driver-key "shim's screen did not go on after the code was typed."
+	tell 'sendkey ret' || true
+	say "shim's screen took the code for the key of NVIDIA's driver, after $(clock): the machine starts again"
+}
+
 # With Secure Boot the system is restarted in the machine, which ends on a restart while it installs.
 restarts=()
 [[ $firmware != secureboot ]] || restarts=(-action reboot=reset)
 say 'starting the new system from the disk...'
 start -boot c -snapshot "${restarts[@]}"
 began=$SECONDS limit=$(patient 300)
+[[ -z $nvidia || $firmware != secureboot || -n $from ]] || enrol_key
 until agent_up; do
 	running || fail "$firmware: QEMU stopped as the new system started: $(tail -n 3 "$work/qemu.log")"
 	((SECONDS - began < limit)) ||

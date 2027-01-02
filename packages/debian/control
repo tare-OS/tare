@@ -103,6 +103,19 @@ Description: Tare Theme, Tare's icons and pointer
  Adwaita's icons change. It is the release of
  https://github.com/tare-OS/tare-theme that the package's version names.
 
+Package: tare-nvidia-driver
+Architecture: amd64
+Depends: nvidia-open, linux-headers-amd64, mokutil, openssl, ${misc:Depends}
+Description: NVIDIA's driver, with its key for Secure Boot
+ Tare is a GNOME desktop built on Debian testing. This package installs
+ NVIDIA's driver from NVIDIA's own repository, with the kernel's headers, which
+ the driver is built with on the computer and does not ask for itself, and
+ says that a restart is needed. Where Secure Boot is on, the firmware has to
+ know the key that the driver is signed with: the package sees that the key
+ is made, says when the firmware does not know it, and hands it over, with a
+ code that the next start asks for, when it is set up again with
+ dpkg-reconfigure. Removing this package leaves the driver installed.
+
 Package: actionlint
 Architecture: amd64
 Depends: ${misc:Depends}

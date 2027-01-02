@@ -1,0 +1,26 @@
+Template: tare-nvidia-driver/title
+Type: title
+Description: NVIDIA's driver and Secure Boot
+
+Template: tare-nvidia-driver/code
+Type: note
+Description: Write down this code: ${CODE}
+ Secure Boot is on, so this computer starts NVIDIA's driver only once its
+ firmware knows the key that the driver was signed with here. The firmware
+ asks at the next start, and takes the key with this code.
+ .
+ Restart the computer. A blue screen, "Perform MOK management", comes up
+ before Tare does, in English, and waits. Choose "Enroll MOK", "Continue"
+ and "Yes" there, type the code and press Enter, and choose "Reboot".
+ .
+ "Continue boot", the first line of that screen, leaves the key out: the
+ driver then does not start, and "sudo dpkg-reconfigure tare-nvidia-driver"
+ asks again.
+
+Template: tare-nvidia-driver/import-failed
+Type: error
+Description: The firmware was not given the key
+ The next start asks for nothing, and NVIDIA's driver does not start.
+ mokutil said: ${REASON}
+ .
+ To try again: sudo dpkg-reconfigure tare-nvidia-driver
